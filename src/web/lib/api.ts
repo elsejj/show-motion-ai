@@ -1,0 +1,288 @@
+import type {
+  DraftIR,
+  DraftScene,
+  FinalIR,
+  FinalScene,
+  ProjectMeta,
+  SceneType,
+} from "../../shared/ir/types";
+import type { ValidationIssue } from "../../shared/validator/rules";
+
+export type ProjectStatus =
+  | "draft"
+  | "generating"
+  | "validation_failed"
+  | "ready_for_review"
+  | "hydrating"
+  | "hydrated"
+  | "rendering"
+  | "completed"
+  | "failed";
+
+export interface ProjectRecord {
+  id: string;
+  slug: string;
+  dir_path: string;
+  title: string;
+  status: ProjectStatus;
+  draft_mtime_ms: number | null;
+  validation_issues_json: string | null;
+  output_video_path: string | null;
+  output_srt_path: string | null;
+  error_message: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface JobRecord {
+  id: string;
+  project_id: string;
+  batch_id: string | null;
+  pool: "io" | "render";
+  type: "generate" | "hydrate_all" | "hydrate_scene" | "render";
+  payload_json: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  progress: number;
+  stage_message: string | null;
+  attempts: number;
+  max_attempts: number;
+  error_message: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface WorkspaceInfo {
+  workspaceDir: string;
+  projectCount: number;
+  cacheSizeBytes: number;
+}
+
+export interface BgmTrackItem {
+  id: string;
+  name: string;
+  durationSec: number;
+}
+
+export interface ProjectDetailResponse {
+  project: ProjectRecord;
+  sourceMarkdown: string;
+  draftIR: DraftIR | null;
+  hydratedScenes: Record<string, FinalScene>;
+  finalIR: FinalIR | null;
+  jobs: JobRecord[];
+  validationIssues: ValidationIssue[];
+}
+
+export interface ProjectFileItem {
+  path: string;
+  size: number;
+  mtimeMs: number;
+  sha256: string;
+}
+
+export interface BatchDetailItem {
+  seq: number;
+  project: ProjectRecord | null;
+  latestJob: JobRecord | null;
+}
+
+export interface BatchDetail {
+  batch: {
+    id: string;
+    name: string;
+    total_count: number;
+    auto_render: number;
+    created_at: number;
+  };
+  progress: number;
+  completedCount: number;
+  failedCount: number;
+  items: BatchDetailItem[];
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const errPayload = (await res.json().catch(() => null)) as
+      | { error?: string }
+      | null;
+    throw new Error(errPayload?.error || `HTTP ${res.status}`);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  getHealth: () =>
+    apiJson<{
+      ok: boolean;
+      ffmpeg: boolean;
+      workspaceDir: string;
+      providers: Record<string, string>;
+    }>("/api/health"),
+
+  getWorkspace: () => apiJson<WorkspaceInfo>("/api/workspace"),
+
+  switchWorkspace: (workspaceDir: string) =>
+    apiJson<WorkspaceInfo>("/api/workspace", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceDir }),
+    }),
+
+  reindexWorkspace: () =>
+    apiJson<{
+      indexedCount: number;
+      removedCount: number;
+      externallyModified: string[];
+    }>("/api/workspace/reindex", { method: "POST" }),
+
+  listBgm: () => apiJson<BgmTrackItem[]>("/api/bgm"),
+
+  listProjects: () =>
+    apiJson<{ projects: ProjectRecord[]; total: number }>("/api/projects?limit=100"),
+
+  createProject: (body: {
+    title: string;
+    slug?: string;
+    sourceInput?: string;
+    meta?: Partial<ProjectMeta>;
+    draftIR?: DraftIR;
+  }) =>
+    apiJson<{
+      project: ProjectRecord;
+      draftIR: DraftIR | null;
+      validation: { valid: boolean; issues: ValidationIssue[] };
+    }>("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  getProject: (id: string) => apiJson<ProjectDetailResponse>(`/api/projects/${encodeURIComponent(id)}`),
+
+  getProjectFiles: (id: string) =>
+    apiJson<ProjectFileItem[]>(`/api/projects/${encodeURIComponent(id)}/files`),
+
+  patchDraft: (id: string, draftIR: DraftIR) =>
+    apiJson<{
+      draftIR: DraftIR;
+      valid: boolean;
+      issues: ValidationIssue[];
+      sceneHashes: Record<string, string>;
+      status: ProjectStatus;
+    }>(`/api/projects/${encodeURIComponent(id)}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIR }),
+    }),
+
+  deleteProject: (id: string) =>
+    apiJson<void>(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  generateProject: (
+    id: string,
+    body: {
+      outline?: string;
+      meta?: Partial<ProjectMeta>;
+      autoHydrate?: boolean;
+      autoRender?: boolean;
+    },
+  ) =>
+    apiJson<{ jobId: string }>(`/api/projects/${encodeURIComponent(id)}/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  rewriteScene: (
+    projectId: string,
+    sceneId: string,
+    body: { instruction: string; targetType?: SceneType },
+  ) =>
+    apiJson<{
+      scene: DraftScene;
+      valid: boolean;
+      issues: ValidationIssue[];
+      healAttempts: number;
+    }>(
+      `/api/projects/${encodeURIComponent(projectId)}/scenes/${encodeURIComponent(sceneId)}/rewrite`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+
+  hydrateSceneSync: (projectId: string, sceneId: string, force = false) =>
+    apiJson<{
+      scene: FinalScene;
+      hydratedScenes: Record<string, FinalScene>;
+    }>(
+      `/api/projects/${encodeURIComponent(projectId)}/scenes/${encodeURIComponent(sceneId)}/hydrate?sync=true`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force, sync: true }),
+      },
+    ),
+
+  hydrateAll: (
+    projectId: string,
+    body: { forceRefresh?: boolean; autoRender?: boolean } = {},
+  ) =>
+    apiJson<{ jobId: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/hydrate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+
+  renderProject: (projectId: string) =>
+    apiJson<{ jobId: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/render`,
+      { method: "POST" },
+    ),
+
+  uploadAsset: async (projectId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return apiJson<{
+      uploadId: string;
+      url: string;
+      width: number | null;
+      height: number | null;
+      mimeType: string;
+      sizeBytes: number;
+    }>(`/api/projects/${encodeURIComponent(projectId)}/uploads`, {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  listBatches: () => apiJson<{ batches: BatchDetail[] }>("/api/batches"),
+
+  createBatch: (body: {
+    name: string;
+    autoRender: boolean;
+    items: Array<{
+      title: string;
+      sourceInput: string;
+      meta?: Partial<ProjectMeta>;
+    }>;
+  }) =>
+    apiJson<{ batchId: string; projectIds: string[]; jobIds: string[] }>(
+      "/api/batches",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+};

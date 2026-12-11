@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+import {
+  canonicalStringify,
+  computeAssetHash,
+  computeAudioHash,
+  computeSceneContentHashSync,
+  mockHydrate,
+  sha256Hex,
+  sha256HexSync,
+} from "../../src/shared/hydration";
+import { createSampleDeckDraftIR } from "../../src/shared/ir";
+
+describe("canonical hash & three-layer cache isolation", () => {
+  test("canonicalStringify ignores key ordering and sha256HexSync matches WebCrypto", async () => {
+    const objA = { b: 2, a: { y: true, x: "hello", z: undefined } };
+    const objB = { a: { x: "hello", y: true }, b: 2 };
+    expect(canonicalStringify(objA)).toBe(canonicalStringify(objB));
+
+    const sample = canonicalStringify(objA);
+    expect(sha256HexSync(sample)).toBe(await sha256Hex(sample));
+  });
+
+  test("editing narration changes audioHash and contentHash without altering assetHash", async () => {
+    const deck = createSampleDeckDraftIR();
+    const mediaScene = deck.scenes.find((s) => s.type === "media")!;
+    const asset = mediaScene.assets![0]!;
+
+    const audioBefore = await computeAudioHash(deck.meta, mediaScene.narration);
+    const assetBefore = await computeAssetHash(deck.meta, asset);
+    const contentBefore = computeSceneContentHashSync(deck.meta, mediaScene);
+
+    const editedScene = {
+      ...mediaScene,
+      narration: `${mediaScene.narration} 补充一句全新的旁白说明。`,
+    };
+
+    const audioAfter = await computeAudioHash(deck.meta, editedScene.narration);
+    const assetAfter = await computeAssetHash(deck.meta, editedScene.assets![0]!);
+    const contentAfter = computeSceneContentHashSync(deck.meta, editedScene);
+
+    expect(audioAfter).not.toBe(audioBefore);
+    expect(contentAfter).not.toBe(contentBefore);
+    expect(assetAfter).toBe(assetBefore);
+  });
+});
+
+describe("mockHydrate mixed real + mock state", () => {
+  test("reuses matching cachedRealScenes and falls back to mock on edited scene", () => {
+    const deck = createSampleDeckDraftIR();
+    const initial = mockHydrate(deck);
+    expect(initial.meta.isMock).toBe(true);
+
+    // Promote scene 0 to a simulated real hydrated scene
+    const realScene0 = {
+      ...initial.scenes[0]!,
+      hydrationState: "real" as const,
+      audio: {
+        ...initial.scenes[0]!.audio,
+        url: "/api/media/projects/demo/audio/s1.wav",
+        alignmentSource: "tts-native" as const,
+      },
+    };
+
+    const mixed = mockHydrate(deck, { [realScene0.id]: realScene0 });
+    expect(mixed.scenes[0]!.hydrationState).toBe("real");
+    expect(mixed.scenes[0]!.audio.url).toBe("/api/media/projects/demo/audio/s1.wav");
+    expect(mixed.scenes[1]!.hydrationState).toBe("mock");
+    expect(mixed.meta.isMock).toBe(true);
+
+    // If every scene is real, meta.isMock becomes false
+    const allRealCache = Object.fromEntries(
+      initial.scenes.map((s) => [s.id, { ...s, hydrationState: "real" as const }]),
+    );
+    const allReal = mockHydrate(deck, allRealCache);
+    expect(allReal.meta.isMock).toBe(false);
+
+    // Modifying scene 0 invalidates only scene 0's cached real entry
+    const editedDeck = {
+      ...deck,
+      scenes: deck.scenes.map((s, idx) =>
+        idx === 0 ? { ...s, narration: `${s.narration} 新增改动内容。` } : s,
+      ),
+    };
+    const afterEdit = mockHydrate(editedDeck, allRealCache);
+    expect(afterEdit.scenes[0]!.hydrationState).toBe("mock");
+    expect(afterEdit.scenes[1]!.hydrationState).toBe("real");
+    expect(afterEdit.meta.isMock).toBe(true);
+  });
+});

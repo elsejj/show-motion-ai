@@ -1,0 +1,243 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { loadConfig } from "../../src/server/config";
+import { startServer } from "../../src/server/server";
+import { createSolidPng } from "../../src/server/utils/image-probe";
+import { createSampleDeckDraftIR } from "../../src/shared/ir";
+
+const cleanups: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    const fn = cleanups.pop()!;
+    await fn();
+  }
+});
+
+async function startTestServer(extraEnv: Record<string, string> = {}) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-api-"));
+  const config = loadConfig({
+    WORKSPACE_DIR: dir,
+    LLM_PROVIDER: "mock",
+    TTS_PROVIDER: "mock",
+    IMAGE_PROVIDER: "mock",
+    ...extraEnv,
+  });
+  const srv = await startServer({ config, port: 0, hostname: "127.0.0.1" });
+  cleanups.push(async () => {
+    await srv.stop();
+    await rm(dir, { recursive: true, force: true });
+  });
+  return { dir, srv };
+}
+
+describe("HTTP REST / SSE API & media proxy security", () => {
+  test("covers health, workspace, project CRUD, draft patch, uploads, Range media & traversal 403", async () => {
+    const { dir, srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    // 1. Health & Workspace & BGM
+    const health = await fetch(`${base}/api/health`).then((r) => r.json());
+    expect(health.ok).toBe(true);
+    expect(health.ffmpeg).toBe(true);
+    expect(health.providers.llm).toBe("mock");
+
+    const ws = await fetch(`${base}/api/workspace`).then((r) => r.json());
+    expect(ws.workspaceDir).toBe(path.resolve(dir));
+    expect(ws.projectCount).toBe(0);
+
+    const bgms = (await fetch(`${base}/api/bgm`).then((r) => r.json())) as Array<{
+      id: string;
+      durationSec: number;
+    }>;
+    expect(bgms.some((b) => b.id === "ambient-tech.mp3")).toBe(true);
+
+    // 2. Create project & patch DraftIR
+    const createRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "API Demo Deck",
+        sourceInput: "# API Demo Deck\n- Point 1",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      project: { id: string; slug: string };
+    };
+    const pid = created.project.id;
+    const slug = created.project.slug;
+
+    const draft = createSampleDeckDraftIR({ title: "API Demo Deck" });
+    const patchRes = await fetch(`${base}/api/projects/${pid}/draft`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIR: draft }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      valid: boolean;
+      sceneHashes: Record<string, string>;
+    };
+    expect(patched.valid).toBe(true);
+    expect(Object.keys(patched.sceneHashes)).toHaveLength(7);
+
+    // 3. Files manifest with SHA-256
+    const files = (await fetch(`${base}/api/projects/${pid}/files`).then((r) =>
+      r.json(),
+    )) as Array<{ path: string; sha256: string; size: number }>;
+    expect(files.some((f) => f.path === "draft.ir.json" && f.sha256.length === 64)).toBe(
+      true,
+    );
+
+    // 4. Upload PNG asset & test Range requests + traversal rejection
+    const pngBytes = createSolidPng(120, 80);
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array(pngBytes)], "diagram.png", { type: "image/png" }),
+    );
+    const upRes = await fetch(`${base}/api/projects/${pid}/uploads`, {
+      method: "POST",
+      body: form,
+    });
+    expect(upRes.status).toBe(201);
+    const uploaded = (await upRes.json()) as {
+      uploadId: string;
+      url: string;
+      width: number;
+      height: number;
+    };
+    expect(uploaded.width).toBe(120);
+    expect(uploaded.height).toBe(80);
+
+    // Reject unsupported upload MIME
+    const badForm = new FormData();
+    badForm.append("file", new File(["hello"], "evil.txt", { type: "text/plain" }));
+    const badUpRes = await fetch(`${base}/api/projects/${pid}/uploads`, {
+      method: "POST",
+      body: badForm,
+    });
+    expect(badUpRes.status).toBe(400);
+
+    // HTTP Range 206 Partial Content
+    const rangeRes = await fetch(`${base}${uploaded.url}`, {
+      headers: { Range: "bytes=0-15" },
+    });
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get("content-range")).toMatch(/^bytes 0-15\/\d+$/);
+    expect((await rangeRes.arrayBuffer()).byteLength).toBe(16);
+
+    // Traversal & sensitive file rejections (note: use raw strings / %2e%2e so URL normalization doesn't strip before router)
+    const trav1 = await fetch(`${base}/api/media/..%2F..%2Fetc%2Fpasswd`);
+    expect(trav1.status).toBe(403);
+
+    const trav2 = await fetch(`${base}/api/media/.ppt2vid/index.db`);
+    expect(trav2.status).toBe(403);
+
+    // Symlink escape outside workspace
+    const outsideFile = path.join(os.tmpdir(), "ppt2vid-outside-secret.txt");
+    await Bun.write(outsideFile, "secret");
+    cleanups.push(() => rm(outsideFile, { force: true }));
+    const linkPath = path.join(dir, "projects", slug, "assets", "escape.txt");
+    await symlink(outsideFile, linkPath);
+    const trav3 = await fetch(
+      `${base}/api/media/projects/${slug}/assets/escape.txt`,
+    );
+    expect(trav3.status).toBe(403);
+
+    // 5. Reindex & Delete project
+    const reindex = await fetch(`${base}/api/workspace/reindex`, {
+      method: "POST",
+    }).then((r) => r.json());
+    expect(reindex.indexedCount).toBe(1);
+
+    const delRes = await fetch(`${base}/api/projects/${pid}`, {
+      method: "DELETE",
+    });
+    expect(delRes.status).toBe(204);
+    expect((await fetch(`${base}/api/projects/${pid}`)).status).toBe(404);
+  });
+
+  test("enforces optional API_AUTH_TOKEN and streams batch SSE job events", async () => {
+    const { srv } = await startTestServer({ API_AUTH_TOKEN: "secret-token" });
+    const base = srv.url.replace(/\/+$/, "");
+
+    expect((await fetch(`${base}/api/workspace`)).status).toBe(401);
+    expect(
+      (
+        await fetch(`${base}/api/workspace`, {
+          headers: { Authorization: "Bearer secret-token" },
+        })
+      ).status,
+    ).toBe(200);
+
+    // Connect SSE stream
+    const ac = new AbortController();
+    const sseRes = await fetch(`${base}/api/events`, {
+      headers: { Authorization: "Bearer secret-token" },
+      signal: ac.signal,
+    });
+    expect(sseRes.status).toBe(200);
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+
+    // Submit batch with autoRender: false (tests generate -> hydrate_all pipeline)
+    const batchRes = await fetch(`${base}/api/batches`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer secret-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "API Batch Test",
+        autoRender: false,
+        items: [
+          {
+            title: "Batch Deck One",
+            sourceInput: "# Batch Deck One\nContent",
+          },
+        ],
+      }),
+    });
+    expect(batchRes.status).toBe(202);
+    const batch = (await batchRes.json()) as {
+      batchId: string;
+      projectIds: string[];
+      jobIds: string[];
+    };
+
+    // Wait for batch completion
+    for (let i = 0; i < 60; i++) {
+      const detail = await fetch(`${base}/api/batches/${batch.batchId}`, {
+        headers: { Authorization: "Bearer secret-token" },
+      }).then((r) => r.json());
+      if (detail.completedCount === 1) break;
+      await Bun.sleep(100);
+    }
+
+    const finalDetail = await fetch(`${base}/api/batches/${batch.batchId}`, {
+      headers: { Authorization: "Bearer secret-token" },
+    }).then((r) => r.json());
+    expect(finalDetail.completedCount).toBe(1);
+    expect(finalDetail.progress).toBe(100);
+
+    // Verify SSE emitted connected + job events
+    let sseText = "";
+    for (let i = 0; i < 10; i++) {
+      const chunk = await Promise.race([
+        reader.read(),
+        Bun.sleep(100).then(() => ({ value: undefined, done: true })),
+      ]);
+      if (chunk.value) {
+        sseText += decoder.decode(chunk.value);
+      }
+      if (sseText.includes("job:succeeded")) break;
+    }
+    ac.abort();
+    expect(sseText).toContain("event: connected");
+    expect(sseText).toContain("event: job:");
+  });
+});

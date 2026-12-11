@@ -1,0 +1,433 @@
+import {
+  link,
+  lstat,
+  mkdir,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  stat,
+} from "node:fs/promises";
+import path from "node:path";
+import type { DraftIR, FinalIR, FinalScene } from "../../shared/ir/types";
+import type { ValidationIssue } from "../../shared/validator/rules";
+
+export type WorkspaceProjectStatus =
+  | "draft"
+  | "generating"
+  | "validation_failed"
+  | "ready_for_review"
+  | "hydrating"
+  | "hydrated"
+  | "rendering"
+  | "completed"
+  | "failed";
+
+export interface ProjectFileMeta {
+  id: string;
+  slug: string;
+  title: string;
+  status: WorkspaceProjectStatus;
+  validationIssues?: ValidationIssue[];
+  outputVideoPath?: string | null;
+  outputSrtPath?: string | null;
+  errorMessage?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProjectFileEntry {
+  path: string;
+  size: number;
+  mtimeMs: number;
+  sha256: string;
+}
+
+export interface DiskProjectScan {
+  slug: string;
+  dirPath: string;
+  meta: ProjectFileMeta;
+  draftMtimeMs: number | null;
+}
+
+function formatDatePrefix(ts = Date.now()): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function sanitizeSlugPart(input: string): string {
+  const ascii = input
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-")
+    .replace(/[^a-z0-9\u4e00-\u9fff-]+/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return ascii.slice(0, 48) || "deck";
+}
+
+async function computeFileSha256(absPath: string): Promise<string> {
+  const bytes = await Bun.file(absPath).arrayBuffer();
+  const hasher = new Bun.CryptoHasher("sha256");
+  hasher.update(bytes);
+  return hasher.digest("hex");
+}
+
+export class WorkspaceService {
+  readonly workspaceDir: string;
+  readonly systemDir: string;
+  readonly ttsCacheDir: string;
+  readonly assetCacheDir: string;
+  readonly remotionBundleDir: string;
+  readonly projectsDir: string;
+
+  constructor(workspaceDir: string) {
+    this.workspaceDir = path.resolve(workspaceDir);
+    this.systemDir = path.join(this.workspaceDir, ".ppt2vid");
+    this.ttsCacheDir = path.join(this.systemDir, "cache", "tts");
+    this.assetCacheDir = path.join(this.systemDir, "cache", "assets");
+    this.remotionBundleDir = path.join(this.systemDir, "tmp", "remotion-bundle");
+    this.projectsDir = path.join(this.workspaceDir, "projects");
+  }
+
+  async ensureInitialized(): Promise<void> {
+    await Promise.all([
+      mkdir(this.ttsCacheDir, { recursive: true }),
+      mkdir(this.assetCacheDir, { recursive: true }),
+      mkdir(this.remotionBundleDir, { recursive: true }),
+      mkdir(this.projectsDir, { recursive: true }),
+    ]);
+  }
+
+  getDbPath(): string {
+    return path.join(this.systemDir, "index.db");
+  }
+
+  getProjectDir(slug: string): string {
+    return path.join(this.projectsDir, slug);
+  }
+
+  getProjectSubPaths(slug: string) {
+    const dir = this.getProjectDir(slug);
+    return {
+      dir,
+      projectJson: path.join(dir, "project.json"),
+      sourceMd: path.join(dir, "source.md"),
+      draftIrJson: path.join(dir, "draft.ir.json"),
+      hydratedScenesJson: path.join(dir, "hydrated-scenes.json"),
+      finalIrJson: path.join(dir, "final.ir.json"),
+      assetsDir: path.join(dir, "assets"),
+      audioDir: path.join(dir, "audio"),
+      outputDir: path.join(dir, "output"),
+      outputMp4: path.join(dir, "output", "final.mp4"),
+      outputSrt: path.join(dir, "output", "final.srt"),
+    };
+  }
+
+  async atomicWriteText(targetPath: string, content: string): Promise<void> {
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    const tmpPath = `${targetPath}.tmp.${crypto.randomUUID()}`;
+    await Bun.write(tmpPath, content);
+    await rename(tmpPath, targetPath);
+  }
+
+  async atomicWriteBytes(targetPath: string, bytes: Uint8Array): Promise<void> {
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    const tmpPath = `${targetPath}.tmp.${crypto.randomUUID()}`;
+    await Bun.write(tmpPath, bytes);
+    await rename(tmpPath, targetPath);
+  }
+
+  async generateUniqueSlug(title: string): Promise<string> {
+    await this.ensureInitialized();
+    const base = `${formatDatePrefix()}_${sanitizeSlugPart(title)}`;
+    let candidate = base;
+    let counter = 2;
+    while (true) {
+      try {
+        await lstat(this.getProjectDir(candidate));
+        candidate = `${base}-${counter}`;
+        counter += 1;
+      } catch {
+        return candidate;
+      }
+    }
+  }
+
+  async createProjectDir(input: {
+    id: string;
+    title: string;
+    slug?: string;
+    sourceMarkdown: string;
+    draftIR?: DraftIR;
+    status?: WorkspaceProjectStatus;
+  }): Promise<{ meta: ProjectFileMeta; draftMtimeMs: number | null }> {
+    await this.ensureInitialized();
+    const slug = input.slug ?? (await this.generateUniqueSlug(input.title));
+    const paths = this.getProjectSubPaths(slug);
+
+    await Promise.all([
+      mkdir(paths.assetsDir, { recursive: true }),
+      mkdir(paths.audioDir, { recursive: true }),
+      mkdir(paths.outputDir, { recursive: true }),
+    ]);
+
+    const now = Date.now();
+    const meta: ProjectFileMeta = {
+      id: input.id,
+      slug,
+      title: input.title,
+      status: input.status ?? "draft",
+      validationIssues: [],
+      outputVideoPath: null,
+      outputSrtPath: null,
+      errorMessage: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.atomicWriteText(paths.projectJson, JSON.stringify(meta, null, 2));
+    await this.atomicWriteText(paths.sourceMd, input.sourceMarkdown);
+
+    let draftMtimeMs: number | null = null;
+    if (input.draftIR) {
+      draftMtimeMs = await this.writeDraftIR(slug, input.draftIR);
+    }
+
+    return { meta, draftMtimeMs };
+  }
+
+  async readProjectMeta(slug: string): Promise<ProjectFileMeta | null> {
+    const file = Bun.file(this.getProjectSubPaths(slug).projectJson);
+    if (!(await file.exists())) return null;
+    return (await file.json()) as ProjectFileMeta;
+  }
+
+  async writeProjectMeta(slug: string, meta: ProjectFileMeta): Promise<void> {
+    await this.atomicWriteText(
+      this.getProjectSubPaths(slug).projectJson,
+      JSON.stringify(meta, null, 2),
+    );
+  }
+
+  async readSourceMarkdown(slug: string): Promise<string | null> {
+    const file = Bun.file(this.getProjectSubPaths(slug).sourceMd);
+    if (!(await file.exists())) return null;
+    return file.text();
+  }
+
+  async writeSourceMarkdown(slug: string, content: string): Promise<void> {
+    await this.atomicWriteText(this.getProjectSubPaths(slug).sourceMd, content);
+  }
+
+  async readDraftIR(
+    slug: string,
+  ): Promise<{ draftIR: DraftIR; mtimeMs: number } | null> {
+    const p = this.getProjectSubPaths(slug).draftIrJson;
+    const file = Bun.file(p);
+    if (!(await file.exists())) return null;
+    const st = await stat(p);
+    const draftIR = (await file.json()) as DraftIR;
+    return { draftIR, mtimeMs: Math.round(st.mtimeMs) };
+  }
+
+  async writeDraftIR(slug: string, draftIR: DraftIR): Promise<number> {
+    const p = this.getProjectSubPaths(slug).draftIrJson;
+    await this.atomicWriteText(p, JSON.stringify(draftIR, null, 2));
+    const st = await stat(p);
+    return Math.round(st.mtimeMs);
+  }
+
+  async readHydratedScenes(slug: string): Promise<Record<string, FinalScene>> {
+    const file = Bun.file(this.getProjectSubPaths(slug).hydratedScenesJson);
+    if (!(await file.exists())) return {};
+    return (await file.json()) as Record<string, FinalScene>;
+  }
+
+  async writeHydratedScenes(
+    slug: string,
+    scenes: Record<string, FinalScene>,
+  ): Promise<void> {
+    await this.atomicWriteText(
+      this.getProjectSubPaths(slug).hydratedScenesJson,
+      JSON.stringify(scenes, null, 2),
+    );
+  }
+
+  async readFinalIR(slug: string): Promise<FinalIR | null> {
+    const file = Bun.file(this.getProjectSubPaths(slug).finalIrJson);
+    if (!(await file.exists())) return null;
+    return (await file.json()) as FinalIR;
+  }
+
+  async writeFinalIR(slug: string, finalIR: FinalIR): Promise<void> {
+    await this.atomicWriteText(
+      this.getProjectSubPaths(slug).finalIrJson,
+      JSON.stringify(finalIR, null, 2),
+    );
+  }
+
+  async materializeFile(
+    cacheAbsPath: string,
+    targetAbsPath: string,
+  ): Promise<"hardlink" | "copy"> {
+    await mkdir(path.dirname(targetAbsPath), { recursive: true });
+
+    try {
+      const [srcStat, dstStat] = await Promise.all([
+        stat(cacheAbsPath),
+        stat(targetAbsPath),
+      ]);
+      if (srcStat.ino === dstStat.ino && srcStat.dev === dstStat.dev) {
+        return "hardlink";
+      }
+      await rm(targetAbsPath, { force: true });
+    } catch {
+      // Target does not exist yet
+    }
+
+    try {
+      await link(cacheAbsPath, targetAbsPath);
+      return "hardlink";
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "EXDEV" || code === "EPERM" || code === "EEXIST") {
+        if (code === "EEXIST") {
+          await rm(targetAbsPath, { force: true });
+          try {
+            await link(cacheAbsPath, targetAbsPath);
+            return "hardlink";
+          } catch {}
+        }
+        await this.atomicWriteBytes(
+          targetAbsPath,
+          new Uint8Array(await Bun.file(cacheAbsPath).arrayBuffer()),
+        );
+        return "copy";
+      }
+      throw err;
+    }
+  }
+
+  async listProjectFiles(slug: string): Promise<ProjectFileEntry[]> {
+    const rootDir = this.getProjectDir(slug);
+    const entries: ProjectFileEntry[] = [];
+
+    const walk = async (curDir: string) => {
+      let dirEntries;
+      try {
+        dirEntries = await readdir(curDir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of dirEntries) {
+        const abs = path.join(curDir, entry.name);
+        if (entry.isDirectory()) {
+          await walk(abs);
+        } else if (entry.isFile() && !entry.name.includes(".tmp.")) {
+          const st = await stat(abs);
+          const rel = path.relative(rootDir, abs).split(path.sep).join("/");
+          entries.push({
+            path: rel,
+            size: st.size,
+            mtimeMs: Math.round(st.mtimeMs),
+            sha256: await computeFileSha256(abs),
+          });
+        }
+      }
+    };
+
+    await walk(rootDir);
+    entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    return entries;
+  }
+
+  async scanProjectsOnDisk(): Promise<DiskProjectScan[]> {
+    await this.ensureInitialized();
+    const dirEntries = await readdir(this.projectsDir, { withFileTypes: true });
+    const results: DiskProjectScan[] = [];
+
+    for (const entry of dirEntries) {
+      if (!entry.isDirectory()) continue;
+      const slug = entry.name;
+      const meta = await this.readProjectMeta(slug);
+      if (!meta) continue;
+
+      let draftMtimeMs: number | null = null;
+      const draftPath = this.getProjectSubPaths(slug).draftIrJson;
+      try {
+        const st = await stat(draftPath);
+        draftMtimeMs = Math.round(st.mtimeMs);
+      } catch {
+        draftMtimeMs = null;
+      }
+
+      results.push({
+        slug,
+        dirPath: `projects/${slug}`,
+        meta: { ...meta, slug },
+        draftMtimeMs,
+      });
+    }
+
+    return results;
+  }
+
+  async deleteProjectDir(slug: string): Promise<void> {
+    const dir = this.getProjectDir(slug);
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  toWorkspaceRelativePath(absPath: string): string {
+    return path.relative(this.workspaceDir, absPath).split(path.sep).join("/");
+  }
+
+  async resolveSafeWorkspacePath(relPath: string): Promise<string> {
+    const normalized = relPath.replace(/^\/+/, "");
+    if (!normalized || normalized.includes("\0")) {
+      throw new Error("Invalid workspace path");
+    }
+    const segments = normalized.split(/[/\\]+/);
+    if (segments.some((s) => s === "..")) {
+      throw new Error("Path traversal is forbidden");
+    }
+
+    const allowedPrefix =
+      normalized.startsWith("projects/") ||
+      normalized.startsWith(".ppt2vid/cache/");
+    if (!allowedPrefix) {
+      throw new Error("Access restricted to projects/* or .ppt2vid/cache/*");
+    }
+
+    const resolved = path.resolve(this.workspaceDir, normalized);
+    const realRoot = await realpath(this.workspaceDir);
+
+    // Check realpath of target or nearest existing ancestor to block symlink escape
+    let checkPath = resolved;
+    while (true) {
+      try {
+        const realTarget = await realpath(checkPath);
+        if (
+          realTarget !== realRoot &&
+          !realTarget.startsWith(realRoot + path.sep)
+        ) {
+          throw new Error("Symlink escape outside workspace is forbidden");
+        }
+        break;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === "ENOENT") {
+          const parent = path.dirname(checkPath);
+          if (parent === checkPath) break;
+          checkPath = parent;
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    return resolved;
+  }
+}

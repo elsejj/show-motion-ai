@@ -1,0 +1,513 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Film,
+  FolderSync,
+  FolderTree,
+  Redo2,
+  RefreshCw,
+  Sparkles,
+  Undo2,
+} from "lucide-react";
+import React, { useEffect, useState } from "react";
+import type { ThemeId } from "../../shared/ir/types";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Label } from "../../components/ui/label";
+import {
+  getSavedDirectoryHandle,
+  isFsAccessSupported,
+  pickAndAuthorizeDirectory,
+  pullProjectToLocalDirectory,
+  pushLocalDirectoryToServer,
+  triggerBrowserDownload,
+} from "../lib/fs-sync";
+import { useWorkbenchStore } from "../store/workbench-store";
+import { NativeModal } from "./NativeModal";
+
+export const TopToolbar: React.FC = () => {
+  const {
+    workspaceInfo,
+    bgmList,
+    activeProject,
+    draftIR,
+    validationIssues,
+    saveState,
+    past,
+    future,
+    activeJobsByProject,
+    updateMeta,
+    undo,
+    redo,
+    selectScene,
+    hydrateAll,
+    triggerRender,
+    switchWorkspace,
+    reindexWorkspace,
+    openProject,
+  } = useWorkbenchStore();
+
+  const [wsModalOpen, setWsModalOpen] = useState(false);
+  const [wsInput, setWsInput] = useState(workspaceInfo?.workspaceDir ?? "./workspace");
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [linkedDirName, setLinkedDirName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (workspaceInfo?.workspaceDir) {
+      setWsInput(workspaceInfo.workspaceDir);
+    }
+  }, [workspaceInfo?.workspaceDir]);
+
+  useEffect(() => {
+    if (!activeProject || !isFsAccessSupported()) {
+      setLinkedDirName(null);
+      return;
+    }
+    void getSavedDirectoryHandle(activeProject.id).then((h) => {
+      setLinkedDirName(h ? h.name : null);
+    });
+  }, [activeProject]);
+
+  if (!activeProject || !draftIR) return null;
+
+  const { meta } = draftIR;
+  const isPortrait = meta.height > meta.width;
+  const activeJob = activeJobsByProject[activeProject.id];
+  const isJobRunning =
+    activeJob?.status === "queued" || activeJob?.status === "running";
+
+  const videoUrl = activeProject.output_video_path
+    ? `/api/media/${activeProject.output_video_path}`
+    : null;
+  const srtUrl = activeProject.output_srt_path
+    ? `/api/media/${activeProject.output_srt_path}`
+    : null;
+
+  const handleJumpFirstError = () => {
+    const first = validationIssues[0];
+    if (!first) return;
+    if (first.sceneId) {
+      selectScene(first.sceneId);
+    } else if (
+      first.sceneIndex !== undefined &&
+      draftIR.scenes[first.sceneIndex]
+    ) {
+      selectScene(draftIR.scenes[first.sceneIndex]!.id);
+    }
+  };
+
+  const handlePullSync = async (pickNew = false) => {
+    setSyncBusy(true);
+    setSyncMessage("正在检查本地目录权限...");
+    try {
+      let handle = pickNew
+        ? null
+        : await getSavedDirectoryHandle(activeProject.id);
+      if (!handle) {
+        handle = await pickAndAuthorizeDirectory(activeProject.id);
+      }
+      setLinkedDirName(handle.name);
+      const res = await pullProjectToLocalDirectory(
+        activeProject.id,
+        activeProject.slug,
+        handle,
+        (msg) => setSyncMessage(msg),
+      );
+      setSyncMessage(
+        `拉取同步完成：下载 ${res.downloaded} 个，跳过未变更 ${res.skipped} 个（共 ${res.total} 个）`,
+      );
+    } catch (err) {
+      setSyncMessage(
+        `同步失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePushSync = async () => {
+    setSyncBusy(true);
+    setSyncMessage("正在扫描本地改动并回传服务端...");
+    try {
+      let handle = await getSavedDirectoryHandle(activeProject.id);
+      if (!handle) {
+        handle = await pickAndAuthorizeDirectory(activeProject.id);
+      }
+      setLinkedDirName(handle.name);
+      const res = await pushLocalDirectoryToServer(activeProject.id, handle);
+      await openProject(activeProject.id);
+      setSyncMessage(
+        `回传完成：draft.ir.json ${res.draftPushed ? "已同步" : "未发现"}，上传新素材 ${res.uploadedAssets} 个`,
+      );
+    } catch (err) {
+      setSyncMessage(
+        `回传失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  return (
+    <div className="border-b border-border bg-card/85 px-4 py-2.5 backdrop-blur">
+      <div className="flex flex-wrap items-center gap-2.5">
+        {/* Workspace trigger */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setWsModalOpen(true)}
+          title={workspaceInfo?.workspaceDir}
+          className="max-w-[210px] justify-start gap-1.5 text-xs"
+        >
+          <FolderTree className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+          <span className="truncate">
+            {workspaceInfo?.workspaceDir.split("/").slice(-2).join("/") ||
+              "workspace"}
+          </span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => void reindexWorkspace()}
+          title="重新扫描主工作目录重建 SQLite 索引"
+          className="h-8 px-2 text-xs"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </Button>
+
+        {/* Project Title */}
+        <Input
+          aria-label="项目标题"
+          value={meta.title}
+          onChange={(e) => updateMeta({ title: e.target.value })}
+          className="h-8 w-44 text-xs font-medium"
+        />
+
+        {/* Theme */}
+        <select
+          aria-label="视觉主题"
+          value={meta.theme}
+          onChange={(e) => updateMeta({ theme: e.target.value as ThemeId })}
+          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+        >
+          <option value="tech-dark">科技深色 (tech-dark)</option>
+          <option value="clean-light">极简浅色 (clean-light)</option>
+          <option value="editorial">杂志社论 (editorial)</option>
+        </select>
+
+        {/* Aspect Ratio */}
+        <select
+          aria-label="画面比例"
+          value={isPortrait ? "9:16" : "16:9"}
+          onChange={(e) => {
+            const portrait = e.target.value === "9:16";
+            updateMeta({
+              width: portrait ? 1080 : 1920,
+              height: portrait ? 1920 : 1080,
+            });
+          }}
+          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+        >
+          <option value="16:9">16:9 横屏 (1080p)</option>
+          <option value="9:16">9:16 竖屏 (1080p)</option>
+        </select>
+
+        {/* Voice */}
+        <Input
+          aria-label="TTS 音色"
+          value={meta.voice}
+          onChange={(e) => updateMeta({ voice: e.target.value })}
+          placeholder="TTS 音色 ID"
+          className="h-8 w-44 font-mono text-xs"
+        />
+
+        {/* BGM */}
+        <select
+          aria-label="背景音乐"
+          value={meta.bgmTrack ?? ""}
+          onChange={(e) =>
+            updateMeta({ bgmTrack: e.target.value || undefined })
+          }
+          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+        >
+          <option value="">无背景音乐</option>
+          {bgmList.map((b) => (
+            <option key={b.id} value={b.id}>
+              BGM: {b.name} ({b.durationSec}s)
+            </option>
+          ))}
+        </select>
+
+        {/* Burn Captions */}
+        <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs">
+          <input
+            type="checkbox"
+            checked={meta.burnCaptions}
+            onChange={(e) => updateMeta({ burnCaptions: e.target.checked })}
+            className="accent-sky-400"
+          />
+          <span>烧录硬字幕</span>
+        </label>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Validation Badge */}
+          {validationIssues.length === 0 ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              0 错误
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleJumpFirstError}
+              className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-400 hover:bg-rose-500/25"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {validationIssues.length} 处待修
+            </button>
+          )}
+
+          {/* Save status live region */}
+          <span role="status" className="text-xs text-muted-foreground">
+            {saveState === "saving"
+              ? "保存中..."
+              : saveState === "dirty"
+                ? "待保存"
+                : saveState === "error"
+                  ? "保存异常"
+                  : "已保存"}
+          </span>
+
+          {/* Undo / Redo */}
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={past.length === 0}
+              onClick={undo}
+              title="撤销"
+              className="h-8 px-2"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={future.length === 0}
+              onClick={redo}
+              title="重做"
+              className="h-8 px-2"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSyncMessage(null);
+              setSyncModalOpen(true);
+            }}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <FolderSync className="h-3.5 w-3.5 text-sky-400" />
+            <span>{linkedDirName ? `同步: ${linkedDirName}` : "同步本地目录"}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={validationIssues.length > 0 || isJobRunning}
+            onClick={() => void hydrateAll()}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>全量水合</span>
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            disabled={validationIssues.length > 0 || isJobRunning}
+            onClick={() => void triggerRender()}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Film className="h-3.5 w-3.5" />
+            <span>导出渲染 MP4</span>
+          </Button>
+
+          {videoUrl && (
+            <a
+              href={videoUrl}
+              download={`${activeProject.slug}.mp4`}
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-xs font-medium text-white hover:bg-emerald-500"
+            >
+              <Download className="h-3.5 w-3.5" />
+              MP4
+            </a>
+          )}
+          {srtUrl && (
+            <a
+              href={srtUrl}
+              download={`${activeProject.slug}.srt`}
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-secondary px-2.5 text-xs font-medium hover:bg-secondary/80"
+            >
+              <Download className="h-3.5 w-3.5" />
+              SRT
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* Workspace Switch Modal */}
+      <NativeModal
+        open={wsModalOpen}
+        onClose={() => setWsModalOpen(false)}
+        title="切换服务端主工作目录"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!wsInput.trim()) return;
+            await switchWorkspace(wsInput.trim());
+            setWsModalOpen(false);
+          }}
+          className="space-y-4"
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="workspace-path-input">主工作目录路径</Label>
+            <Input
+              id="workspace-path-input"
+              value={wsInput}
+              onChange={(e) => setWsInput(e.target.value)}
+              placeholder="./workspace"
+              required
+            />
+            <p className="text-xs text-muted-foreground">
+              所有项目自包含目录（projects/&lt;slug&gt;）与去重缓存（.ppt2vid/）均存放于该目录。
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setWsModalOpen(false)}
+            >
+              取消
+            </Button>
+            <Button type="submit">确认切换</Button>
+          </div>
+        </form>
+      </NativeModal>
+
+      {/* Web File System Access Sync Modal */}
+      <NativeModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        title="同步项目到本地文件夹 (FS Access API)"
+      >
+        <div className="space-y-4 text-sm">
+          {isFsAccessSupported() ? (
+            <>
+              <p className="text-muted-foreground">
+                通过浏览器 File System Access API 按 SHA-256 增量拉取或回传{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-xs">
+                  projects/{activeProject.slug}/
+                </code>
+                。
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  disabled={syncBusy}
+                  onClick={() => void handlePullSync(false)}
+                >
+                  {linkedDirName ? `增量拉取至 ${linkedDirName}` : "选择目录并拉取"}
+                </Button>
+                {linkedDirName && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={syncBusy}
+                    onClick={() => void handlePullSync(true)}
+                  >
+                    更换本地文件夹
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={syncBusy}
+                  onClick={() => void handlePushSync()}
+                >
+                  从本地目录回传改动
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-muted-foreground">
+                当前浏览器不支持原生目录句柄授权（推荐 Chrome / Edge），已自动降级为单文件下载：
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    triggerBrowserDownload(
+                      `/api/media/projects/${encodeURIComponent(activeProject.slug)}/draft.ir.json`,
+                      "draft.ir.json",
+                    )
+                  }
+                >
+                  下载 draft.ir.json
+                </Button>
+                {videoUrl && (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      triggerBrowserDownload(videoUrl, `${activeProject.slug}.mp4`)
+                    }
+                  >
+                    下载 final.mp4
+                  </Button>
+                )}
+                {srtUrl && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      triggerBrowserDownload(srtUrl, `${activeProject.slug}.srt`)
+                    }
+                  >
+                    下载 final.srt
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {syncMessage && (
+            <div
+              role="status"
+              className="rounded-md border border-border bg-muted/60 px-3 py-2 text-xs text-foreground"
+            >
+              {syncMessage}
+            </div>
+          )}
+        </div>
+      </NativeModal>
+    </div>
+  );
+};

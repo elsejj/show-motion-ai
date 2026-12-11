@@ -1,0 +1,374 @@
+import { z } from "zod";
+import type {
+  AssetRequest,
+  CodeContent,
+  CompareContent,
+  CoverContent,
+  DraftIR,
+  DraftScene,
+  EmphasisMark,
+  FinalIR,
+  FinalScene,
+  MediaContent,
+  MetricsContent,
+  ProjectMeta,
+  StatementContent,
+  StepsContent,
+} from "./types";
+
+export const ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/;
+
+export const idSchema = z.string().regex(ID_PATTERN, {
+  message: "ID must match /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/",
+});
+
+export const sceneTypeSchema = z.enum([
+  "cover",
+  "statement",
+  "steps",
+  "compare",
+  "code",
+  "metrics",
+  "media",
+]);
+
+export const markTypeSchema = z.enum(["highlight", "underline", "circle", "zoom"]);
+
+export const transitionTypeSchema = z.enum(["none", "fade", "slide-left", "wipe"]);
+
+export const themeIdSchema = z.enum(["tech-dark", "clean-light", "editorial"]);
+
+export const codeLanguageSchema = z.enum([
+  "typescript",
+  "javascript",
+  "python",
+  "go",
+  "rust",
+  "sql",
+  "bash",
+  "json",
+  "yaml",
+]);
+
+export const assetKindSchema = z.enum(["ai-image", "mermaid", "local-upload"]);
+
+export const assetAspectRatioSchema = z.enum(["16:9", "4:3", "1:1", "9:16"]);
+
+export const alignmentSourceSchema = z.enum([
+  "tts-native",
+  "forced-aligner",
+  "weighted-interpolation",
+  "mock",
+]);
+
+export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
+  title: z.string().min(1),
+  theme: themeIdSchema,
+  fps: z.union([z.literal(30), z.literal(60)]),
+  width: z.number().int().min(320).max(3840),
+  height: z.number().int().min(320).max(3840),
+  language: z.string().min(1),
+  voice: z.string().min(1),
+  speechRate: z.number().min(0.8).max(1.3).optional(),
+  voiceInstructions: z.array(z.string().min(1)).optional(),
+  pronunciationDict: z.array(z.string().min(1)).optional(),
+  bgmTrack: z.string().optional(),
+  bgmVolumeDb: z.number().min(-36).max(-6).optional(),
+  burnCaptions: z.boolean(),
+});
+
+export const emphasisMarkSchema: z.ZodType<EmphasisMark> = z.strictObject({
+  id: idSchema,
+  mark: markTypeSchema,
+  targetText: z.string().min(1).optional(),
+});
+
+export const coverContentSchema: z.ZodType<CoverContent> = z.strictObject({
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  eyebrow: z.string().optional(),
+  author: z.string().optional(),
+  badgeId: idSchema.optional(),
+});
+
+export const statementContentSchema: z.ZodType<StatementContent> = z.strictObject({
+  eyebrow: z.string().optional(),
+  statement: z.strictObject({
+    id: idSchema,
+    text: z.string().min(1),
+    emphasis: emphasisMarkSchema.optional(),
+  }),
+  attribution: z.string().optional(),
+});
+
+export const stepsContentSchema: z.ZodType<StepsContent> = z.strictObject({
+  title: z.string().min(1),
+  layout: z.enum(["vertical", "horizontal"]).optional(),
+  steps: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        label: z.string().optional(),
+        title: z.string().min(1),
+        description: z.string().optional(),
+        emphasis: emphasisMarkSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(5),
+});
+
+export const compareColumnSchema = z.strictObject({
+  id: idSchema,
+  title: z.string().min(1),
+  tone: z.enum(["neutral", "positive", "negative"]).optional(),
+  items: z
+    .array(
+      z.strictObject({
+        id: idSchema.optional(),
+        text: z.string().min(1),
+        emphasis: emphasisMarkSchema.optional(),
+      }),
+    )
+    .max(4),
+});
+
+export const compareContentSchema: z.ZodType<CompareContent> = z.strictObject({
+  title: z.string().min(1),
+  slots: z.strictObject({
+    left: compareColumnSchema,
+    right: compareColumnSchema,
+  }),
+});
+
+export const codeContentSchema: z.ZodType<CodeContent> = z.strictObject({
+  title: z.string().min(1),
+  language: codeLanguageSchema,
+  filename: z.string().optional(),
+  code: z.string().min(1),
+  highlights: z.array(
+    z.strictObject({
+      id: idSchema,
+      lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]),
+      label: z.string().optional(),
+      emphasis: emphasisMarkSchema.optional(),
+    }),
+  ),
+});
+
+export const metricsContentSchema: z.ZodType<MetricsContent> = z.strictObject({
+  title: z.string().min(1),
+  cards: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        label: z.string().min(1),
+        value: z.string().min(1),
+        delta: z.string().optional(),
+        trend: z.enum(["up", "down", "flat"]).optional(),
+        caption: z.string().optional(),
+        emphasis: emphasisMarkSchema.optional(),
+      }),
+    )
+    .min(2)
+    .max(4),
+});
+
+export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
+  title: z.string().min(1),
+  layout: z.enum(["split-left-text", "split-right-text", "hero-media"]),
+  assetId: idSchema,
+  caption: z.string().optional(),
+  points: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        text: z.string().min(1),
+        emphasis: emphasisMarkSchema.optional(),
+      }),
+    )
+    .max(4),
+});
+
+export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
+  id: idSchema,
+  kind: assetKindSchema,
+  prompt: z.string(),
+  aspectRatio: assetAspectRatioSchema.optional(),
+  uploadId: z.string().min(1).optional(),
+  fallbackText: z.string().optional(),
+});
+
+const draftSceneBaseShape = {
+  id: idSchema,
+  transition: transitionTypeSchema,
+  assets: z.array(assetRequestSchema).optional(),
+  narration: z.string().min(1),
+  notes: z.string().optional(),
+};
+
+export const draftSceneSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("cover"),
+    content: coverContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("statement"),
+    content: statementContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("steps"),
+    content: stepsContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("compare"),
+    content: compareContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("code"),
+    content: codeContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("metrics"),
+    content: metricsContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("media"),
+    content: mediaContentSchema,
+  }),
+]) as z.ZodType<DraftScene>;
+
+export const draftIRSchema: z.ZodType<DraftIR> = z.strictObject({
+  schemaVersion: z.literal("1.0"),
+  meta: projectMetaSchema,
+  scenes: z.array(draftSceneSchema).min(1).max(40),
+});
+
+export const resolvedAssetSchema = z.strictObject({
+  id: idSchema,
+  kind: assetKindSchema,
+  assetHash: z.string().min(1),
+  status: z.enum(["ready", "mock", "degraded"]),
+  url: z.string().nullable(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  errorMessage: z.string().optional(),
+});
+
+export const captionSegmentSchema = z.strictObject({
+  text: z.string(),
+  startFrame: z.number().int().min(0),
+  endFrame: z.number().int().min(1),
+});
+
+export const visualCueSchema = z.strictObject({
+  frame: z.number().int().min(0),
+  action: z.enum(["show", "mark"]),
+  targetId: idSchema,
+  style: markTypeSchema.optional(),
+});
+
+export const finalSceneAudioSchema = z.strictObject({
+  audioHash: z.string().min(1),
+  url: z.string().nullable(),
+  durationMs: z.number().int().min(0),
+  leadInFrames: z.number().int().min(0),
+  tailPaddingFrames: z.number().int().min(0),
+  alignmentSource: alignmentSourceSchema,
+  captions: z.array(captionSegmentSchema),
+});
+
+const finalSceneExtensionShape = {
+  hydrationState: z.enum(["real", "mock"]),
+  contentHash: z.string().min(1),
+  startFrame: z.number().int().min(0),
+  durationInFrames: z.number().int().min(1),
+  transitionDurationFrames: z.number().int().min(0),
+  resolvedAssets: z.record(z.string(), resolvedAssetSchema),
+  audio: finalSceneAudioSchema,
+  cues: z.array(visualCueSchema),
+};
+
+export const finalSceneSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("cover"),
+    content: coverContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("statement"),
+    content: statementContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("steps"),
+    content: stepsContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("compare"),
+    content: compareContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("code"),
+    content: codeContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("metrics"),
+    content: metricsContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("media"),
+    content: mediaContentSchema,
+  }),
+]) as z.ZodType<FinalScene>;
+
+export const finalMetaSchema = z.strictObject({
+  title: z.string().min(1),
+  theme: themeIdSchema,
+  fps: z.union([z.literal(30), z.literal(60)]),
+  width: z.number().int().min(320).max(3840),
+  height: z.number().int().min(320).max(3840),
+  language: z.string().min(1),
+  voice: z.string().min(1),
+  speechRate: z.number().min(0.8).max(1.3).optional(),
+  voiceInstructions: z.array(z.string().min(1)).optional(),
+  pronunciationDict: z.array(z.string().min(1)).optional(),
+  bgmTrack: z.string().optional(),
+  bgmVolumeDb: z.number().min(-36).max(-6).optional(),
+  burnCaptions: z.boolean(),
+  totalDurationInFrames: z.number().int().min(1),
+  isMock: z.boolean(),
+});
+
+export const finalIRSchema: z.ZodType<FinalIR> = z.strictObject({
+  schemaVersion: z.literal("1.0"),
+  meta: finalMetaSchema,
+  scenes: z.array(finalSceneSchema).min(1).max(40),
+});
+
+export function getDraftIRJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(draftIRSchema) as Record<string, unknown>;
+}
+
+export function getSingleSceneJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(draftSceneSchema) as Record<string, unknown>;
+}

@@ -7,6 +7,9 @@ out
 dist
 *.tgz
 
+# assets
+assets/
+
 # code coverage
 coverage
 *.lcov
@@ -33,3 +36,8 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Finder (MacOS) folder config
 .DS_Store
+
+# runtime workspace & media temp artifacts
+workspace/
+*.mp4
+*.wav

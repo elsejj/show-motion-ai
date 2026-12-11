@@ -1,0 +1,213 @@
+import type { ProjectMeta, SceneType } from "../../shared/ir/types";
+import type { AppContext } from "../app-context";
+import { hydrateSingleScene } from "../services/scene-hydrator";
+import { rewriteScene } from "../services/script-generator";
+
+export async function handleGenerateProject(
+  ctx: AppContext,
+  idOrSlug: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    outline?: string;
+    meta?: Partial<ProjectMeta>;
+    autoHydrate?: boolean;
+    autoRender?: boolean;
+  };
+
+  if (body.outline !== undefined) {
+    await ctx.workspace.writeSourceMarkdown(project.slug, body.outline);
+  }
+
+  const job = await ctx.queue.enqueue({
+    projectId: project.id,
+    pool: "io",
+    type: "generate",
+    payload: {
+      outline: body.outline,
+      metaOverrides: body.meta,
+      autoHydrate: body.autoHydrate ?? false,
+      autoRender: body.autoRender ?? false,
+    },
+  });
+
+  return Response.json({ jobId: job.id }, { status: 202 });
+}
+
+export async function handleRewriteScene(
+  ctx: AppContext,
+  idOrSlug: string,
+  sceneId: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    instruction?: string;
+    targetType?: SceneType;
+  };
+  if (!body.instruction?.trim()) {
+    return Response.json(
+      { error: "instruction is required" },
+      { status: 400 },
+    );
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json(
+      { error: "draft.ir.json not found" },
+      { status: 404 },
+    );
+  }
+
+  const sceneIndex = draftRead.draftIR.scenes.findIndex(
+    (s) => s.id === sceneId,
+  );
+  if (sceneIndex < 0) {
+    return Response.json(
+      { error: `Scene "${sceneId}" not found` },
+      { status: 404 },
+    );
+  }
+
+  const result = await rewriteScene({
+    draftIR: draftRead.draftIR,
+    sceneIndex,
+    instruction: body.instruction.trim(),
+    targetType: body.targetType,
+    llm: ctx.llmProvider,
+  });
+
+  return Response.json({
+    scene: result.scene,
+    valid: result.validation.valid,
+    issues: result.validation.issues,
+    healAttempts: result.healAttempts,
+  });
+}
+
+export async function handleHydrateScene(
+  ctx: AppContext,
+  idOrSlug: string,
+  sceneId: string,
+  url: URL,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    force?: boolean;
+    sync?: boolean;
+  };
+  const isSync = url.searchParams.get("sync") === "true" || body.sync === true;
+
+  if (isSync) {
+    const draftRead = await ctx.workspace.readDraftIR(project.slug);
+    if (!draftRead) {
+      return Response.json(
+        { error: "draft.ir.json not found" },
+        { status: 404 },
+      );
+    }
+    const sceneIndex = draftRead.draftIR.scenes.findIndex(
+      (s) => s.id === sceneId,
+    );
+    if (sceneIndex < 0) {
+      return Response.json(
+        { error: `Scene "${sceneId}" not found` },
+        { status: 404 },
+      );
+    }
+
+    const res = await hydrateSingleScene(
+      {
+        config: ctx.config,
+        workspace: ctx.workspace,
+        storage: ctx.storage,
+        cacheRepo: ctx.cacheRepo,
+        uploadRepo: ctx.uploadRepo,
+        ttsProvider: ctx.ttsProvider,
+        aligner: ctx.aligner,
+        imageProvider: ctx.imageProvider,
+        mermaidRenderer: ctx.mermaidRenderer,
+      },
+      {
+        projectId: project.id,
+        projectSlug: project.slug,
+        draftIR: draftRead.draftIR,
+        sceneIndex,
+        force: body.force ?? false,
+      },
+    );
+
+    return Response.json(res, { status: 200 });
+  }
+
+  const job = await ctx.queue.enqueue({
+    projectId: project.id,
+    pool: "io",
+    type: "hydrate_scene",
+    payload: { sceneId, force: body.force ?? false },
+  });
+
+  return Response.json({ jobId: job.id }, { status: 202 });
+}
+
+export async function handleHydrateProject(
+  ctx: AppContext,
+  idOrSlug: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    forceRefresh?: boolean;
+    autoRender?: boolean;
+  };
+
+  const job = await ctx.queue.enqueue({
+    projectId: project.id,
+    pool: "io",
+    type: "hydrate_all",
+    payload: {
+      forceRefresh: body.forceRefresh ?? false,
+      autoRender: body.autoRender ?? false,
+    },
+  });
+
+  return Response.json({ jobId: job.id }, { status: 202 });
+}
+
+export async function handleRenderProject(
+  ctx: AppContext,
+  idOrSlug: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const job = await ctx.queue.enqueue({
+    projectId: project.id,
+    pool: "render",
+    type: "render",
+    payload: {},
+  });
+
+  return Response.json({ jobId: job.id }, { status: 202 });
+}

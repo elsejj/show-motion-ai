@@ -1,0 +1,174 @@
+import type {
+  DraftIR,
+  DraftScene,
+  FinalIR,
+  FinalScene,
+  ResolvedAsset,
+} from "../ir/types";
+import { parseNarration } from "../narration/parser";
+import {
+  computeAssetHashSync,
+  computeAudioHashSync,
+  computeSceneContentHashSync,
+} from "./canonical-hash";
+import {
+  computeDeckTimeline,
+  computeSceneFrameMetrics,
+  mapAnchorsToVisualCues,
+  splitCaptions,
+  type SegmentTimingInput,
+  type WordTiming,
+} from "./timeline";
+
+function estimateSegmentTiming(
+  text: string,
+  index: number,
+  pauseAfterMs: number,
+  speechRate: number,
+): SegmentTimingInput {
+  const rate = Math.max(0.5, speechRate);
+  const cjkCharDurationMs = 1000 / (4.2 * rate);
+  const englishWordDurationMs = 1000 / (2.6 * rate);
+
+  const tokens = Array.from(text.matchAll(/[A-Za-z0-9_'-]+|\s+|./gu));
+  const weights: Array<{
+    text: string;
+    charStart: number;
+    charEnd: number;
+    weightMs: number;
+  }> = [];
+
+  for (const m of tokens) {
+    const val = m[0];
+    const start = m.index ?? 0;
+    const end = start + val.length;
+    if (/^\s+$/.test(val)) continue;
+    const isAsciiWord = /^[A-Za-z0-9_'-]+$/.test(val);
+    const weightMs = isAsciiWord ? englishWordDurationMs : cjkCharDurationMs;
+    weights.push({ text: val, charStart: start, charEnd: end, weightMs });
+  }
+
+  const rawTotalMs = weights.reduce((acc, w) => acc + w.weightMs, 0);
+  const durationMs = Math.max(400, Math.round(rawTotalMs));
+  const scale = rawTotalMs > 0 ? durationMs / rawTotalMs : 1;
+
+  const wordTimings: WordTiming[] = [];
+  let cursorMs = 0;
+  for (let i = 0; i < weights.length; i++) {
+    const w = weights[i]!;
+    const startMs = Math.round(cursorMs);
+    cursorMs += w.weightMs * scale;
+    const endMs = i === weights.length - 1 ? durationMs : Math.max(startMs + 1, Math.round(cursorMs));
+    wordTimings.push({
+      text: w.text,
+      charStart: w.charStart,
+      charEnd: w.charEnd,
+      startMs,
+      endMs,
+    });
+  }
+
+  return {
+    index,
+    text,
+    durationMs,
+    pauseAfterMs,
+    wordTimings,
+  };
+}
+
+function mockHydrateScene(
+  draftIR: DraftIR,
+  scene: DraftScene,
+  isLastScene: boolean,
+  contentHash: string,
+): FinalScene {
+  const { meta } = draftIR;
+  const speechRate = meta.speechRate ?? 1.0;
+  const parsed = parseNarration(scene.narration);
+
+  const segmentTimings = parsed.segments.map((seg) =>
+    estimateSegmentTiming(seg.text, seg.index, seg.pauseAfterMs, speechRate),
+  );
+
+  const speechDurationMs = segmentTimings.reduce(
+    (sum, s) => sum + s.durationMs + s.pauseAfterMs,
+    0,
+  );
+  const durationMs = Math.max(600, parsed.leadingPauseMs + speechDurationMs);
+
+  const metrics = computeSceneFrameMetrics(
+    durationMs,
+    scene.transition,
+    isLastScene,
+    meta.fps,
+  );
+
+  const cues = mapAnchorsToVisualCues(
+    parsed,
+    scene,
+    segmentTimings,
+    metrics.leadInFrames,
+    metrics.audioFrames,
+    meta.fps,
+  );
+
+  const captions = splitCaptions(
+    segmentTimings,
+    parsed.leadingPauseMs,
+    metrics.leadInFrames,
+    meta.fps,
+  );
+
+  const resolvedAssets: Record<string, ResolvedAsset> = {};
+  for (const asset of scene.assets ?? []) {
+    resolvedAssets[asset.id] = {
+      id: asset.id,
+      kind: asset.kind,
+      assetHash: computeAssetHashSync(meta, asset),
+      status: "mock",
+      url: null,
+    };
+  }
+
+  return {
+    ...scene,
+    hydrationState: "mock",
+    contentHash,
+    startFrame: 0,
+    durationInFrames: metrics.durationInFrames,
+    transitionDurationFrames: metrics.transitionDurationFrames,
+    resolvedAssets,
+    audio: {
+      audioHash: computeAudioHashSync(meta, scene.narration),
+      url: null,
+      durationMs,
+      leadInFrames: metrics.leadInFrames,
+      tailPaddingFrames: metrics.tailPaddingFrames,
+      alignmentSource: "mock",
+      captions,
+    },
+    cues,
+  };
+}
+
+export function mockHydrate(
+  draftIR: DraftIR,
+  cachedRealScenes?: Record<string, FinalScene>,
+): FinalIR {
+  const { meta, scenes } = draftIR;
+  const hydratedScenes: FinalScene[] = scenes.map((scene, index) => {
+    const contentHash = computeSceneContentHashSync(meta, scene);
+    const cached = cachedRealScenes?.[scene.id];
+    if (
+      cached &&
+      cached.hydrationState === "real" &&
+      cached.contentHash === contentHash
+    ) {
+      return cached;
+    }
+    return mockHydrateScene(draftIR, scene, index === scenes.length - 1, contentHash);
+  });
+
+  return computeDeckTimeline(meta, hydratedScenes);
+}

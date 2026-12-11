@@ -1,0 +1,253 @@
+import { Player, type PlayerRef } from "@remotion/player";
+import { Headphones, Loader2, PlaySquare, Radio } from "lucide-react";
+import React, { useMemo, useRef } from "react";
+import { DeckComposition } from "../../remotion/DeckComposition";
+import type { FinalIR } from "../../shared/ir/types";
+import { Button } from "../../components/ui/button";
+import { useWorkbenchStore } from "../store/workbench-store";
+
+export const LivePlayerPane: React.FC = () => {
+  const {
+    activeProject,
+    finalIR,
+    selectedSceneId,
+    previewMode,
+    previewShowCaptions,
+    hydratingSceneId,
+    activeJobsByProject,
+    statusMessage,
+    setPreviewMode,
+    setPreviewShowCaptions,
+    hydrateCurrentScene,
+  } = useWorkbenchStore();
+
+  const playerRef = useRef<PlayerRef>(null);
+
+  const selectedFinalScene = useMemo(() => {
+    if (!finalIR) return null;
+    return (
+      finalIR.scenes.find((s) => s.id === selectedSceneId) ??
+      finalIR.scenes[0] ??
+      null
+    );
+  }, [finalIR, selectedSceneId]);
+
+  const playerIR: FinalIR | null = useMemo(() => {
+    if (!finalIR) return null;
+    if (previewMode === "deck" || !selectedFinalScene) {
+      return finalIR;
+    }
+    return {
+      ...finalIR,
+      meta: {
+        ...finalIR.meta,
+        totalDurationInFrames: Math.max(1, selectedFinalScene.durationInFrames),
+        isMock: selectedFinalScene.hydrationState === "mock",
+      },
+      scenes: [
+        {
+          ...selectedFinalScene,
+          startFrame: 0,
+          transitionDurationFrames: 0,
+        },
+      ],
+    };
+  }, [finalIR, previewMode, selectedFinalScene]);
+
+  if (!activeProject || !playerIR || !selectedFinalScene) {
+    return (
+      <section className="flex h-full flex-col items-center justify-center bg-background p-6 text-sm text-muted-foreground">
+        请选择或生成项目以预览画面
+      </section>
+    );
+  }
+
+  const activeJob = activeJobsByProject[activeProject.id];
+  const isJobRunning =
+    activeJob?.status === "queued" || activeJob?.status === "running";
+  const isPortrait = playerIR.meta.height > playerIR.meta.width;
+  const totalFrames = Math.max(1, playerIR.meta.totalDurationInFrames);
+  const fps = playerIR.meta.fps;
+  const isSelectedReal = selectedFinalScene.hydrationState === "real";
+
+  const seekToFrame = (frame: number) => {
+    playerRef.current?.seekTo(Math.max(0, Math.min(totalFrames - 1, frame)));
+  };
+
+  return (
+    <section className="flex h-full min-h-0 flex-col bg-slate-950/60">
+      {/* Player control header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card/50 px-4 py-2">
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-md border border-border bg-background p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setPreviewMode("scene")}
+              className={`rounded px-2.5 py-1 font-medium ${
+                previewMode === "scene"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              单页预览
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewMode("deck")}
+              className={`rounded px-2.5 py-1 font-medium ${
+                previewMode === "deck"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              全片连播
+            </button>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={previewShowCaptions}
+              onChange={(e) => setPreviewShowCaptions(e.target.checked)}
+              className="accent-sky-400"
+            />
+            <span>预览字幕</span>
+          </label>
+
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              isSelectedReal
+                ? "bg-emerald-500/15 text-emerald-300"
+                : "bg-amber-500/15 text-amber-300"
+            }`}
+          >
+            {isSelectedReal ? "当前页：真实音画" : "当前页：Mock 估算"}
+          </span>
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={hydratingSceneId !== null}
+          onClick={() => void hydrateCurrentScene()}
+          className="h-8 gap-1.5 text-xs"
+        >
+          {hydratingSceneId === selectedFinalScene.id ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Headphones className="h-3.5 w-3.5 text-sky-400" />
+          )}
+          <span>试听当前页真实音画</span>
+        </Button>
+      </div>
+
+      {/* Job progress or status banner */}
+      {(isJobRunning || statusMessage) && (
+        <div
+          role="status"
+          className="border-b border-border bg-card/40 px-4 py-1.5 text-xs"
+        >
+          {isJobRunning && activeJob ? (
+            <div className="flex items-center gap-3">
+              <Radio className="h-3.5 w-3.5 animate-pulse text-sky-400" />
+              <span className="font-mono text-sky-300">
+                [{activeJob.pool}] {activeJob.jobType}
+              </span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full bg-sky-400 transition-all"
+                  style={{ width: `${activeJob.progress}%` }}
+                />
+              </div>
+              <span className="font-mono text-muted-foreground">
+                {activeJob.progress}% · {activeJob.stageMessage}
+              </span>
+            </div>
+          ) : (
+            <span className="text-muted-foreground">{statusMessage}</span>
+          )}
+        </div>
+      )}
+
+      {/* Remotion Player stage */}
+      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+        <div
+          className="relative flex items-center justify-center overflow-hidden rounded-xl border border-border bg-black shadow-2xl"
+          style={{
+            width: isPortrait ? "auto" : "100%",
+            height: isPortrait ? "100%" : "auto",
+            maxWidth: isPortrait ? "380px" : "920px",
+            maxHeight: "100%",
+            aspectRatio: isPortrait ? "9 / 16" : "16 / 9",
+          }}
+        >
+          <Player
+            ref={playerRef}
+            component={DeckComposition}
+            inputProps={{
+              ir: playerIR,
+              previewShowCaptions,
+            }}
+            durationInFrames={totalFrames}
+            compositionWidth={playerIR.meta.width}
+            compositionHeight={playerIR.meta.height}
+            fps={fps}
+            controls
+            style={{
+              width: "100%",
+              height: "100%",
+            }}
+          />
+        </div>
+      </div>
+
+      {/* VisualCue timeline markers */}
+      <div className="border-t border-border bg-card/60 px-4 py-2.5">
+        <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+          <span className="flex items-center gap-1.5 font-medium text-foreground">
+            <PlaySquare className="h-3.5 w-3.5 text-sky-400" />
+            当前页 Cue 触发点 ({selectedFinalScene.cues.length})
+          </span>
+          <span className="font-mono">
+            {(selectedFinalScene.durationInFrames / fps).toFixed(2)}s ·{" "}
+            {selectedFinalScene.durationInFrames} 帧 ({fps}fps)
+          </span>
+        </div>
+
+        <div className="relative h-7 rounded-md border border-border bg-background/80 px-2">
+          {selectedFinalScene.cues.length === 0 ? (
+            <div className="flex h-full items-center text-[11px] text-muted-foreground">
+              当前场景无 [show] / [mark] 锚点，所有元素于第 0 帧即显
+            </div>
+          ) : (
+            selectedFinalScene.cues.map((cue, idx) => {
+              const localDur = Math.max(1, selectedFinalScene.durationInFrames);
+              const leftPct = Math.min(96, Math.max(2, (cue.frame / localDur) * 100));
+              const targetFrame =
+                previewMode === "deck"
+                  ? selectedFinalScene.startFrame + cue.frame
+                  : cue.frame;
+              return (
+                <button
+                  key={`${cue.action}-${cue.targetId}-${idx}`}
+                  type="button"
+                  onClick={() => seekToFrame(targetFrame)}
+                  title={`[${cue.action}:${cue.targetId}] @ ${cue.frame}f (${(cue.frame / fps).toFixed(2)}s)`}
+                  style={{ left: `${leftPct}%` }}
+                  className={`absolute top-1 -translate-x-1/2 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold shadow ${
+                    cue.action === "show"
+                      ? "bg-sky-500/25 text-sky-300 hover:bg-sky-500/40"
+                      : "bg-amber-500/25 text-amber-300 hover:bg-amber-500/40"
+                  }`}
+                >
+                  {cue.action === "show" ? "S" : "M"}:{cue.targetId}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};

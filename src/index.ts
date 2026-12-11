@@ -1,41 +1,45 @@
-import { serve } from "bun";
+import { parseArgs } from "node:util";
 import index from "./index.html";
+import { loadConfig } from "./server/config";
+import { startServer } from "./server/server";
 
-const server = serve({
-  routes: {
-    // Serve index.html for all unmatched routes.
-    "/*": index,
-
-    "/api/hello": {
-      GET() {
-        return Response.json({
-          message: "Hello, world!",
-          method: "GET",
-        });
-      },
-      PUT() {
-        return Response.json({
-          message: "Hello, world!",
-          method: "PUT",
-        });
-      },
-    },
-
-    "/api/hello/:name": (req) => {
-      const name = req.params.name;
-      return Response.json({
-        message: `Hello, ${name}!`,
-      });
-    },
+const { values } = parseArgs({
+  args: Bun.argv.slice(2),
+  options: {
+    workspace: { type: "string" },
+    port: { type: "string" },
+    hostname: { type: "string" },
   },
-
-  development: process.env.NODE_ENV !== "production" && {
-    // Enable browser hot reloading in development
-    hmr: true,
-
-    // Echo console logs from the browser to the server
-    console: true,
-  },
+  strict: false,
+  allowPositionals: true,
 });
 
-console.log(`🚀 Server running at ${server.url}`);
+const baseConfig = loadConfig();
+const config = {
+  ...baseConfig,
+  ...(typeof values.workspace === "string" && values.workspace
+    ? { workspaceDir: values.workspace }
+    : {}),
+  ...(typeof values.port === "string" && Number(values.port) > 0
+    ? { port: Number(values.port) }
+    : {}),
+};
+
+const app = await startServer({
+  config,
+  hostname:
+    typeof values.hostname === "string" && values.hostname
+      ? values.hostname
+      : "0.0.0.0",
+  htmlIndex: index,
+});
+
+console.log(`🚀 Server running at ${app.url} (workspace: ${app.ctx.workspace.workspaceDir})`);
+
+const shutdown = async () => {
+  await app.stop();
+  process.exit(0);
+};
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

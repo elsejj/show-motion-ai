@@ -12,11 +12,11 @@
 
 | 阶段 | 阶段名称 | 任务编号 | 当前状态 | 核心交付物 | 关键验收门禁 |
 | --- | --- | --- | --- | --- | --- |
-| **M0** | 环境准备与技术探针 | `T0.1`–`T0.4` | ⬜ 待启动 | 依赖安装、字体/BGM 资产、`.env.example`、Remotion + React 19 + Bun PoC | `ffmpeg` 可用；PoC 成功渲染静态帧且 `<Player>` 无 React 19 冲突 |
-| **M1** | 共享 IR 内核与视觉引擎 | `T1.1`–`T1.8` | ⬜ 未开始 | `src/shared/` 全部内核 + `src/remotion/` 7 场景与 4 动效原语 + 单元测试 | `bun check` 0 错误；`bun test` 全绿；静态数据可 60fps 预演全 7 种场景 |
-| **M2** | 主工作目录、队列与水合管线 | `T2.1`–`T2.7` | ⬜ 未开始 | 方案 A `workspace/` 目录管理、`index.db` 双池队列、LLM 自愈、豆包 3.0 TTS、Gemini 生图、Mermaid 水合 | 大纲生成合规 `DraftIR` → 真实水合产出 `FinalIR`；二次水合未改页缓存命中率 100% |
-| **M3** | 视频渲染、FFmpeg 后处理、API 与 CLI | `T3.1`–`T3.4` | ⬜ 未开始 | Remotion Bundler/Renderer、BGM 闪避 + `-14 LUFS` 混音、REST/SSE API、CLI 批量工具 | Mock 端到端产出 1080p MP4 + `.srt`；`ffprobe` 验证音画流与转场防串音 |
-| **M4** | Web 三栏工作台、FS 同步与视觉回归 | `T4.1`–`T4.5` | ⬜ 未开始 | 分镜墙、动态预览、强类型表单、单页试听、AI 重写、FS Access 增量同步、`renderStill` 回归 | 浏览器端完整闭环跑通；7 场景 × 3 主题极限字数 `renderStill` 全通过 |
+| **M0** | 环境准备与技术探针 | `T0.1`–`T0.4` | ✅ 已完成 | 依赖安装、字体/BGM 资产、`.env.example`、Remotion + React 19 + Bun PoC | `ffmpeg` 可用；PoC 成功渲染静态帧且 `<Player>` 无 React 19 冲突 |
+| **M1** | 共享 IR 内核与视觉引擎 | `T1.1`–`T1.8` | ✅ 已完成 | `src/shared/` 全部内核 + `src/remotion/` 7 场景与 4 动效原语 + 单元测试 | `bun check` 0 错误；`bun test` 全绿；静态数据可 60fps 预演全 7 种场景 |
+| **M2** | 主工作目录、队列与水合管线 | `T2.1`–`T2.7` | ✅ 已完成 | 方案 A `workspace/` 目录管理、`index.db` 双池队列、LLM 自愈、豆包 3.0 TTS、Gemini 生图、Mermaid 水合 | 大纲生成合规 `DraftIR` → 真实水合产出 `FinalIR`；二次水合未改页缓存命中率 100% |
+| **M3** | 视频渲染、FFmpeg 后处理、API 与 CLI | `T3.1`–`T3.4` | ✅ 已完成 | Remotion Bundler/Renderer、BGM 闪避 + `-14 LUFS` 混音、REST/SSE API、CLI 批量工具 | Mock 端到端产出 1080p MP4 + `.srt`；`ffprobe` 验证音画流与转场防串音 |
+| **M4** | Web 三栏工作台、FS 同步与视觉回归 | `T4.1`–`T4.5` | ✅ 已完成 | 分镜墙、动态预览、强类型表单、单页试听、AI 重写、FS Access 增量同步、`renderStill` 回归 | 浏览器端完整闭环跑通；7 场景 × 3 主题极限字数 `renderStill` 全通过 |
 
 ### 1.2 关键路径与并行依赖图
 
@@ -56,7 +56,7 @@ flowchart LR
 
 ### 2.2 M0 任务清单
 
-- [ ] **`T0.1` 系统环境核查与目录骨架初始化**
+- [x] **`T0.1` 系统环境核查与目录骨架初始化**
   - **目标文件**：`.gitignore`、`.env.example`、`assets/fonts/`、`assets/bgm/`、`workspace/`（运行期目录）
   - **实施要点**：
     1. 执行 `ffmpeg -filters | grep -E "sidechaincompress|loudnorm"` 验证滤镜可用。
@@ -65,7 +65,7 @@ flowchart LR
   - **前置依赖**：无
   - **验收标准**：`ffmpeg -version` 退出码 `0`；`.env.example` 与 `design.md` 变量名 100% 匹配。
 
-- [ ] **`T0.2` 安装工程依赖与锁定 React / Remotion 兼容版本**
+- [x] **`T0.2` 安装工程依赖与锁定 React / Remotion 兼容版本**
   - **目标文件**：[package.json](file:///home/jia/repo/ppt-to-video/package.json)、[bun.lock](file:///home/jia/repo/ppt-to-video/bun.lock)、[tsconfig.json](file:///home/jia/repo/ppt-to-video/tsconfig.json)
   - **实施要点**：
     1. 使用 `bun add` 安装 `zod`、`@google/genai`、`shiki`、`zustand` 及同版本对齐的 `remotion` / `@remotion/player` / `@remotion/transitions` / `@remotion/paths` / `@remotion/bundler` / `@remotion/renderer`。
@@ -74,7 +74,7 @@ flowchart LR
   - **前置依赖**：`T0.1`
   - **验收标准**：`bun install` 与 `bun check` 零错误。
 
-- [ ] **`T0.3` 准备静态字体与免版权 BGM 示例资产**
+- [x] **`T0.3` 准备静态字体与免版权 BGM 示例资产**
   - **目标文件**：`assets/fonts/NotoSansSC-*.woff2`、`assets/fonts/JetBrainsMono-*.woff2`、`assets/bgm/ambient-tech.mp3`
   - **实施要点**：
     1. 下载并落盘本地静态字体文件（Regular / Bold），避免渲染时依赖外网 Google Fonts。
@@ -82,7 +82,7 @@ flowchart LR
   - **前置依赖**：`T0.1`
   - **验收标准**：字体与音频文件非空且可被本地读取。
 
-- [ ] **`T0.4` 高风险技术探针：Bun + React 19 + Remotion Bundler/Renderer PoC**
+- [x] **`T0.4` 高风险技术探针：Bun + React 19 + Remotion Bundler/Renderer PoC**
   - **目标文件**：临时探针脚本（验证后清理，不污染正式代码）
   - **实施要点**：
     1. 在 Bun 环境下测试调用 `@remotion/bundler` 打包一个极简 React 19 `<Composition>`。
@@ -97,7 +97,7 @@ flowchart LR
 
 > 本阶段所有代码（`src/shared/` 与 `src/remotion/`）必须保持**纯浏览器安全（Browser-safe）**，严禁引入 `bun:sqlite`、`node:fs` 或 `Bun.file`。
 
-- [ ] **`T1.1` 实现双阶段 IR 类型系统与 Zod / JSON Schema 契约**
+- [x] **`T1.1` 实现双阶段 IR 类型系统与 Zod / JSON Schema 契约**
   - **目标文件**：`src/shared/ir/types.ts`、`src/shared/ir/schemas.ts`、`src/shared/ir/defaults.ts`
   - **实施要点**：
     1. 定义 `ProjectMeta`（含 `voiceInstructions`、`pronunciationDict`、`burnCaptions`、`bgmVolumeDb`）、`AssetRequest`（仅允许 `ai-image` / `mermaid` / `local-upload`）及全部 7 种 `SceneContent` 判别联合（`cover` / `statement` / `steps` / `compare` / `code` / `metrics` / `media`）。
@@ -107,7 +107,7 @@ flowchart LR
   - **前置依赖**：`T0.2`
   - **验收标准**：`bun check` 零错误；`getDraftIRJsonSchema()` 可成功序列化为有效 JSON Schema。
 
-- [ ] **`T1.2` 实现 Narration 内联标签解析器与 SRT 字幕格式化**
+- [x] **`T1.2` 实现 Narration 内联标签解析器与 SRT 字幕格式化**
   - **目标文件**：`src/shared/narration/parser.ts`、`src/shared/narration/srt.ts`
   - **实施要点**：
     1. 实现 `parseNarration(narration: string): ParsedNarration`，精确剥离 `[show:id]`、`[mark:id]`、`[pause:Xms]`，记录每个锚点的全局 `charOffset`、`segmentIndex` 与 `localCharOffset`，收集非法 `[...]` 到 `unknownTags`。
@@ -116,7 +116,7 @@ flowchart LR
   - **前置依赖**：`T1.1`
   - **验收标准**：覆盖连续标签、段首/段尾 `[pause]`、英文单词空格保留等用例。
 
-- [ ] **`T1.3` 实现编译期静态校验门禁（Validator Gate）**
+- [x] **`T1.3` 实现编译期静态校验门禁（Validator Gate）**
   - **目标文件**：`src/shared/validator/rules.ts`、`src/shared/validator/validate.ts`
   - **实施要点**：
     1. 实现 `weightedLength(text)`（CJK/全角 `1.0`，ASCII `0.5`，向上取整）。
@@ -125,7 +125,7 @@ flowchart LR
   - **前置依赖**：`T1.1`、`T1.2`
   - **验收标准**：单测验证每种溢出、跨类型错用（如 `[mark:box_mono]`）、缺失资产引用均能准确拦截并给出具体 `fieldPath`。
 
-- [ ] **`T1.4` 实现三层规范化哈希、时间轴数学与前端 Mock 水合器**
+- [x] **`T1.4` 实现三层规范化哈希、时间轴数学与前端 Mock 水合器**
   - **目标文件**：`src/shared/hydration/canonical-hash.ts`、`src/shared/hydration/timeline.ts`、`src/shared/hydration/mock-hydrator.ts`
   - **实施要点**：
     1. 基于 WebCrypto `crypto.subtle.digest` 实现浏览器/Bun 通用的 `canonicalStringify` + SHA-256，分别导出 `computeAudioHash`、`computeAssetHash`（含 Gemini 模型/尺寸/思考级别/搜索开关）、`computeSceneContentHash`。
@@ -134,7 +134,7 @@ flowchart LR
   - **前置依赖**：`T1.1`、`T1.2`
   - **验收标准**：`totalDurationInFrames` 与末页 `startFrame + durationInFrames` 完全一致；修改单页旁白不改变 `assetHash`。
 
-- [ ] **`T1.5` 实现 3 套主题 Token 系统与本地字体确定性加载**
+- [x] **`T1.5` 实现 3 套主题 Token 系统与本地字体确定性加载**
   - **目标文件**：`src/shared/theme/tokens.ts`、`src/remotion/fonts.ts`
   - **实施要点**：
     1. 完整定义 `tech-dark`、`clean-light`、`editorial` 三套主题 Token（颜色、代码主题、Mermaid 主题、字体族）。
@@ -142,7 +142,7 @@ flowchart LR
   - **前置依赖**：`T0.3`、`T1.1`
   - **验收标准**：无头 Chromium 下离线渲染中文与等宽代码字体不回退为系统方块/默认宋体。
 
-- [ ] **`T1.6` 实现 Remotion 动效原语与防爆版排版组件**
+- [x] **`T1.6` 实现 Remotion 动效原语与防爆版排版组件**
   - **目标文件**：`src/remotion/primitives/{RevealSlot,EmphasisWrapper,FitText,CaptionOverlay}.tsx`
   - **实施要点**：
     1. `RevealSlot`：未在 `cues` 中出现的元素帧 `0` 即显；出现在 `show` cue 中的元素初始保持占位 `opacity: 0`，到帧执行 `spring()` 入场。
@@ -152,7 +152,7 @@ flowchart LR
   - **前置依赖**：`T1.4`、`T1.5`
   - **验收标准**：组件纯函数无 CSS `transition`/`@keyframes`；任意 `seekTo(frame)` 来回拖拽无动画闪烁。
 
-- [ ] **`T1.7` 实现 7 种场景组件与 `DeckComposition` 根合成**
+- [x] **`T1.7` 实现 7 种场景组件与 `DeckComposition` 根合成**
   - **目标文件**：`src/remotion/scenes/{Cover,Statement,Steps,Compare,Code,Metrics,Media}Scene.tsx`、`src/remotion/DeckComposition.tsx`、`src/remotion/Root.tsx`、`src/remotion/index.ts`
   - **实施要点**：
     1. 逐一实现 7 个场景组件，全部接入 `RevealSlot`、`EmphasisWrapper`、`FitText` 及 16:9 / 9:16 响应式网格与字幕安全区留白。
@@ -162,7 +162,7 @@ flowchart LR
   - **前置依赖**：`T1.5`、`T1.6`
   - **验收标准**：`bun check` 零错误；`Root.tsx` 注册 `DeckVideo` 合成成功。
 
-- [ ] **`T1.8` 编写 M1 单元测试并完成静态预览冒烟验证**
+- [x] **`T1.8` 编写 M1 单元测试并完成静态预览冒烟验证**
   - **目标文件**：`tests/shared/{parser,validator,timeline,mock-hydrator}.test.ts`
   - **实施要点**：
     1. 编写并跑通覆盖 Parser、Validator 7 场景规则、Timeline 重叠与防串音不变式、SRT 生成、Canonical Hash 的全套 `bun test`。
@@ -174,7 +174,7 @@ flowchart LR
 
 ## 第 4 章：M2 实施计划——主工作目录、SQLite 双队列、LLM 与水合管线（`T2.1`–`T2.7`）
 
-- [ ] **`T2.1` 实现配置加载与方案 A 主工作目录管理（`WorkspaceService`）**
+- [x] **`T2.1` 实现配置加载与方案 A 主工作目录管理（`WorkspaceService`）**
   - **目标文件**：`src/server/config.ts`、`src/server/services/workspace-service.ts`
   - **实施要点**：
     1. 解析 `.env` 配置并校验默认路径 `WORKSPACE_DIR=./workspace`。
@@ -183,7 +183,7 @@ flowchart LR
   - **前置依赖**：`T1.4`
   - **验收标准**：创建/读写/删除项目均自包含落在 `projects/<slug>/`；hardlink 验证相同 inode 生效。
 
-- [ ] **`T2.2` 实现 `bun:sqlite` 索引库、适配器抽象与双池持久化队列**
+- [x] **`T2.2` 实现 `bun:sqlite` 索引库、适配器抽象与双池持久化队列**
   - **目标文件**：`src/server/db/{client,migrations,repositories}.ts`、`src/server/adapters/{storage,queue}.ts`
   - **实施要点**：
     1. 在 `<WORKSPACE_DIR>/.ppt2vid/index.db` 开启 WAL 与外键，建表 `projects`（含 `slug`, `dir_path`, `draft_mtime_ms`）、`batches`、`batch_items`、`jobs`、`tts_cache`、`asset_cache`（含 `mime_type`）、`uploads`。
@@ -192,7 +192,7 @@ flowchart LR
   - **前置依赖**：`T2.1`
   - **验收标准**：单测验证并发抢占无重复消费、服务重启后僵死 `running` 任务自动复位、删除项目目录后 `reindex` 同步清理索引。
 
-- [ ] **`T2.3` 实现 `LLMProvider`、脚本生成器、局部自愈与单页重写**
+- [x] **`T2.3` 实现 `LLMProvider`、脚本生成器、局部自愈与单页重写**
   - **目标文件**：`src/server/providers/llm.ts`、`src/server/services/script-generator.ts`
   - **实施要点**：
     1. 实现 `OpenAICompatibleLLMProvider`（优先 `json_schema` strict mode，不支持时自动降级 `json_object` + Zod 校验）与 `MockLLMProvider`（覆盖 7 场景合法示例）。
@@ -201,7 +201,7 @@ flowchart LR
   - **前置依赖**：`T1.3`、`T2.2`
   - **验收标准**：注入故意超字数的 Mock LLM 响应时，验证能触发局部自愈并在 3 轮内收敛或准确落入 `validation_failed`。
 
-- [ ] **`T2.4` 实现默认豆包 Seed TTS 3.0 流式适配器与 PCM 内存静音拼接**
+- [x] **`T2.4` 实现默认豆包 Seed TTS 3.0 流式适配器与 PCM 内存静音拼接**
   - **目标文件**：`src/server/providers/tts.ts`、`src/server/utils/wav.ts`
   - **实施要点**：
     1. 实现 `DoubaoTTS3Provider`：`POST ${TTS_BASE_URL}/api/v3/text-to-speech/${voice}/streaming`，携带 `X-Api-Key`、`X-Request-Id`，请求 `model_id: "doubao-seed-tts-3.0"`、`output_format: { format: "pcm", sample_rate: 48000 }`、`enable_subtitle: true`、`enable_inline_tag: false`、`enable_markdown_filter: false`、`voice_settings.fidelity_boost: true`、`pronunciation_dictionary`、`session_id`。
@@ -211,7 +211,7 @@ flowchart LR
   - **前置依赖**：`T1.2`、`T2.1`
   - **验收标准**：`tests/providers/doubao-tts.test.ts` 通过半行 JSONL 流、归一化回填及 48kHz WAV 字节时长验证。
 
-- [ ] **`T2.5` 实现可选 Gemini 3.8 TTS 与 `ForcedAligner`（云端 Transcribe + 降级插值）**
+- [x] **`T2.5` 实现可选 Gemini 3.8 TTS 与 `ForcedAligner`（云端 Transcribe + 降级插值）**
   - **目标文件**：`src/server/providers/tts.ts`（扩展 `GeminiTTSProvider`）、`src/server/providers/aligner.ts`
   - **实施要点**：
     1. 实现 `GeminiTTSProvider`（`@google/genai` 调用 `gemini-3.8-flash-lite-tts` / `gemini-3.8-flash-tts`，请求 `audio/l16` 24kHz PCM，支持 `speech_metadata.style`）。
@@ -219,7 +219,7 @@ flowchart LR
   - **前置依赖**：`T2.4`
   - **验收标准**：当 TTS 返回 `alignmentSource: 'none'` 时，能按 `ALIGNER_PROVIDER` 正确路由至 `GeminiTranscribeAligner` 或安全降级为加权插值。
 
-- [ ] **`T2.6` 实现默认 Gemini Interactions 生图、Mermaid 渲染与本地上传管理**
+- [x] **`T2.6` 实现默认 Gemini Interactions 生图、Mermaid 渲染与本地上传管理**
   - **目标文件**：`src/server/providers/image.ts`、`src/server/services/mermaid-renderer.ts`
   - **实施要点**：
     1. 实现 `GeminiInteractionsImageProvider`（遵循 `Api-Revision: 2026-05-20`，使用 `@google/genai` 或 `x-goog-api-key` 请求头，严格采用新版 `response_format: { type: "image", aspect_ratio, image_size }`，支持 `IMAGE_MODEL`、`IMAGE_THINKING_LEVEL`、`IMAGE_ENABLE_SEARCH` 及 `searchSuggestionsHtml` 保存，超时 120s，无图块返回时重试并降级）。
@@ -229,7 +229,7 @@ flowchart LR
   - **前置依赖**：`T2.1`、`T1.5`
   - **验收标准**：`tests/providers/gemini-image.test.ts` 通过 `Api-Revision: 2026-05-20` 请求构造、动态 MIME 提取与无图降级测试；Mermaid 源码可正确产出主题色 PNG。
 
-- [ ] **`T2.7` 实现音画并行水合编排器与 M2 集成测试**
+- [x] **`T2.7` 实现音画并行水合编排器与 M2 集成测试**
   - **目标文件**：`src/server/services/{audio-hydrator,asset-hydrator,scene-hydrator}.ts`、`tests/integration/hydration.test.ts`
   - **实施要点**：
     1. 实现整片并发水合（`hydrateProject()`）与单页局部水合（`hydrateSingleScene()`），按三层哈希命中 `.ppt2vid/cache/` 并 hardlink 物化至 `projects/<slug>/{audio,assets}/`，同时写回 `hydrated-scenes.json` / `final.ir.json`。
@@ -241,7 +241,7 @@ flowchart LR
 
 ## 第 5 章：M3 实施计划——Remotion 渲染、FFmpeg 混音后处理、HTTP API 与 CLI（`T3.1`–`T3.4`）
 
-- [ ] **`T3.1` 实现 Remotion 打包缓存与逐帧渲染服务**
+- [x] **`T3.1` 实现 Remotion 打包缓存与逐帧渲染服务**
   - **目标文件**：`src/server/services/render-service.ts`
   - **实施要点**：
     1. 计算 `src/remotion/` 与 `src/shared/` 目录指纹，缓存 bundle 至 `<WORKSPACE_DIR>/.ppt2vid/tmp/remotion-bundle/`。
@@ -250,7 +250,7 @@ flowchart LR
   - **前置依赖**：`T1.7`、`T2.7`
   - **验收标准**：能用真实/Mock 水合的 `FinalIR` 成功渲染出含完整画面的 `raw.mp4`。
 
-- [ ] **`T3.2` 实现 FFmpeg BGM 侧链闪避、`-14 LUFS` 标准化与 `.srt` 导出**
+- [x] **`T3.2` 实现 FFmpeg BGM 侧链闪避、`-14 LUFS` 标准化与 `.srt` 导出**
   - **目标文件**：`src/server/services/ffmpeg-post.ts`
   - **实施要点**：
     1. 通过 `Bun.spawn(['ffmpeg', ...])` 对 `raw.mp4` 执行 `-c:v copy` 视频零重编码后处理：有 BGM 时执行循环截断 + 渐入渐出 + `sidechaincompress` 侧链闪避 + `loudnorm=I=-14:TP=-1.5:LRA=11`；无 BGM 或 BGM 损坏时降级为纯人声标准化。
@@ -259,7 +259,7 @@ flowchart LR
   - **前置依赖**：`T3.1`、`T1.2`
   - **验收标准**：`ffprobe` 验证 `final.mp4` 为 `1920x1080` 30fps H.264 + AAC 48kHz，`loudnorm` 输出正常，`.srt` 时间码合法。
 
-- [ ] **`T3.3` 实现完整 HTTP REST / SSE API 与安全媒体代理**
+- [x] **`T3.3` 实现完整 HTTP REST / SSE API 与安全媒体代理**
   - **目标文件**：`src/index.ts`、`src/server/routes/{workspace,projects,pipeline,uploads,batches,events,static-media}.ts`、`src/server/services/batch-service.ts`
   - **实施要点**：
     1. 在 `Bun.serve()` 注册 `design.md` 第 10.1 节全部端点，支持可选 `API_AUTH_TOKEN` Bearer 校验。
@@ -268,7 +268,7 @@ flowchart LR
   - **前置依赖**：`T2.2`、`T2.3`、`T2.7`、`T3.2`
   - **验收标准**：API 集成测试覆盖项目创建、编辑保存、文件清单、批量提交、Range 请求与路径穿越拒绝（返回 403/400）。
 
-- [ ] **`T3.4` 实现 CLI 批量命令行入口并完成 M3 端到端冒烟**
+- [x] **`T3.4` 实现 CLI 批量命令行入口并完成 M3 端到端冒烟**
   - **目标文件**：`src/cli/index.ts`
   - **实施要点**：
     1. 基于 `util.parseArgs` 实现 `generate`、`validate`、`render`、`batch --workspace --dir`、`workspace reindex`、`cache prune --days`。
@@ -280,7 +280,7 @@ flowchart LR
 
 ## 第 6 章：M4 实施计划——Web 三栏预检工作台、FS Access 同步与视觉回归（`T4.1`–`T4.5`）
 
-- [ ] **`T4.1` 搭建工作台状态管理（Store）、项目列表与大纲新建向导**
+- [x] **`T4.1` 搭建工作台状态管理（Store）、项目列表与大纲新建向导**
   - **目标文件**：`src/web/App.tsx`、`src/web/store/workbench-store.ts`、`src/frontend.tsx`、`src/index.html`
   - **实施要点**：
     1. 替换模板占位页面（保留 `src/components/ui/` 组件复用），实现项目列表首页（展示 `projects/<slug>` 列表、新建项目/导入大纲触发生成）与编辑工作台路由切换。
@@ -288,7 +288,7 @@ flowchart LR
   - **前置依赖**：`T1.4`、`T3.3`
   - **验收标准**：编辑任意表单字段后 150ms 内预览状态更新，无频繁网络请求抖动。
 
-- [ ] **`T4.2` 实现顶部控制栏（`TopToolbar`）与分镜墙（`StoryboardWall`）**
+- [x] **`T4.2` 实现顶部控制栏（`TopToolbar`）与分镜墙（`StoryboardWall`）**
   - **目标文件**：`src/web/components/TopToolbar.tsx`、`src/web/components/StoryboardWall.tsx`
   - **实施要点**：
     1. `TopToolbar`：显示并切换主工作目录、触发重扫建索引、切换 `theme` / 画面比例（16:9 / 9:16）/ `voice` / `bgmTrack` / `burnCaptions`、展示校验徽章、触发全量水合与导出渲染、提供“同步到本地文件夹”入口。
@@ -296,7 +296,7 @@ flowchart LR
   - **前置依赖**：`T1.7`、`T4.1`
   - **验收标准**：拖拽排序与切换主题后所有 `<Thumbnail>` 即时同步刷新且无卡顿。
 
-- [ ] **`T4.3` 实现动态预览器（`LivePlayerPane`）、强类型表单与资产覆盖面板**
+- [x] **`T4.3` 实现动态预览器（`LivePlayerPane`）、强类型表单与资产覆盖面板**
   - **目标文件**：`src/web/components/{LivePlayerPane,SceneEditorForm,AssetOverridePanel}.tsx`
   - **实施要点**：
     1. `LivePlayerPane`：挂载 `<Player>` 支持单页/全片切换播放，在进度条可视化标记 `VisualCue` 时间点；提供**“试听当前页真实音画”**按钮调用 `/hydrate` 局部接口并在完成后播放真声真图。
@@ -305,7 +305,7 @@ flowchart LR
   - **前置依赖**：`T4.2`
   - **验收标准**：可在浏览器完成单页文案修改、旁白锚点插入、AI 单页重写、上传替换图片与单页真实音画试听。
 
-- [ ] **`T4.4` 实现批量任务看板（`BatchDashboard`）与 Web File System Access API 同步**
+- [x] **`T4.4` 实现批量任务看板（`BatchDashboard`）与 Web File System Access API 同步**
   - **目标文件**：`src/web/components/BatchDashboard.tsx`、`src/web/lib/fs-sync.ts`
   - **实施要点**：
     1. `BatchDashboard`：支持一次提交多条大纲任务、实时展示每条任务在 `io`/`render` 池中的百分比进度与阶段文案、支持一键下载 `final.mp4` 与 `final.srt`。
@@ -313,7 +313,7 @@ flowchart LR
   - **前置依赖**：`T3.3`、`T4.2`
   - **验收标准**：Chromium 下可将完整项目自包含目录增量同步至本地磁盘文件夹；非 Chromium 下提示并正常走降级下载。
 
-- [ ] **`T4.5` 视觉防爆版矩阵回归测试与最终交付验收**
+- [x] **`T4.5` 视觉防爆版矩阵回归测试与最终交付验收**
   - **目标文件**：`tests/visual/render-still.test.ts`、`README.md`（补充快速启动说明）
   - **实施要点**：
     1. 编写基于 `@remotion/renderer` `renderStill()` 的回归脚本，对 `7 种场景 × 3 套主题 × 极限允许最大字数（16:9 与 9:16）` 渲染关键帧快照，验证零溢出、无崩溃、字体加载完整。

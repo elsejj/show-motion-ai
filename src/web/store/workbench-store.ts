@@ -1,0 +1,566 @@
+import { create } from "zustand";
+import { computeSceneContentHashSync } from "../../shared/hydration/canonical-hash";
+import { mockHydrate } from "../../shared/hydration/mock-hydrator";
+import { createDefaultScene } from "../../shared/ir/defaults";
+import type {
+  DraftIR,
+  DraftScene,
+  FinalIR,
+  FinalScene,
+  ProjectMeta,
+  SceneType,
+} from "../../shared/ir/types";
+import type { ValidationIssue } from "../../shared/validator/rules";
+import { validateDraftIR } from "../../shared/validator/validate";
+import {
+  api,
+  type BatchDetail,
+  type BgmTrackItem,
+  type ProjectRecord,
+  type WorkspaceInfo,
+} from "../lib/api";
+
+export type WorkbenchView = "projects" | "editor" | "batches";
+export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
+
+export interface LiveJobEvent {
+  type: string;
+  jobId: string;
+  projectId: string;
+  batchId: string | null;
+  pool: "io" | "render";
+  jobType: "generate" | "hydrate_all" | "hydrate_scene" | "render";
+  status: string;
+  progress: number;
+  stageMessage: string | null;
+  errorMessage: string | null;
+  timestamp: number;
+}
+
+interface WorkbenchState {
+  view: WorkbenchView;
+  loading: boolean;
+  workspaceInfo: WorkspaceInfo | null;
+  bgmList: BgmTrackItem[];
+  projects: ProjectRecord[];
+  batches: BatchDetail[];
+  activeProject: ProjectRecord | null;
+  draftIR: DraftIR | null;
+  cachedRealScenes: Record<string, FinalScene>;
+  finalIR: FinalIR | null;
+  validationIssues: ValidationIssue[];
+  selectedSceneId: string | null;
+  previewMode: "scene" | "deck";
+  previewShowCaptions: boolean;
+  thumbnailFrameMode: "start" | "end";
+  saveState: SaveState;
+  statusMessage: string | null;
+  activeJobsByProject: Record<string, LiveJobEvent>;
+  hydratingSceneId: string | null;
+  past: DraftIR[];
+  future: DraftIR[];
+
+  setView: (view: WorkbenchView) => void;
+  setPreviewMode: (mode: "scene" | "deck") => void;
+  setPreviewShowCaptions: (show: boolean) => void;
+  setThumbnailFrameMode: (mode: "start" | "end") => void;
+  selectScene: (sceneId: string | null) => void;
+  setStatusMessage: (msg: string | null) => void;
+
+  bootstrap: () => Promise<() => void>;
+  loadProjects: () => Promise<void>;
+  loadBatches: () => Promise<void>;
+  openProject: (id: string) => Promise<void>;
+  createProject: (input: {
+    title: string;
+    sourceInput: string;
+    meta?: Partial<ProjectMeta>;
+    useSampleDeck?: boolean;
+    generateWithAI?: boolean;
+  }) => Promise<string>;
+  deleteProject: (id: string) => Promise<void>;
+  switchWorkspace: (dir: string) => Promise<void>;
+  reindexWorkspace: () => Promise<void>;
+
+  updateDraftIR: (updater: (prev: DraftIR) => DraftIR, recordHistory?: boolean) => void;
+  updateMeta: (patch: Partial<ProjectMeta>) => void;
+  updateScene: (sceneId: string, updater: (scene: DraftScene) => DraftScene) => void;
+  addScene: (type: SceneType, afterIndex?: number) => void;
+  removeScene: (sceneId: string) => void;
+  reorderScenes: (fromIndex: number, toIndex: number) => void;
+  undo: () => void;
+  redo: () => void;
+
+  hydrateCurrentScene: () => Promise<void>;
+  hydrateAll: () => Promise<void>;
+  triggerRender: () => Promise<void>;
+  rewriteCurrentScene: (instruction: string, targetType?: SceneType) => Promise<void>;
+}
+
+let previewTimer: ReturnType<typeof setTimeout> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function buildEffectiveCachedRealScenes(
+  draftIR: DraftIR,
+  cachedRealScenes: Record<string, FinalScene>,
+): Record<string, FinalScene> {
+  const validMap: Record<string, FinalScene> = {};
+  for (const scene of draftIR.scenes) {
+    const cached = cachedRealScenes[scene.id];
+    if (!cached || cached.hydrationState !== "real") continue;
+    const hash = computeSceneContentHashSync(draftIR.meta, scene);
+    if (cached.contentHash === hash) {
+      validMap[scene.id] = cached;
+    }
+  }
+  return validMap;
+}
+
+function recomputePreview(
+  draftIR: DraftIR,
+  cachedRealScenes: Record<string, FinalScene>,
+) {
+  const validation = validateDraftIR(draftIR);
+  const validCache = buildEffectiveCachedRealScenes(draftIR, cachedRealScenes);
+  const finalIR = mockHydrate(draftIR, validCache);
+  return {
+    validationIssues: validation.issues,
+    validCache,
+    finalIR,
+  };
+}
+
+export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
+  view: "projects",
+  loading: false,
+  workspaceInfo: null,
+  bgmList: [],
+  projects: [],
+  batches: [],
+  activeProject: null,
+  draftIR: null,
+  cachedRealScenes: {},
+  finalIR: null,
+  validationIssues: [],
+  selectedSceneId: null,
+  previewMode: "scene",
+  previewShowCaptions: true,
+  thumbnailFrameMode: "end",
+  saveState: "idle",
+  statusMessage: null,
+  activeJobsByProject: {},
+  hydratingSceneId: null,
+  past: [],
+  future: [],
+
+  setView: (view) => set({ view }),
+  setPreviewMode: (previewMode) => set({ previewMode }),
+  setPreviewShowCaptions: (previewShowCaptions) => set({ previewShowCaptions }),
+  setThumbnailFrameMode: (thumbnailFrameMode) => set({ thumbnailFrameMode }),
+  selectScene: (selectedSceneId) => set({ selectedSceneId }),
+  setStatusMessage: (statusMessage) => set({ statusMessage }),
+
+  bootstrap: async () => {
+    set({ loading: true });
+    try {
+      const [ws, bgmList, projRes, batchRes] = await Promise.all([
+        api.getWorkspace(),
+        api.listBgm(),
+        api.listProjects(),
+        api.listBatches(),
+      ]);
+      set({
+        workspaceInfo: ws,
+        bgmList,
+        projects: projRes.projects,
+        batches: batchRes.batches,
+      });
+    } catch (err) {
+      set({
+        statusMessage: `初始化失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      set({ loading: false });
+    }
+
+    const es = new EventSource("/api/events");
+    const handleJobEvent = (e: MessageEvent) => {
+      try {
+        const evt = JSON.parse(String(e.data)) as LiveJobEvent;
+        set((state) => ({
+          activeJobsByProject: {
+            ...state.activeJobsByProject,
+            [evt.projectId]: evt,
+          },
+        }));
+
+        if (
+          evt.type === "job:succeeded" ||
+          evt.type === "job:failed" ||
+          evt.type === "job:cancelled"
+        ) {
+          void get().loadProjects();
+          void get().loadBatches();
+          const active = get().activeProject;
+          if (active && active.id === evt.projectId) {
+            void get().openProject(active.id);
+          }
+        }
+      } catch {}
+    };
+
+    for (const type of [
+      "job:queued",
+      "job:started",
+      "job:progress",
+      "job:succeeded",
+      "job:failed",
+      "job:cancelled",
+    ]) {
+      es.addEventListener(type, handleJobEvent as EventListener);
+    }
+
+    return () => {
+      es.close();
+    };
+  },
+
+  loadProjects: async () => {
+    const res = await api.listProjects();
+    set({ projects: res.projects });
+  },
+
+  loadBatches: async () => {
+    const res = await api.listBatches();
+    set({ batches: res.batches });
+  },
+
+  openProject: async (id: string) => {
+    set({ loading: true });
+    try {
+      const detail = await api.getProject(id);
+      const draftIR = detail.draftIR;
+      const hydratedMap = detail.hydratedScenes ?? {};
+      if (draftIR) {
+        const { validationIssues, validCache, finalIR } = recomputePreview(
+          draftIR,
+          hydratedMap,
+        );
+        const curSelected = get().selectedSceneId;
+        const nextSelected =
+          curSelected && draftIR.scenes.some((s) => s.id === curSelected)
+            ? curSelected
+            : draftIR.scenes[0]?.id ?? null;
+
+        set({
+          view: "editor",
+          activeProject: detail.project,
+          draftIR,
+          cachedRealScenes: validCache,
+          finalIR,
+          validationIssues,
+          selectedSceneId: nextSelected,
+          saveState: "saved",
+          past: [],
+          future: [],
+        });
+      } else {
+        set({
+          view: "editor",
+          activeProject: detail.project,
+          draftIR: null,
+          cachedRealScenes: hydratedMap,
+          finalIR: detail.finalIR,
+          validationIssues: detail.validationIssues ?? [],
+          selectedSceneId: null,
+          saveState: "idle",
+          past: [],
+          future: [],
+        });
+      }
+    } catch (err) {
+      set({
+        statusMessage: `打开项目失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  createProject: async (input) => {
+    const { createSampleDeckDraftIR } = await import("../../shared/ir/defaults");
+    const draftIR = input.useSampleDeck
+      ? createSampleDeckDraftIR({ title: input.title, ...input.meta })
+      : undefined;
+
+    const created = await api.createProject({
+      title: input.title,
+      sourceInput: input.sourceInput,
+      meta: input.meta,
+      draftIR,
+    });
+
+    if (input.generateWithAI) {
+      await api.generateProject(created.project.id, {
+        outline: input.sourceInput,
+        meta: input.meta,
+        autoHydrate: false,
+        autoRender: false,
+      });
+      set({ statusMessage: "已投递 AI 脚本生成任务，生成完成后自动刷新" });
+    }
+
+    await get().loadProjects();
+    await get().openProject(created.project.id);
+    return created.project.id;
+  },
+
+  deleteProject: async (id) => {
+    await api.deleteProject(id);
+    const active = get().activeProject;
+    if (active?.id === id) {
+      set({
+        activeProject: null,
+        draftIR: null,
+        finalIR: null,
+        view: "projects",
+      });
+    }
+    await get().loadProjects();
+  },
+
+  switchWorkspace: async (dir) => {
+    const ws = await api.switchWorkspace(dir);
+    set({
+      workspaceInfo: ws,
+      activeProject: null,
+      draftIR: null,
+      finalIR: null,
+      view: "projects",
+      statusMessage: `已切换主工作目录至 ${ws.workspaceDir}`,
+    });
+    await Promise.all([get().loadProjects(), get().loadBatches()]);
+  },
+
+  reindexWorkspace: async () => {
+    const res = await api.reindexWorkspace();
+    const ws = await api.getWorkspace();
+    set({
+      workspaceInfo: ws,
+      statusMessage: `索引重建完成：${res.indexedCount} 个项目`,
+    });
+    await get().loadProjects();
+  },
+
+  updateDraftIR: (updater, recordHistory = true) => {
+    const curDraft = get().draftIR;
+    const active = get().activeProject;
+    if (!curDraft) return;
+
+    const nextDraft = updater(curDraft);
+    const past = recordHistory
+      ? [...get().past.slice(-29), curDraft]
+      : get().past;
+
+    set({
+      draftIR: nextDraft,
+      saveState: "dirty",
+      past,
+      future: recordHistory ? [] : get().future,
+    });
+
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      const latestDraft = get().draftIR;
+      if (!latestDraft) return;
+      const { validationIssues, validCache, finalIR } = recomputePreview(
+        latestDraft,
+        get().cachedRealScenes,
+      );
+      set({
+        validationIssues,
+        cachedRealScenes: validCache,
+        finalIR,
+      });
+    }, 150);
+
+    if (saveTimer) clearTimeout(saveTimer);
+    if (active) {
+      const projectId = active.id;
+      saveTimer = setTimeout(async () => {
+        const latestDraft = get().draftIR;
+        if (!latestDraft) return;
+        set({ saveState: "saving" });
+        try {
+          const saved = await api.patchDraft(projectId, latestDraft);
+          set((state) => ({
+            saveState: "saved",
+            validationIssues: saved.issues,
+            activeProject: state.activeProject
+              ? {
+                  ...state.activeProject,
+                  title: latestDraft.meta.title,
+                  status: saved.status,
+                }
+              : null,
+          }));
+        } catch (err) {
+          set({
+            saveState: "error",
+            statusMessage: `保存失败: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      }, 600);
+    }
+  },
+
+  updateMeta: (patch) => {
+    get().updateDraftIR((prev) => ({
+      ...prev,
+      meta: { ...prev.meta, ...patch },
+    }));
+  },
+
+  updateScene: (sceneId, updater) => {
+    get().updateDraftIR((prev) => ({
+      ...prev,
+      scenes: prev.scenes.map((s) => (s.id === sceneId ? updater(s) : s)),
+    }));
+  },
+
+  addScene: (type, afterIndex) => {
+    const curDraft = get().draftIR;
+    if (!curDraft) return;
+    const existingIds = new Set(curDraft.scenes.map((s) => s.id));
+    let n = curDraft.scenes.length + 1;
+    let newId = `s${n}_${type}`;
+    while (existingIds.has(newId)) {
+      n += 1;
+      newId = `s${n}_${type}`;
+    }
+    const newScene = createDefaultScene(type, newId);
+    const insertAt =
+      afterIndex !== undefined
+        ? Math.max(0, Math.min(curDraft.scenes.length, afterIndex + 1))
+        : curDraft.scenes.length;
+
+    get().updateDraftIR((prev) => {
+      const nextScenes = [...prev.scenes];
+      nextScenes.splice(insertAt, 0, newScene);
+      return { ...prev, scenes: nextScenes };
+    });
+    set({ selectedSceneId: newScene.id });
+  },
+
+  removeScene: (sceneId) => {
+    const curDraft = get().draftIR;
+    if (!curDraft || curDraft.scenes.length <= 1) return;
+    const idx = curDraft.scenes.findIndex((s) => s.id === sceneId);
+    const remaining = curDraft.scenes.filter((s) => s.id !== sceneId);
+    get().updateDraftIR((prev) => ({
+      ...prev,
+      scenes: prev.scenes.filter((s) => s.id !== sceneId),
+    }));
+    if (get().selectedSceneId === sceneId) {
+      const nextIdx = Math.max(0, Math.min(remaining.length - 1, idx));
+      set({ selectedSceneId: remaining[nextIdx]?.id ?? null });
+    }
+  },
+
+  reorderScenes: (fromIndex, toIndex) => {
+    if (fromIndex === toIndex) return;
+    get().updateDraftIR((prev) => {
+      const next = [...prev.scenes];
+      const [moved] = next.splice(fromIndex, 1);
+      if (!moved) return prev;
+      next.splice(toIndex, 0, moved);
+      return { ...prev, scenes: next };
+    });
+  },
+
+  undo: () => {
+    const { past, draftIR, future } = get();
+    if (past.length === 0 || !draftIR) return;
+    const prevDraft = past[past.length - 1]!;
+    set({
+      past: past.slice(0, -1),
+      future: [draftIR, ...future.slice(0, 29)],
+    });
+    get().updateDraftIR(() => prevDraft, false);
+  },
+
+  redo: () => {
+    const { future, draftIR, past } = get();
+    if (future.length === 0 || !draftIR) return;
+    const nextDraft = future[0]!;
+    set({
+      future: future.slice(1),
+      past: [...past.slice(-29), draftIR],
+    });
+    get().updateDraftIR(() => nextDraft, false);
+  },
+
+  hydrateCurrentScene: async () => {
+    const { activeProject, selectedSceneId, draftIR } = get();
+    if (!activeProject || !selectedSceneId || !draftIR) return;
+
+    set({ hydratingSceneId: selectedSceneId, statusMessage: "正在水合当前页真实音画..." });
+    try {
+      await api.patchDraft(activeProject.id, draftIR);
+      const res = await api.hydrateSceneSync(activeProject.id, selectedSceneId);
+      const mergedCache = {
+        ...get().cachedRealScenes,
+        ...res.hydratedScenes,
+        [res.scene.id]: res.scene,
+      };
+      const { validationIssues, validCache, finalIR } = recomputePreview(
+        draftIR,
+        mergedCache,
+      );
+      set({
+        cachedRealScenes: validCache,
+        finalIR,
+        validationIssues,
+        statusMessage: `当前页 ${selectedSceneId} 已完成真实音画水合，可直接在预览器试听`,
+      });
+    } catch (err) {
+      set({
+        statusMessage: `单页水合失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      set({ hydratingSceneId: null });
+    }
+  },
+
+  hydrateAll: async () => {
+    const { activeProject, draftIR } = get();
+    if (!activeProject || !draftIR) return;
+    await api.patchDraft(activeProject.id, draftIR);
+    await api.hydrateAll(activeProject.id, { forceRefresh: false });
+    set({ statusMessage: "已投递全量水合任务至 IO 队列" });
+  },
+
+  triggerRender: async () => {
+    const { activeProject, draftIR } = get();
+    if (!activeProject || !draftIR) return;
+    await api.patchDraft(activeProject.id, draftIR);
+    await api.renderProject(activeProject.id);
+    set({ statusMessage: "已投递 MP4 渲染任务至 Render 队列" });
+  },
+
+  rewriteCurrentScene: async (instruction, targetType) => {
+    const { activeProject, selectedSceneId, draftIR } = get();
+    if (!activeProject || !selectedSceneId || !draftIR) return;
+    await api.patchDraft(activeProject.id, draftIR);
+    const res = await api.rewriteScene(activeProject.id, selectedSceneId, {
+      instruction,
+      targetType,
+    });
+    get().updateScene(selectedSceneId, () => res.scene);
+    set({
+      statusMessage: res.valid
+        ? `AI 已重写场景 ${selectedSceneId}`
+        : `AI 重写完成，仍有 ${res.issues.length} 项校验提示`,
+    });
+  },
+}));

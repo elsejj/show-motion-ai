@@ -1,0 +1,238 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { SqliteJobQueue } from "../../src/server/adapters/queue";
+import { openWorkspaceDatabase } from "../../src/server/db/client";
+import { JobRepository, ProjectRepository } from "../../src/server/db/repositories";
+import type { LLMJsonRequest, LLMProvider } from "../../src/server/providers/llm";
+import { generateDraftIR, rewriteScene } from "../../src/server/services/script-generator";
+import { WorkspaceService } from "../../src/server/services/workspace-service";
+import { createDefaultScene, createSampleDeckDraftIR } from "../../src/shared/ir";
+
+const tempDirs: string[] = [];
+
+async function makeTempWorkspace() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-test-"));
+  tempDirs.push(dir);
+  const workspace = new WorkspaceService(dir);
+  await workspace.ensureInitialized();
+  const db = openWorkspaceDatabase(dir);
+  return { dir, workspace, db };
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("WorkspaceService & ProjectRepository reindex", () => {
+  test("creates self-contained project dir, hardlinks cache files, and syncs deletion on reindex", async () => {
+    const { workspace, db } = await makeTempWorkspace();
+    try {
+      const projects = new ProjectRepository(db);
+      const draft = createSampleDeckDraftIR();
+
+      const { meta } = await workspace.createProjectDir({
+        id: "proj_1",
+        title: "Test Deck",
+        sourceMarkdown: "# Test Deck\nHello",
+        draftIR: draft,
+        status: "ready_for_review",
+      });
+
+      const cacheFile = path.join(workspace.ttsCacheDir, "abc123.wav");
+      await workspace.atomicWriteBytes(cacheFile, new Uint8Array([1, 2, 3, 4]));
+      const targetAudio = path.join(
+        workspace.getProjectSubPaths(meta.slug).audioDir,
+        "s1.wav",
+      );
+      const matMode = await workspace.materializeFile(cacheFile, targetAudio);
+      expect(matMode).toBe("hardlink");
+
+      const [srcSt, dstSt] = await Promise.all([stat(cacheFile), stat(targetAudio)]);
+      expect(srcSt.ino).toBe(dstSt.ino);
+
+      const files = await workspace.listProjectFiles(meta.slug);
+      expect(files.some((f) => f.path === "draft.ir.json")).toBe(true);
+      expect(files.some((f) => f.path === "audio/s1.wav")).toBe(true);
+
+      const scan1 = await projects.reindexWorkspace(workspace);
+      expect(scan1.indexed).toBe(1);
+      expect(projects.findById("proj_1")?.slug).toBe(meta.slug);
+
+      // Deleting project directory removes DB row upon reindex
+      await workspace.deleteProjectDir(meta.slug);
+      const scan2 = await projects.reindexWorkspace(workspace);
+      expect(scan2.removed).toBe(1);
+      expect(projects.findById("proj_1")).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("SqliteJobQueue dual-pool atomic claim & stale recovery", () => {
+  test("claims jobs atomically without duplicate execution and recovers stale running jobs", async () => {
+    const { workspace, db } = await makeTempWorkspace();
+    const queue = new SqliteJobQueue(db, {
+      ioConcurrency: 3,
+      renderConcurrency: 1,
+      pollIntervalMs: 25,
+      staleTimeoutMs: 200,
+      baseBackoffMs: 20,
+    });
+
+    try {
+      const projects = new ProjectRepository(db);
+      const { meta } = await workspace.createProjectDir({
+        id: "proj_q1",
+        title: "Queue Project",
+        sourceMarkdown: "# Queue",
+      });
+      await projects.reindexWorkspace(workspace);
+
+      const executions = new Map<string, number>();
+      queue.registerHandler("hydrate_scene", async ({ job }) => {
+        executions.set(job.id, (executions.get(job.id) ?? 0) + 1);
+        await Bun.sleep(20);
+      });
+
+      const jobRepo = new JobRepository(db);
+      const j1 = await queue.enqueue({
+        projectId: meta.id,
+        pool: "io",
+        type: "hydrate_scene",
+        payload: { sceneId: "s1" },
+      });
+      const j2 = await queue.enqueue({
+        projectId: meta.id,
+        pool: "io",
+        type: "hydrate_scene",
+        payload: { sceneId: "s2" },
+      });
+
+      // Simulate stale running job from crashed worker
+      const staleTime = Date.now() - 10_000;
+      jobRepo.insert({
+        id: "job_stale",
+        project_id: meta.id,
+        batch_id: null,
+        pool: "io",
+        type: "hydrate_scene",
+        payload_json: JSON.stringify({ sceneId: "s3" }),
+        status: "running",
+        progress: 40,
+        stage_message: "running",
+        attempts: 1,
+        max_attempts: 3,
+        run_after: staleTime,
+        worker_id: "dead-worker",
+        heartbeat_at: staleTime,
+        error_message: null,
+        created_at: staleTime,
+        updated_at: staleTime,
+      });
+
+      queue.start();
+
+      for (let i = 0; i < 60; i++) {
+        const s1 = jobRepo.findById(j1.id)?.status;
+        const s2 = jobRepo.findById(j2.id)?.status;
+        const s3 = jobRepo.findById("job_stale")?.status;
+        if (s1 === "succeeded" && s2 === "succeeded" && s3 === "succeeded") {
+          break;
+        }
+        await Bun.sleep(25);
+      }
+
+      expect(executions.get(j1.id)).toBe(1);
+      expect(executions.get(j2.id)).toBe(1);
+      expect(executions.get("job_stale")).toBe(1);
+      expect(jobRepo.findById("job_stale")?.status).toBe("succeeded");
+    } finally {
+      await queue.stop();
+      db.close();
+    }
+  });
+});
+
+describe("script-generator local self-healing & rewriteScene", () => {
+  test("heals overflowing scene locally within 3 rounds without regenerating whole deck", async () => {
+    const validDeck = createSampleDeckDraftIR();
+    const brokenDeck = structuredClone(validDeck);
+    if (brokenDeck.scenes[2]?.type === "steps") {
+      brokenDeck.scenes[2].content.title =
+        "这个步骤标题故意写得超级无敌长用来触发局部自愈修复流程测试";
+    }
+
+    const calls: string[] = [];
+    const healingLlm: LLMProvider = {
+      name: "test-heal",
+      async generateStructured<T>(req: LLMJsonRequest<T>) {
+        calls.push(req.schemaName);
+        if (req.schemaName === "DraftIR") {
+          return { data: brokenDeck as unknown as T };
+        }
+        return { data: validDeck.scenes[2] as unknown as T };
+      },
+    };
+
+    const res = await generateDraftIR({
+      outline: "# Demo",
+      llm: healingLlm,
+    });
+
+    expect(res.status).toBe("ready_for_review");
+    expect(res.validation.valid).toBe(true);
+    expect(res.healAttempts).toBe(1);
+    expect(calls).toEqual(["DraftIR", "DraftScene"]);
+  });
+
+  test("marks validation_failed when scene remains invalid after 3 heal rounds", async () => {
+    const brokenDeck = createSampleDeckDraftIR();
+    if (brokenDeck.scenes[0]?.type === "cover") {
+      brokenDeck.scenes[0].content.title =
+        "永远修不好的一段超长封面标题文字超过了二十字符上限";
+    }
+
+    const failingLlm: LLMProvider = {
+      name: "test-fail",
+      async generateStructured<T>(req: LLMJsonRequest<T>) {
+        if (req.schemaName === "DraftIR") {
+          return { data: brokenDeck as unknown as T };
+        }
+        return { data: brokenDeck.scenes[0] as unknown as T };
+      },
+    };
+
+    const res = await generateDraftIR({
+      outline: "# Fail",
+      llm: failingLlm,
+    });
+
+    expect(res.status).toBe("validation_failed");
+    expect(res.validation.valid).toBe(false);
+    expect(res.healAttempts).toBe(3);
+
+    // Also test single-scene rewrite
+    const rewriteLlm: LLMProvider = {
+      name: "test-rewrite",
+      async generateStructured<T>() {
+        return { data: createDefaultScene("compare", "custom_id") as unknown as T };
+      },
+    };
+    const rw = await rewriteScene({
+      draftIR: createSampleDeckDraftIR(),
+      sceneIndex: 1,
+      instruction: "Switch to compare layout",
+      targetType: "compare",
+      llm: rewriteLlm,
+    });
+    expect(rw.validation.valid).toBe(true);
+    expect(rw.scene.id).toBe(createSampleDeckDraftIR().scenes[1]!.id);
+    expect(rw.scene.type).toBe("compare");
+  });
+});

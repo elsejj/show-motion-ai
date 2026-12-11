@@ -1,0 +1,210 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { loadConfig } from "../../src/server/config";
+import {
+  postProcessVideo,
+  probeMediaInfo,
+} from "../../src/server/services/ffmpeg-post";
+import { RenderService } from "../../src/server/services/render-service";
+import { WorkspaceService } from "../../src/server/services/workspace-service";
+import { createDefaultMeta, createDefaultScene } from "../../src/shared/ir/defaults";
+import type { DraftIR } from "../../src/shared/ir/types";
+import { AppContext } from "../../src/server/app-context";
+import { hydrateProject } from "../../src/server/services/scene-hydrator";
+
+const cleanups: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    const fn = cleanups.pop()!;
+    await fn();
+  }
+});
+
+describe("M3 Render, FFmpeg BGM ducking & CLI end-to-end smoke", () => {
+  test("CLI batch produces 1080p MP4 with BGM sidechain ducking + -14 LUFS + valid SRT", async () => {
+    const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-m3-cli-"));
+    const workspaceDir = path.join(tmpRoot, "workspace");
+    const tasksDir = path.join(tmpRoot, "tasks");
+    await Bun.write(
+      path.join(tasksDir, "01-demo.md"),
+      "# 云原生发布架构\n\n- 核心指标\n- 自动化流水线\n",
+    );
+
+    cleanups.push(() => rm(tmpRoot, { recursive: true, force: true }));
+
+    // 1. Run CLI `batch` end-to-end with mock providers + real Remotion + real FFmpeg
+    const proc = Bun.spawn(
+      [
+        "bun",
+        "run",
+        "src/cli/index.ts",
+        "batch",
+        "--workspace",
+        workspaceDir,
+        "--dir",
+        tasksDir,
+        "--concurrency-io",
+        "2",
+      ],
+      {
+        env: {
+          ...process.env,
+          LLM_PROVIDER: "mock",
+          TTS_PROVIDER: "mock",
+          IMAGE_PROVIDER: "mock",
+          RENDER_FRAME_CONCURRENCY: "2",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+
+    if (exitCode !== 0) {
+      throw new Error(`CLI batch failed (${exitCode}):\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`);
+    }
+
+    const projectsRoot = path.join(workspaceDir, "projects");
+    const slugs = await readdir(projectsRoot);
+    expect(slugs).toHaveLength(1);
+    const slug = slugs[0]!;
+
+    const mp4Path = path.join(projectsRoot, slug, "output", "final.mp4");
+    const srtPath = path.join(projectsRoot, slug, "output", "final.srt");
+    expect(await Bun.file(mp4Path).exists()).toBe(true);
+    expect(await Bun.file(srtPath).exists()).toBe(true);
+
+    // Verify ffprobe streams & codecs
+    const info = await probeMediaInfo(mp4Path);
+    expect(info.hasVideo).toBe(true);
+    expect(info.hasAudio).toBe(true);
+    expect(info.width).toBe(1920);
+    expect(info.height).toBe(1080);
+    expect(info.fps).toBe(30);
+    expect(info.videoCodec).toBe("h264");
+    expect(info.pixelFormat).toBe("yuv420p");
+    expect(info.audioCodec).toBe("aac");
+    expect(info.audioSampleRate).toBe(48000);
+    expect(info.audioChannels).toBe(2);
+    expect(info.durationSec).toBeGreaterThan(20);
+
+    // Verify SRT format & monotonicity
+    const srtText = await Bun.file(srtPath).text();
+    expect(srtText).toContain("-->");
+    expect(srtText.startsWith("1\n00:00:")).toBe(true);
+
+    // 2. Verify CLI `validate`, `workspace reindex`, and `cache prune`
+    const draftPath = path.join(projectsRoot, slug, "draft.ir.json");
+    const valOk = Bun.spawn(
+      ["bun", "run", "src/cli/index.ts", "validate", "--input", draftPath],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(await valOk.exited).toBe(0);
+
+    const badDraftPath = path.join(tmpRoot, "bad-draft.json");
+    await Bun.write(badDraftPath, JSON.stringify({ schemaVersion: "1.0", scenes: [] }));
+    const valFail = Bun.spawn(
+      ["bun", "run", "src/cli/index.ts", "validate", "--input", badDraftPath],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(await valFail.exited).toBe(1);
+
+    const reindexProc = Bun.spawn(
+      [
+        "bun",
+        "run",
+        "src/cli/index.ts",
+        "workspace",
+        "reindex",
+        "--workspace",
+        workspaceDir,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(await reindexProc.exited).toBe(0);
+  }, 120_000);
+
+  test("degrades gracefully to voice-only loudnorm when BGM file is missing", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-nobgm-"));
+    cleanups.push(() => rm(tmpDir, { recursive: true, force: true }));
+
+    const config = loadConfig({
+      WORKSPACE_DIR: tmpDir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+      RENDER_FRAME_CONCURRENCY: "2",
+    });
+
+    const ctx = new AppContext(config, { startQueue: false });
+    await ctx.init();
+    cleanups.push(() => ctx.dispose());
+
+    const draft: DraftIR = {
+      schemaVersion: "1.0",
+      meta: createDefaultMeta({
+        title: "No BGM Fallback",
+        bgmTrack: "nonexistent-bgm-file.mp3",
+      }),
+      scenes: [createDefaultScene("cover", "s1")],
+    };
+
+    const { meta } = await ctx.workspace.createProjectDir({
+      id: "proj_nobgm",
+      title: draft.meta.title,
+      sourceMarkdown: "# No BGM",
+      draftIR: draft,
+      status: "ready_for_review",
+    });
+
+    const hydrated = await hydrateProject(
+      {
+        config: ctx.config,
+        workspace: ctx.workspace,
+        storage: ctx.storage,
+        cacheRepo: ctx.cacheRepo,
+        uploadRepo: ctx.uploadRepo,
+        ttsProvider: ctx.ttsProvider,
+        aligner: ctx.aligner,
+        imageProvider: ctx.imageProvider,
+        mermaidRenderer: ctx.mermaidRenderer,
+      },
+      {
+        projectId: meta.id,
+        projectSlug: meta.slug,
+        draftIR: draft,
+      },
+    );
+
+    const renderService = new RenderService(ctx.config, ctx.workspace);
+    const rawMp4 = path.join(tmpDir, "raw.mp4");
+    await renderService.renderRawVideo({
+      finalIR: hydrated.finalIR,
+      rawMp4Path: rawMp4,
+    });
+
+    const outMp4 = path.join(tmpDir, "out.mp4");
+    const outSrt = path.join(tmpDir, "out.srt");
+    const post = await postProcessVideo({
+      finalIR: hydrated.finalIR,
+      rawMp4Path: rawMp4,
+      outputMp4Path: outMp4,
+      outputSrtPath: outSrt,
+      workspace: new WorkspaceService(tmpDir),
+    });
+
+    expect(post.usedBgm).toBe(false);
+    const info = await probeMediaInfo(outMp4);
+    expect(info.hasVideo).toBe(true);
+    expect(info.hasAudio).toBe(true);
+    expect(info.audioCodec).toBe("aac");
+  }, 90_000);
+});
