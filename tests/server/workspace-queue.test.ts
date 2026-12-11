@@ -358,4 +358,39 @@ describe("script-generator local self-healing & rewriteScene", () => {
     }
     expect(isNonRetryableError(caught)).toBe(true);
   });
+
+  test("generateDraftIR injects reference materials and uploadedAssets into LLM prompt", async () => {
+    const validDeck = createSampleDeckDraftIR();
+    let capturedPrompt = "";
+    const mockLlm: LLMProvider = {
+      name: "test-materials",
+      async generateStructured<T>(req: LLMJsonRequest<T>) {
+        capturedPrompt = req.userPrompt;
+        return { data: validDeck as unknown as T };
+      },
+    };
+
+    const res = await generateDraftIR({
+      outline: "# Main Outline",
+      materials: [
+        { name: "architecture.md", content: "## System Overview\nLatency 42ms" },
+      ],
+      uploadedAssets: [
+        {
+          uploadId: "upl_demo123",
+          originalName: "topology.png",
+          width: 1280,
+          height: 720,
+          mimeType: "image/png",
+        },
+      ],
+      llm: mockLlm,
+    });
+
+    expect(res.validation.valid).toBe(true);
+    expect(capturedPrompt).toContain("### Material: architecture.md");
+    expect(capturedPrompt).toContain("Latency 42ms");
+    expect(capturedPrompt).toContain('uploadId="upl_demo123"');
+    expect(capturedPrompt).toContain('file="topology.png"');
+  });
 });

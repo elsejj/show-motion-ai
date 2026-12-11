@@ -146,4 +146,373 @@ describe("validator gate error rules", () => {
       validateScene(stmt).issues.some((i) => i.code === "E_EMPHASIS_TARGET"),
     ).toBe(true);
   });
+
+  test("draft-ir-guide skill JSON example passes validateDraftIR with 0 issues", async () => {
+    const md = await Bun.file(
+      ".agents/skills/draft-ir-guide/references/examples.md",
+    ).text();
+    const match = /```json\s*([\s\S]*?)\s*```/.exec(md);
+    expect(match).not.toBeNull();
+    const parsed = JSON.parse(match![1]!);
+    const res = validateDraftIR(parsed);
+    expect(res.issues).toEqual([]);
+    expect(res.valid).toBe(true);
+  });
+
+  test("validates designer-extended 7-scene deck and keeps legacy minimal DraftIR compatible", () => {
+    const designerDeck = {
+      schemaVersion: "1.0",
+      meta: {
+        title: "Distributed Edge Runtime",
+        theme: "tech-dark",
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        language: "zh",
+        voice: "multi_male_taocheng_v3_uranus_bigtts",
+        burnCaptions: false,
+      },
+      scenes: [
+        {
+          id: "s1_cover",
+          type: "cover",
+          transition: "fade",
+          content: {
+            badge: "KEYNOTE · 技术架构演进",
+            eyebrow: "Distributed Edge Runtime",
+            title: "构建毫秒级冷启动的",
+            titleAccent: "边缘 Serverless 运行时",
+            subtitle: "从传统容器隔离到 V8 Isolate 与 WebAssembly 沙箱的架构跃迁",
+            author: "张明 · 资深基础架构工程师",
+            event: "InfraCon 2026 · Track A",
+            date: "2026.12.11",
+            highlights: [
+              { label: "Cold Start", value: "< 4.2 ms" },
+              { label: "Runtime", value: "V8 + Wasm" },
+            ],
+            badgeId: "cover_badge",
+          },
+          narration:
+            "欢迎参加分享。[show:cover_badge]今天我们探讨如何构建毫秒级冷启动的边缘 Serverless 运行时。",
+        },
+        {
+          id: "s2_statement",
+          type: "statement",
+          transition: "fade",
+          content: {
+            sectionLabel: "01 · 核心设计原则",
+            eyebrow: "Core Thesis",
+            statement: {
+              id: "stmt_1",
+              text: "性能的本质不是压榨单机极限，而是消除每一层不必要的抽象税。",
+              accentText: "消除每一层不必要的抽象税",
+              emphasis: {
+                id: "stmt_mark",
+                mark: "highlight",
+                targetText: "消除每一层不必要的抽象税",
+              },
+            },
+            detail:
+              "当冷启动耗时从秒级降至毫秒级，计算便不再需要预热与常驻，资源调度真正回归按需本质。",
+          },
+          narration:
+            "[show:stmt_1]性能的本质不是压榨单机极限，而是[mark:stmt_mark]。",
+        },
+        {
+          id: "s3_steps",
+          type: "steps",
+          transition: "slide-left",
+          content: {
+            badge: "Workflow",
+            title: "请求处理的四个关键阶段",
+            subtitle: "全链路零阻塞异步流水线，端到端冷启动延迟控制在 8ms 以内",
+            summary: { label: "TOTAL SLA", value: "7.8 ms (P99)" },
+            layout: "horizontal",
+            steps: [
+              {
+                id: "st_1",
+                label: "01",
+                tag: "Ingress",
+                title: "边缘路由解析",
+                description: "Anycast 节点就近终结 TLS 握手并定位函数元信息",
+                metricLabel: "Latency",
+                metricValue: "0.4 ms",
+              },
+              {
+                id: "st_2",
+                label: "02",
+                tag: "Core",
+                title: "Isolate 沙箱唤醒",
+                description: "从内存池挂载预编译字节码快照跳过内核初始化",
+                metricLabel: "Latency",
+                metricValue: "3.2 ms",
+                highlighted: true,
+              },
+              {
+                id: "st_3",
+                label: "03",
+                tag: "Hydrate",
+                title: "上下文状态注水",
+                description: "通过零拷贝共享内存注入环境变量与追踪上下文",
+                metricLabel: "Latency",
+                metricValue: "1.1 ms",
+              },
+              {
+                id: "st_4",
+                label: "04",
+                tag: "Egress",
+                title: "流式响应回传",
+                description: "利用 QUIC 多路复用通道逐块输出并异步回收沙箱",
+                metricLabel: "TTFB",
+                metricValue: "< 8.0 ms",
+              },
+            ],
+          },
+          narration:
+            "整个请求处理分为四个阶段。[show:st_1]路由解析，[show:st_2]沙箱唤醒，[show:st_3]状态注水与[show:st_4]流式回传。",
+        },
+        {
+          id: "s4_compare",
+          type: "compare",
+          transition: "wipe",
+          content: {
+            badge: "Trade-Off",
+            title: "传统容器 vs Isolate 沙箱",
+            subtitle: "面向高并发短生命周期任务，从资源密度与响应延迟两个维度对比",
+            slots: {
+              left: {
+                id: "col_l",
+                eyebrow: "Baseline Architecture",
+                title: "传统 Docker 容器",
+                badge: "LEGACY",
+                tone: "negative",
+                items: [
+                  { id: "l1", text: "冷启动延迟", value: "800 ms – 2.5 s" },
+                  { id: "l2", text: "单实例内存开销", value: "128 MB+" },
+                ],
+                summary: "适合长驻型有状态服务，突发流量下扩容滞后。",
+              },
+              right: {
+                id: "col_r",
+                eyebrow: "Next-Gen Runtime",
+                title: "V8 Isolate 沙箱",
+                badge: "RECOMMENDED",
+                tone: "positive",
+                items: [
+                  {
+                    id: "r1",
+                    text: "冷启动延迟",
+                    value: "< 5 ms",
+                    valueNote: "(200x faster)",
+                  },
+                  { id: "r2", text: "单实例内存开销", value: "~ 3 MB" },
+                ],
+                summary: "原生支持零冷感弹性伸缩，资源利用率提升 15 倍。",
+              },
+            },
+          },
+          narration:
+            "[show:col_l]传统容器冷启动在秒级。[show:col_r]而 Isolate 沙箱冷启动小于五毫秒。",
+        },
+        {
+          id: "s5_code",
+          type: "code",
+          transition: "fade",
+          content: {
+            badge: "Implementation",
+            title: "零拷贝沙箱调度与注水",
+            language: "typescript",
+            filename: "runtime/isolate_pool.ts",
+            code: "const isolate = pool.acquireZeroCopy(snapshot, {\n  memoryLimitMB: 16,\n  sharedBindings: ctx.createSharedBindings()\n});\nreturn await isolate.streamResponse(req.body);",
+            highlights: [
+              {
+                id: "hl_1",
+                lines: [1, 4],
+                tag: "LINES 01-04",
+                metric: "3.2 ms",
+                label: "内存快照零拷贝挂载",
+                description: "直接通过 mmap 映射只读堆快照，省去脚本解析耗时。",
+              },
+              {
+                id: "hl_2",
+                lines: [5, 5],
+                tag: "STREAMING",
+                label: "流式零缓冲响应",
+                description: "响应体直接透传至 QUIC 发送队列降低首字节延迟。",
+              },
+            ],
+            footerNote: { label: "微任务异步回收沙箱状态", value: "0 阻塞主线程" },
+          },
+          narration:
+            "看核心调度实现。[show:hl_1]先零拷贝挂载内存快照，[show:hl_2]再直接透传流式响应体。",
+        },
+        {
+          id: "s6_metrics",
+          type: "metrics",
+          transition: "slide-left",
+          content: {
+            badge: "Benchmark",
+            title: "生产环境核心性能表现",
+            subtitle: "基于华东区生产集群连续 30 天全链路压测观测数据",
+            cards: [
+              {
+                id: "m1",
+                eyebrow: "Cold Start P99",
+                label: "P99 冷启动延迟",
+                value: "3.8",
+                unit: "ms",
+                delta: "98.4%",
+                trend: "down",
+                accent: "primary",
+                caption: "相比传统容器实现近 300 倍加速",
+              },
+              {
+                id: "m2",
+                eyebrow: "Throughput",
+                label: "单节点并发 QPS",
+                value: "142",
+                unit: "k/s",
+                delta: "12.5x",
+                trend: "up",
+                accent: "secondary",
+                highlighted: true,
+                caption: "单台 64 核宿主机承载十万级洪峰",
+              },
+              {
+                id: "m3",
+                eyebrow: "Availability",
+                label: "边缘调度可用性",
+                value: "99.99",
+                unit: "%",
+                delta: "SLA PASS",
+                trend: "flat",
+                accent: "positive",
+                caption: "跨可用区毫秒级自动故障摘除",
+              },
+            ],
+            contextItems: [
+              { label: "CLUSTER", value: "64 vCPU · 128GB RAM" },
+              { label: "FOOTPRINT", value: "3.1 MB / Isolate" },
+            ],
+          },
+          narration:
+            "压测表现如下：[show:m1]冷启动仅三点八毫秒，[show:m2]单节点 QPS 十四万，[show:m3]可用性四个九。",
+        },
+        {
+          id: "s7_media",
+          type: "media",
+          transition: "none",
+          assets: [
+            {
+              id: "topo",
+              kind: "mermaid",
+              prompt: "flowchart LR\n  Control[控制面] --> Edge[边缘节点]",
+            },
+          ],
+          content: {
+            badge: "Topology",
+            title: "全局边缘控制面与",
+            titleAccent: "数据面彻底解耦",
+            subtitle: "将元数据分发与请求执行分离，边缘节点可在弱网下独立调度。",
+            layout: "split-left-text",
+            assetId: "topo",
+            caption: "FIG 01 · 分布式边缘计算集群拓扑",
+            captionTag: "CONTROL PLANE ⇄ EDGE NODES",
+            points: [
+              {
+                id: "p1",
+                badge: "A",
+                title: "Anycast 就近接入",
+                text: "全球 200+ POP 节点自动收敛用户流量",
+              },
+              {
+                id: "p2",
+                badge: "B",
+                title: "无状态执行面弹性伸缩",
+                text: "支持任意节点间的瞬时流量漂移",
+              },
+            ],
+          },
+          narration:
+            "最后看架构拓扑。[show:p1]通过 Anycast 就近接入，[show:p2]无状态执行面可瞬间弹性伸缩。",
+        },
+      ],
+    };
+
+    const res = validateDraftIR(designerDeck);
+    expect(res.issues).toEqual([]);
+    expect(res.valid).toBe(true);
+
+    // Legacy minimal DraftIR without any optional designer extensions remains valid
+    const legacyMinimal = {
+      schemaVersion: "1.0",
+      meta: designerDeck.meta,
+      scenes: [
+        {
+          id: "legacy_cover",
+          type: "cover",
+          transition: "fade",
+          content: { title: "最小兼容封面页" },
+          narration: "这是一个不包含任何扩展字段的最小版本封面场景描述文本。",
+        },
+      ],
+    };
+    expect(validateDraftIR(legacyMinimal).valid).toBe(true);
+  });
+
+  test("catches overflows in extended optional designer fields", () => {
+    const cover = createDefaultScene("cover");
+    if (cover.type === "cover") {
+      cover.content.highlights = [
+        { label: "Metric 1", value: "100" },
+        { label: "Metric 2", value: "200" },
+        { label: "Metric 3", value: "300" },
+      ];
+    }
+    expect(validateScene(cover).valid).toBe(false);
+
+    const steps = createDefaultScene("steps");
+    if (steps.type === "steps") {
+      steps.content.subtitle = "测".repeat(45);
+    }
+    expect(
+      validateScene(steps).issues.some((i) => i.code === "E_OVERFLOW_TITLE"),
+    ).toBe(true);
+
+    const compare = createDefaultScene("compare");
+    if (compare.type === "compare") {
+      compare.content.slots.left.summary = "测".repeat(40);
+    }
+    expect(
+      validateScene(compare).issues.some((i) => i.code === "E_OVERFLOW_SLOTS"),
+    ).toBe(true);
+
+    const code = createDefaultScene("code");
+    if (code.type === "code") {
+      code.content.highlights[0]!.description = "测".repeat(55);
+    }
+    expect(
+      validateScene(code).issues.some((i) => i.code === "E_OVERFLOW_SLOTS"),
+    ).toBe(true);
+
+    const metrics = createDefaultScene("metrics");
+    if (metrics.type === "metrics") {
+      metrics.content.contextItems = [
+        { label: "A", value: "1" },
+        { label: "B", value: "2" },
+        { label: "C", value: "3" },
+        { label: "D", value: "4" },
+        { label: "E", value: "5" },
+      ];
+    }
+    expect(validateScene(metrics).valid).toBe(false);
+
+    const media = createDefaultScene("media");
+    if (media.type === "media") {
+      media.content.subtitle = "测".repeat(50);
+    }
+    expect(
+      validateScene(media).issues.some((i) => i.code === "E_OVERFLOW_TITLE"),
+    ).toBe(true);
+  });
 });

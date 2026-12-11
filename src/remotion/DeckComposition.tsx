@@ -55,7 +55,25 @@ export const SceneRenderer: React.FC<{
   width: number;
   height: number;
   burnCaptions: boolean;
-}> = ({ scene, theme, width, height, burnCaptions }) => {
+  sceneIndex?: number;
+  totalScenes?: number;
+  deckTitle?: string;
+}> = ({
+  scene,
+  theme,
+  width,
+  height,
+  burnCaptions,
+  sceneIndex,
+  totalScenes,
+  deckTitle,
+}) => {
+  const chromeProps = {
+    sceneIndex,
+    totalScenes,
+    deckTitle,
+  };
+
   switch (scene.type) {
     case "cover":
       return (
@@ -66,6 +84,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
     case "statement":
@@ -77,6 +96,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
     case "steps":
@@ -88,6 +108,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
     case "compare":
@@ -99,6 +120,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
     case "code":
@@ -110,6 +132,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
     case "metrics":
@@ -121,6 +144,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
     case "media":
@@ -134,6 +158,7 @@ export const SceneRenderer: React.FC<{
           width={width}
           height={height}
           burnCaptions={burnCaptions}
+          {...chromeProps}
         />
       );
   }
@@ -164,6 +189,9 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                 width={ir.meta.width}
                 height={ir.meta.height}
                 burnCaptions={showCaptions}
+                sceneIndex={index}
+                totalScenes={ir.scenes.length}
+                deckTitle={ir.meta.title}
               />
               {scene.audio.url && (
                 <Sequence from={scene.audio.leadInFrames}>

@@ -15,6 +15,9 @@ type SceneThumbProps = {
   width: number;
   height: number;
   burnCaptions: boolean;
+  sceneIndex?: number;
+  totalScenes?: number;
+  deckTitle?: string;
 };
 
 const SceneThumbnailComp: React.FC<SceneThumbProps> = ({
@@ -23,6 +26,9 @@ const SceneThumbnailComp: React.FC<SceneThumbProps> = ({
   width,
   height,
   burnCaptions,
+  sceneIndex,
+  totalScenes,
+  deckTitle,
 }) => {
   useRemotionFonts();
   return (
@@ -33,6 +39,9 @@ const SceneThumbnailComp: React.FC<SceneThumbProps> = ({
         width={width}
         height={height}
         burnCaptions={burnCaptions}
+        sceneIndex={sceneIndex}
+        totalScenes={totalScenes}
+        deckTitle={deckTitle}
       />
     </AbsoluteFill>
   );
@@ -225,6 +234,9 @@ export const StoryboardWall: React.FC = () => {
                       width: draftIR.meta.width,
                       height: draftIR.meta.height,
                       burnCaptions: draftIR.meta.burnCaptions,
+                      sceneIndex: index,
+                      totalScenes: draftIR.scenes.length,
+                      deckTitle: draftIR.meta.title,
                     }}
                     durationInFrames={Math.max(1, finalScene.durationInFrames)}
                     compositionWidth={draftIR.meta.width}

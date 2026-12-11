@@ -1,7 +1,19 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 import type { ProjectMeta, SceneType } from "../../shared/ir/types";
 import type { AppContext } from "../app-context";
 import { hydrateSingleScene } from "../services/scene-hydrator";
-import { rewriteScene } from "../services/script-generator";
+import {
+  rewriteScene,
+  type GenerateTextMaterial,
+  type GenerateUploadedAsset,
+} from "../services/script-generator";
+
+function sanitizeMaterialFilename(rawName: string, index: number): string {
+  const base = path.basename(rawName.trim() || `material_${index + 1}.txt`);
+  const safe = base.replace(/[/\\:*?"<>|\x00-\x1f]/g, "_").replace(/^\.+/, "");
+  return safe || `material_${index + 1}.txt`;
+}
 
 export async function handleGenerateProject(
   ctx: AppContext,
@@ -16,6 +28,8 @@ export async function handleGenerateProject(
   const body = (await req.json().catch(() => ({}))) as {
     outline?: string;
     meta?: Partial<ProjectMeta>;
+    materials?: GenerateTextMaterial[];
+    uploadedAssets?: GenerateUploadedAsset[];
     autoHydrate?: boolean;
     autoRender?: boolean;
   };
@@ -24,6 +38,38 @@ export async function handleGenerateProject(
     await ctx.workspace.writeSourceMarkdown(project.slug, body.outline);
   }
 
+  const materials = Array.isArray(body.materials)
+    ? body.materials.filter(
+        (m): m is GenerateTextMaterial =>
+          Boolean(m) && typeof m.name === "string" && typeof m.content === "string",
+      )
+    : undefined;
+
+  if (materials && materials.length > 0) {
+    const materialsDir = path.join(
+      ctx.workspace.getProjectSubPaths(project.slug).dir,
+      "materials",
+    );
+    await mkdir(materialsDir, { recursive: true });
+    for (let i = 0; i < materials.length; i++) {
+      const m = materials[i]!;
+      const safeName = sanitizeMaterialFilename(m.name, i);
+      await ctx.workspace.atomicWriteText(
+        path.join(materialsDir, safeName),
+        m.content,
+      );
+    }
+  }
+
+  const uploadedAssets = Array.isArray(body.uploadedAssets)
+    ? body.uploadedAssets.filter(
+        (a): a is GenerateUploadedAsset =>
+          Boolean(a) &&
+          typeof a.uploadId === "string" &&
+          typeof a.originalName === "string",
+      )
+    : undefined;
+
   const job = await ctx.queue.enqueue({
     projectId: project.id,
     pool: "io",
@@ -31,6 +77,8 @@ export async function handleGenerateProject(
     payload: {
       outline: body.outline,
       metaOverrides: body.meta,
+      materials,
+      uploadedAssets,
       autoHydrate: body.autoHydrate ?? false,
       autoRender: body.autoRender ?? false,
     },

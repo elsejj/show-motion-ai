@@ -1,0 +1,123 @@
+---
+name: draft-ir-guide
+description: >-
+  Author and validate DraftIR v1.0 JSON scripts for PPT-to-Video Studio so any AI assistant
+  or external app can compile outlines, docs, or code directly into importable DraftIR files
+  covering all 7 scene templates, narration sync tags, length budgets, and Doubao 3.0 voices.
+---
+
+# DraftIR v1.0 Authoring Guide
+
+Use this skill whenever generating, converting, or validating a `DraftIR` JSON file (`draft.ir.json`) for **PPT-to-Video Studio** — including from external AI apps, CLI pipelines, or agent workflows before importing into the Studio's "新建演示视频项目 -> 直接导入 Draft IR 文件" flow.
+
+## 1. Top-Level Structure (Strict Schema)
+
+Every `DraftIR` document is a strict JSON object with **no extra/unknown properties** (`additionalProperties: false` on every object):
+
+```json
+{
+  "schemaVersion": "1.0",
+  "meta": { ... },
+  "scenes": [ ... ]
+}
+```
+
+- `schemaVersion`: must be `"1.0"`.
+- `scenes`: array of **1 to 40** `DraftScene` objects. Every `scene.id` must be globally unique.
+- **Identifier rule (`ID_PATTERN`)**: all IDs (`scene.id`, `badgeId`, `statement.id`, `step.id`, `compare` column/item `id`, `highlight.id`, `card.id`, `point.id`, `emphasis.id`, `asset.id`) MUST match:
+  `/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/`
+- **Per-scene ID uniqueness**: every declared element ID and `emphasis.id` inside a single scene must be unique within that scene.
+
+## 2. `meta` Configuration (`ProjectMeta`)
+
+| Field | Type / Values | Required | Notes |
+|---|---|---|---|
+| `title` | `string` (min 1) | Yes | Project title |
+| `theme` | `"tech-dark"` \| `"clean-light"` \| `"editorial"` | Yes | Visual design tokens |
+| `fps` | `30` \| `60` | Yes | Frame rate (`30` recommended) |
+| `width` | integer `320..3840` | Yes | `1920` (16:9) or `1080` (9:16) |
+| `height` | integer `320..3840` | Yes | `1080` (16:9) or `1920` (9:16) |
+| `language` | `"zh"` \| `"en"` \| `"mixed"` | Yes | TTS language code (`"zh"` for Chinese, `"en"` for English, `"mixed"` for auto) |
+| `voice` | `string` (min 1) | Yes | Default: `"multi_male_taocheng_v3_uranus_bigtts"` (see `references/examples.md`) |
+| `speechRate` | number `0.8..1.3` | No | Default `1.0` |
+| `voiceInstructions` | `string[]` | No | Style instructions passed to TTS 3.0 (e.g. `["专业沉稳"]`) |
+| `pronunciationDict` | `string[]` | No | Entries formatted `"词/注音"` (e.g. `["重/(chong2)"]`) |
+| `bgmTrack` | `string` | No | `"ambient-tech.mp3"` or omit for no BGM |
+| `bgmVolumeDb` | number `-36..-6` | No | Default `-18` |
+| `burnCaptions` | `boolean` | Yes | `false` for soft `.srt` only, `true` to burn hard subtitles |
+
+## 3. Weighted Length Formula & Budgets
+
+All text budgets use **weighted length** (NOT character count):
+- ASCII character (`codePoint <= 0x7F`): **0.5**
+- Non-ASCII / CJK character (`codePoint > 0x7F`): **1.0**
+- Total = `Math.ceil(sum)`
+
+Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
+
+## 4. Narration & Timing Tag Rules
+
+`scene.narration` drives TTS synthesis, subtitle segmentation, and visual cue timing:
+
+1. **Allowed inline tags ONLY** (any other `[...]` triggers `E_NARRATION_SYNTAX`):
+   - `[show:<id>]` — reveals an element when the speaker reaches that word.
+   - `[mark:<id>]` — triggers an emphasis animation (`highlight`, `underline`, `circle`, `zoom`).
+   - `[pause:<ms>ms]` — inserts silence; `<ms>` MUST be an integer in **`100..3000`**.
+2. **Spoken text pace (`E_NARRATION_PACE`)**: after stripping all tags, the clean spoken text's weighted length MUST be in **`[15, 160]`**.
+3. **Strict show vs. mark separation (`E_REF_INTEGRITY`)**:
+   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `metrics.cards[].id`, `media.content.points[].id`.
+   - `[mark:<id>]` may ONLY reference **`emphasis.id`** OR **`code.highlights[].id`** (`highlights[].id` is valid for both `[show:id]` and `[mark:id]`).
+   - Never pass an `emphasis.id` to `[show:...]` and never pass a non-highlight element ID to `[mark:...]`.
+4. **Emphasis substring rule (`E_EMPHASIS_TARGET`)**: if `emphasis.targetText` is set, that exact substring MUST exist inside the host text (`statement.text`, `step.title + " " + step.description`, `compare item.text`, `highlight.label ?? ""`, `card.label + " " + card.value + " " + card.delta + " " + card.caption`, or `point.text`).
+
+## 5. Scene Templates & Field Budgets
+
+Every scene shares common top-level fields:
+- `id`: unique scene ID (`ID_PATTERN`)
+- `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media"`
+- `transition`: `"none" | "fade" | "slide-left" | "wipe"`
+- `narration`: non-empty string obeying section 4
+- `assets?`: array of `AssetRequest` (required when `type === "media"`)
+- `notes?`: optional speaker/author note
+
+### Scene `content` Specs
+
+1. **`cover`**
+   - `title` (<= 20), `titleAccent?` (<= 18, gradient second line), `subtitle?` (<= 40), `eyebrow?` (<= 16), `badge?` (<= 20, top pill), `author?`, `event?` (<= 24), `date?` (<= 16), `highlights?` (`0..2` items: `{ label (<= 14), value (<= 14) }`), `badgeId?` (showable ID)
+2. **`statement`**
+   - `sectionLabel?` (<= 20, top chrome label), `eyebrow?` (<= 18), `statement`: `{ id, text (<= 45), accentText? (<= 24, gradient substring), emphasis? }`, `detail?` (<= 55), `attribution?` (<= 30)
+3. **`steps`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `summary?`: `{ label (<= 14), value (<= 18) }`, `layout?`: `"vertical" | "horizontal"` (up to 4 horizontal cards)
+   - `steps` (**1..5** items): `{ id, label?, tag? (<= 12), title (<= 16), description? (<= 32), metricLabel? (<= 14), metricValue? (<= 14), highlighted?, emphasis? }`
+4. **`compare`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `slots`: `{ left: Column, right: Column }`
+   - `Column`: `{ id, eyebrow? (<= 20), title (<= 14), badge? (<= 14), tone?: "neutral" | "positive" | "negative", items (0..4): [{ id?, text (<= 25), value? (<= 18), valueNote? (<= 14), emphasis? }], summary? (<= 36) }`
+5. **`code`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `language`: `"typescript" | "javascript" | "python" | "go" | "rust" | "sql" | "bash" | "json" | "yaml"`, `filename?`
+   - `code`: max **16 lines**, max **72 chars per line**
+   - `highlights`: `[{ id, lines: [startLine, endLine], tag? (<= 16), metric? (<= 14), label? (<= 24), description? (<= 52), emphasis? }]` (`1 <= startLine <= endLine <= lineCount`)
+   - `footerNote?`: `{ label (<= 20), value (<= 16) }`
+6. **`metrics`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42)
+   - `cards` (**2..4** items): `[{ id, eyebrow? (<= 18), label (<= 14), value (<= 12), unit? (<= 8), delta?, trend?: "up" | "down" | "flat", accent?: "primary" | "secondary" | "positive", highlighted?, caption? (<= 24), emphasis? }]`
+   - `contextItems?` (**0..4** items): `[{ label (<= 14), value (<= 24) }]`
+7. **`media`**
+   - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24)
+   - `points` (**0..4** items): `[{ id, badge? (<= 4), title? (<= 18), text (<= 26), emphasis? }]`
+   - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", uploadId?, fallbackText? }]`
+     - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`).
+     - For `"local-upload"`, `uploadId` MUST be non-empty.
+
+## 6. Authoring Workflow for External AI Apps
+
+1. **Plan 5–10 scenes** starting with `cover`, alternating visual rhythm (`statement`, `steps`, `compare`, `code`, `metrics`, `media`).
+2. **Choose `meta.voice` and `meta.language`** consistently (default `"zh"` + `"multi_male_taocheng_v3_uranus_bigtts"`, or pick an English voice from `references/examples.md` for English decks).
+3. **Write concise slide copy first**, checking weighted lengths against the budgets above.
+4. **Write `narration` with natural pacing** (15–160 weighted length per scene) and bind `[show:...]` / `[mark:...]` tags only to IDs declared in that scene.
+5. **Verify before outputting**:
+   - No extra properties outside the schema.
+   - All `emphasis.targetText` values appear verbatim in their host text.
+   - All `media` scenes declare matching `assets[].id === content.assetId`.
+   - Output raw JSON (or save as `.draft.ir.json`) so the user can import it directly into PPT-to-Video Studio.
+
+For a complete validated 7-scene JSON template and curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).

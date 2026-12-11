@@ -80,6 +80,19 @@ export interface ProjectFileItem {
   sha256: string;
 }
 
+export interface GenerateTextMaterial {
+  name: string;
+  content: string;
+}
+
+export interface GenerateUploadedAsset {
+  uploadId: string;
+  originalName: string;
+  width?: number | null;
+  height?: number | null;
+  mimeType?: string;
+}
+
 export interface BatchDetailItem {
   seq: number;
   project: ProjectRecord | null;
@@ -189,6 +202,8 @@ export const api = {
     body: {
       outline?: string;
       meta?: Partial<ProjectMeta>;
+      materials?: GenerateTextMaterial[];
+      uploadedAssets?: GenerateUploadedAsset[];
       autoHydrate?: boolean;
       autoRender?: boolean;
     },

@@ -49,12 +49,11 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
           maxWidth: isPortrait ? "90%" : "78%",
           padding: `${Math.round(12 * scale)}px ${Math.round(28 * scale)}px`,
           borderRadius: Math.round(14 * scale),
-          backgroundColor:
-            theme.id === "tech-dark"
-              ? "rgba(11, 16, 32, 0.88)"
-              : "rgba(15, 23, 42, 0.84)",
-          border: `1px solid ${theme.borderSubtle}`,
-          boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
+          backgroundColor: theme.isDark
+            ? "rgba(3, 20, 39, 0.90)"
+            : "rgba(15, 23, 42, 0.86)",
+          border: `1px solid ${theme.isDark ? theme.borderStrong : theme.borderSubtle}`,
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.42)",
           color: "#F8FAFC",
           fontFamily: theme.fontBody,
           fontSize,

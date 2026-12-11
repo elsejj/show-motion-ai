@@ -236,32 +236,62 @@ export const SceneEditorForm: React.FC = () => {
         {/* Scene-type-specific strongly typed form */}
         {scene.type === "cover" && (
           <div className="space-y-3">
-            <div className="space-y-1">
-              <div className="flex justify-between">
-                <Label htmlFor="cover-eyebrow" className="text-xs">
-                  眉题 (eyebrow)
-                </Label>
-                <WeightedBadge value={scene.content.eyebrow} max={16} />
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="cover-badge" className="text-xs">
+                    顶部胶囊 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={20} />
+                </div>
+                <Input
+                  id="cover-badge"
+                  value={scene.content.badge ?? ""}
+                  aria-invalid={weightedLength(scene.content.badge ?? "") > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "cover"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="KEYNOTE · 技术架构演进"
+                  className="h-8 text-xs"
+                />
               </div>
-              <Input
-                id="cover-eyebrow"
-                value={scene.content.eyebrow ?? ""}
-                aria-invalid={weightedLength(scene.content.eyebrow ?? "") > 16}
-                onChange={(e) =>
-                  updateScene(scene.id, (p) =>
-                    p.type === "cover"
-                      ? {
-                          ...p,
-                          content: {
-                            ...p.content,
-                            eyebrow: e.target.value || undefined,
-                          },
-                        }
-                      : p,
-                  )
-                }
-                className="h-8 text-xs"
-              />
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="cover-eyebrow" className="text-xs">
+                    眉题 (eyebrow)
+                  </Label>
+                  <WeightedBadge value={scene.content.eyebrow} max={16} />
+                </div>
+                <Input
+                  id="cover-eyebrow"
+                  value={scene.content.eyebrow ?? ""}
+                  aria-invalid={weightedLength(scene.content.eyebrow ?? "") > 16}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "cover"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              eyebrow: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -283,6 +313,35 @@ export const SceneEditorForm: React.FC = () => {
                       : p,
                   )
                 }
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <Label htmlFor="cover-titleAccent" className="text-xs">
+                  渐变强调第二行 (titleAccent)
+                </Label>
+                <WeightedBadge value={scene.content.titleAccent} max={18} />
+              </div>
+              <Input
+                id="cover-titleAccent"
+                value={scene.content.titleAccent ?? ""}
+                aria-invalid={weightedLength(scene.content.titleAccent ?? "") > 18}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "cover"
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            titleAccent: e.target.value || undefined,
+                          },
+                        }
+                      : p,
+                  )
+                }
+                placeholder="可选高亮副主标题行"
                 className="h-8 text-xs"
               />
             </div>
@@ -319,7 +378,7 @@ export const SceneEditorForm: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label htmlFor="cover-author" className="text-xs">
-                  作者/系列
+                  作者/演讲者 (author)
                 </Label>
                 <Input
                   id="cover-author"
@@ -364,37 +423,213 @@ export const SceneEditorForm: React.FC = () => {
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="cover-event" className="text-xs">
+                    活动/场次 (event)
+                  </Label>
+                  <WeightedBadge value={scene.content.event} max={24} />
+                </div>
+                <Input
+                  id="cover-event"
+                  value={scene.content.event ?? ""}
+                  aria-invalid={weightedLength(scene.content.event ?? "") > 24}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "cover"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              event: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="InfraCon 2026 · Track A"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="cover-date" className="text-xs">
+                    日期 (date)
+                  </Label>
+                  <WeightedBadge value={scene.content.date} max={16} />
+                </div>
+                <Input
+                  id="cover-date"
+                  value={scene.content.date ?? ""}
+                  aria-invalid={weightedLength(scene.content.date ?? "") > 16}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "cover"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              date: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="2026.12.11"
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Right Telemetry Nodes (max 2) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  右侧遥测角标 ({(scene.content.highlights ?? []).length}/2)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={(scene.content.highlights ?? []).length >= 2}
+                  onClick={() =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "cover"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              highlights: [
+                                ...(p.content.highlights ?? []),
+                                { label: "Metric", value: "< 5 ms" },
+                              ],
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加角标
+                </Button>
+              </div>
+              {(scene.content.highlights ?? []).map((hl, idx) => (
+                <div key={idx} className="grid grid-cols-11 items-center gap-1.5">
+                  <Input
+                    aria-label={`角标 ${idx + 1} 标签`}
+                    value={hl.label}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "cover") return p;
+                        const next = [...(p.content.highlights ?? [])];
+                        next[idx] = { ...hl, label: e.target.value };
+                        return { ...p, content: { ...p.content, highlights: next } };
+                      })
+                    }
+                    placeholder="Cold Start"
+                    className="col-span-5 h-7 font-mono text-[11px]"
+                  />
+                  <Input
+                    aria-label={`角标 ${idx + 1} 数值`}
+                    value={hl.value}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "cover") return p;
+                        const next = [...(p.content.highlights ?? [])];
+                        next[idx] = { ...hl, value: e.target.value };
+                        return { ...p, content: { ...p.content, highlights: next } };
+                      })
+                    }
+                    placeholder="< 4.2 ms"
+                    className="col-span-5 h-7 font-mono text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="删除角标"
+                    onClick={() =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "cover") return p;
+                        const next = (p.content.highlights ?? []).filter((_, i) => i !== idx);
+                        return {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            highlights: next.length > 0 ? next : undefined,
+                          },
+                        };
+                      })
+                    }
+                    className="col-span-1 text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
         {scene.type === "statement" && (
           <div className="space-y-3">
-            <div className="space-y-1">
-              <div className="flex justify-between">
-                <Label htmlFor="stmt-eyebrow" className="text-xs">
-                  引导小标题
-                </Label>
-                <WeightedBadge value={scene.content.eyebrow} max={18} />
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="stmt-section" className="text-xs">
+                    顶部章节标签 (sectionLabel)
+                  </Label>
+                  <WeightedBadge value={scene.content.sectionLabel} max={20} />
+                </div>
+                <Input
+                  id="stmt-section"
+                  value={scene.content.sectionLabel ?? ""}
+                  aria-invalid={weightedLength(scene.content.sectionLabel ?? "") > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "statement"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              sectionLabel: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="01 · 核心设计原则"
+                  className="h-8 text-xs"
+                />
               </div>
-              <Input
-                id="stmt-eyebrow"
-                value={scene.content.eyebrow ?? ""}
-                aria-invalid={weightedLength(scene.content.eyebrow ?? "") > 18}
-                onChange={(e) =>
-                  updateScene(scene.id, (p) =>
-                    p.type === "statement"
-                      ? {
-                          ...p,
-                          content: {
-                            ...p.content,
-                            eyebrow: e.target.value || undefined,
-                          },
-                        }
-                      : p,
-                  )
-                }
-                className="h-8 text-xs"
-              />
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="stmt-eyebrow" className="text-xs">
+                    居中胶囊 (eyebrow)
+                  </Label>
+                  <WeightedBadge value={scene.content.eyebrow} max={18} />
+                </div>
+                <Input
+                  id="stmt-eyebrow"
+                  value={scene.content.eyebrow ?? ""}
+                  aria-invalid={weightedLength(scene.content.eyebrow ?? "") > 18}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "statement"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              eyebrow: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -427,6 +662,39 @@ export const SceneEditorForm: React.FC = () => {
                 }
                 className="text-xs"
               />
+              <div className="space-y-1 pt-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="stmt-accentText" className="text-[11px]">
+                    渐变强调子串 (accentText)
+                  </Label>
+                  <WeightedBadge value={scene.content.statement.accentText} max={24} />
+                </div>
+                <Input
+                  id="stmt-accentText"
+                  value={scene.content.statement.accentText ?? ""}
+                  aria-invalid={
+                    weightedLength(scene.content.statement.accentText ?? "") > 24
+                  }
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "statement"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              statement: {
+                                ...p.content.statement,
+                                accentText: e.target.value || undefined,
+                              },
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="金句内需渐变高亮的子串(可选)"
+                  className="h-7 text-[11px]"
+                />
+              </div>
               <EmphasisEditor
                 idPrefix="stmt"
                 emphasis={scene.content.statement.emphasis}
@@ -449,8 +717,38 @@ export const SceneEditorForm: React.FC = () => {
 
             <div className="space-y-1">
               <div className="flex justify-between">
+                <Label htmlFor="stmt-detail" className="text-xs">
+                  支撑论据说明 (detail)
+                </Label>
+                <WeightedBadge value={scene.content.detail} max={55} />
+              </div>
+              <Textarea
+                id="stmt-detail"
+                rows={2}
+                value={scene.content.detail ?? ""}
+                aria-invalid={weightedLength(scene.content.detail ?? "") > 55}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "statement"
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            detail: e.target.value || undefined,
+                          },
+                        }
+                      : p,
+                  )
+                }
+                placeholder="分隔线下方辅助阐释文案(可选)"
+                className="text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between">
                 <Label htmlFor="stmt-attr" className="text-xs">
-                  出处/补充说明
+                  出处/署名 (attribution)
                 </Label>
                 <WeightedBadge value={scene.content.attribution} max={30} />
               </div>
@@ -479,35 +777,68 @@ export const SceneEditorForm: React.FC = () => {
 
         {scene.type === "steps" && (
           <div className="space-y-3">
-            <div className="space-y-1">
-              <div className="flex justify-between">
-                <Label htmlFor="steps-title" className="text-xs">
-                  页面标题 *
-                </Label>
-                <WeightedBadge value={scene.content.title} max={20} />
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="steps-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="steps-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "steps"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Workflow"
+                  className="h-8 text-xs"
+                />
               </div>
-              <Input
-                id="steps-title"
-                value={scene.content.title}
-                aria-invalid={weightedLength(scene.content.title) > 20}
-                onChange={(e) =>
-                  updateScene(scene.id, (p) =>
-                    p.type === "steps"
-                      ? { ...p, content: { ...p.content, title: e.target.value } }
-                      : p,
-                  )
-                }
-                className="h-8 text-xs"
-              />
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="steps-title" className="text-xs">
+                    页面标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="steps-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "steps"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="steps-layout" className="text-xs">
-                排版方向
-              </Label>
-              <select
-                id="steps-layout"
-                value={scene.content.layout ?? "vertical"}
+              <div className="flex justify-between">
+                <Label htmlFor="steps-subtitle" className="text-xs">
+                  副标题 (subtitle)
+                </Label>
+                <WeightedBadge value={scene.content.subtitle} max={42} />
+              </div>
+              <Input
+                id="steps-subtitle"
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 42}
                 onChange={(e) =>
                   updateScene(scene.id, (p) =>
                     p.type === "steps"
@@ -515,17 +846,100 @@ export const SceneEditorForm: React.FC = () => {
                           ...p,
                           content: {
                             ...p.content,
-                            layout: e.target.value as "vertical" | "horizontal",
+                            subtitle: e.target.value || undefined,
                           },
                         }
                       : p,
                   )
                 }
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-              >
-                <option value="vertical">vertical 纵向列表</option>
-                <option value="horizontal">horizontal 横向卡片（≤3步生效）</option>
-              </select>
+                placeholder="流程总览副标题(可选)"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="steps-layout" className="text-xs">
+                  排版方向
+                </Label>
+                <select
+                  id="steps-layout"
+                  value={scene.content.layout ?? "horizontal"}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "steps"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              layout: e.target.value as "vertical" | "horizontal",
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="horizontal">horizontal 横向卡片(≤4步)</option>
+                  <option value="vertical">vertical 纵向列表</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="steps-sum-label" className="text-xs">
+                  右上角指标名
+                </Label>
+                <Input
+                  id="steps-sum-label"
+                  value={scene.content.summary?.label ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "steps") return p;
+                      const label = e.target.value;
+                      const value = p.content.summary?.value ?? "";
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          summary:
+                            label || value
+                              ? { label: label || "SLA", value: value || "-" }
+                              : undefined,
+                        },
+                      };
+                    })
+                  }
+                  placeholder="TOTAL SLA"
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="steps-sum-val" className="text-xs">
+                  右上角指标值
+                </Label>
+                <Input
+                  id="steps-sum-val"
+                  value={scene.content.summary?.value ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "steps") return p;
+                      const value = e.target.value;
+                      const label = p.content.summary?.label ?? "";
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          summary:
+                            label || value
+                              ? { label: label || "SLA", value: value || "-" }
+                              : undefined,
+                        },
+                      };
+                    })
+                  }
+                  placeholder="7.8 ms (P99)"
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -550,7 +964,7 @@ export const SceneEditorForm: React.FC = () => {
                             ...p.content.steps,
                             {
                               id: `step_${n}`,
-                              label: `Step 0${n}`,
+                              label: `0${n}`,
                               title: `第 ${n} 步`,
                               description: "补充步骤说明",
                             },
@@ -572,9 +986,30 @@ export const SceneEditorForm: React.FC = () => {
                   className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-sky-400">
-                      {step.id}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-[11px] text-sky-400">
+                        {step.id}
+                      </span>
+                      <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(step.highlighted)}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) => {
+                              if (p.type !== "steps") return p;
+                              const steps = [...p.content.steps];
+                              steps[idx] = {
+                                ...steps[idx]!,
+                                highlighted: e.target.checked || undefined,
+                              };
+                              return { ...p, content: { ...p.content, steps } };
+                            })
+                          }
+                          className="accent-sky-400"
+                        />
+                        <span>高亮卡</span>
+                      </label>
+                    </div>
                     <button
                       type="button"
                       disabled={scene.content.steps.length <= 1}
@@ -599,7 +1034,7 @@ export const SceneEditorForm: React.FC = () => {
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
                     <Input
                       aria-label="步骤编号标签"
                       value={step.label ?? ""}
@@ -614,8 +1049,25 @@ export const SceneEditorForm: React.FC = () => {
                           return { ...p, content: { ...p.content, steps } };
                         })
                       }
-                      placeholder="Step 01"
-                      className="h-7 text-[11px]"
+                      placeholder="01"
+                      className="h-7 font-mono text-[11px]"
+                    />
+                    <Input
+                      aria-label="步骤角标"
+                      value={step.tag ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "steps") return p;
+                          const steps = [...p.content.steps];
+                          steps[idx] = {
+                            ...steps[idx]!,
+                            tag: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, steps } };
+                        })
+                      }
+                      placeholder="Core"
+                      className="h-7 font-mono text-[11px]"
                     />
                     <div className="col-span-2 flex items-center gap-1">
                       <Input
@@ -656,6 +1108,42 @@ export const SceneEditorForm: React.FC = () => {
                     />
                     <WeightedBadge value={step.description} max={32} />
                   </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      aria-label="底部指标名"
+                      value={step.metricLabel ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "steps") return p;
+                          const steps = [...p.content.steps];
+                          steps[idx] = {
+                            ...steps[idx]!,
+                            metricLabel: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, steps } };
+                        })
+                      }
+                      placeholder="底部指标名(如 Latency)"
+                      className="h-7 font-mono text-[11px]"
+                    />
+                    <Input
+                      aria-label="底部指标值"
+                      value={step.metricValue ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "steps") return p;
+                          const steps = [...p.content.steps];
+                          steps[idx] = {
+                            ...steps[idx]!,
+                            metricValue: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, steps } };
+                        })
+                      }
+                      placeholder="底部指标值(如 3.2 ms)"
+                      className="h-7 font-mono text-[11px]"
+                    />
+                  </div>
                   <EmphasisEditor
                     idPrefix={`step-${idx}`}
                     emphasis={step.emphasis}
@@ -677,24 +1165,82 @@ export const SceneEditorForm: React.FC = () => {
 
         {scene.type === "compare" && (
           <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="cmp-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="cmp-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "compare"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Trade-Off"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="cmp-title" className="text-xs">
+                    对比标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="cmp-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "compare"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1">
               <div className="flex justify-between">
-                <Label htmlFor="cmp-title" className="text-xs">
-                  对比标题 *
+                <Label htmlFor="cmp-subtitle" className="text-xs">
+                  副标题 (subtitle)
                 </Label>
-                <WeightedBadge value={scene.content.title} max={20} />
+                <WeightedBadge value={scene.content.subtitle} max={42} />
               </div>
               <Input
-                id="cmp-title"
-                value={scene.content.title}
-                aria-invalid={weightedLength(scene.content.title) > 20}
+                id="cmp-subtitle"
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 42}
                 onChange={(e) =>
                   updateScene(scene.id, (p) =>
                     p.type === "compare"
-                      ? { ...p, content: { ...p.content, title: e.target.value } }
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            subtitle: e.target.value || undefined,
+                          },
+                        }
                       : p,
                   )
                 }
+                placeholder="对比背景说明(可选)"
                 className="h-8 text-xs"
               />
             </div>
@@ -743,6 +1289,59 @@ export const SceneEditorForm: React.FC = () => {
                     </select>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      aria-label={`${side} 栏眉题`}
+                      value={col.eyebrow ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "compare"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  slots: {
+                                    ...p.content.slots,
+                                    [side]: {
+                                      ...col,
+                                      eyebrow: e.target.value || undefined,
+                                    },
+                                  },
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      placeholder="Baseline Architecture"
+                      className="h-7 font-mono text-[11px]"
+                    />
+                    <Input
+                      aria-label={`${side} 栏角标`}
+                      value={col.badge ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "compare"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  slots: {
+                                    ...p.content.slots,
+                                    [side]: {
+                                      ...col,
+                                      badge: e.target.value || undefined,
+                                    },
+                                  },
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      placeholder="LEGACY / RECOMMENDED"
+                      className="h-7 font-mono text-[11px]"
+                    />
+                  </div>
+
                   <div className="flex items-center gap-1.5">
                     <Input
                       aria-label={`${side} 栏标题`}
@@ -770,7 +1369,7 @@ export const SceneEditorForm: React.FC = () => {
                   </div>
 
                   {col.items.map((item, idx) => (
-                    <div key={idx} className="space-y-1">
+                    <div key={idx} className="space-y-1 rounded border border-border/60 p-1.5">
                       <div className="flex items-center gap-1">
                         <Input
                           aria-label={`${side} 条目 ${idx + 1}`}
@@ -825,6 +1424,60 @@ export const SceneEditorForm: React.FC = () => {
                           <Trash2 className="h-3 w-3" />
                         </button>
                       </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <Input
+                          aria-label={`${side} 条目数值 ${idx + 1}`}
+                          value={item.value ?? ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) => {
+                              if (p.type !== "compare") return p;
+                              const items = [...col.items];
+                              items[idx] = {
+                                ...items[idx]!,
+                                value: e.target.value || undefined,
+                              };
+                              return {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  slots: {
+                                    ...p.content.slots,
+                                    [side]: { ...col, items },
+                                  },
+                                },
+                              };
+                            })
+                          }
+                          placeholder="右对齐数值(可选)"
+                          className="h-6 font-mono text-[11px]"
+                        />
+                        <Input
+                          aria-label={`${side} 条目备注 ${idx + 1}`}
+                          value={item.valueNote ?? ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) => {
+                              if (p.type !== "compare") return p;
+                              const items = [...col.items];
+                              items[idx] = {
+                                ...items[idx]!,
+                                valueNote: e.target.value || undefined,
+                              };
+                              return {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  slots: {
+                                    ...p.content.slots,
+                                    [side]: { ...col, items },
+                                  },
+                                },
+                              };
+                            })
+                          }
+                          placeholder="补充短注(如 (200x))"
+                          className="h-6 font-mono text-[11px]"
+                        />
+                      </div>
                     </div>
                   ))}
 
@@ -863,6 +1516,36 @@ export const SceneEditorForm: React.FC = () => {
                     <Plus className="h-3 w-3" />
                     添加条目 ({col.items.length}/4)
                   </Button>
+
+                  <div className="flex items-center gap-1 pt-1">
+                    <Input
+                      aria-label={`${side} 栏总结`}
+                      value={col.summary ?? ""}
+                      aria-invalid={weightedLength(col.summary ?? "") > 36}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "compare"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  slots: {
+                                    ...p.content.slots,
+                                    [side]: {
+                                      ...col,
+                                      summary: e.target.value || undefined,
+                                    },
+                                  },
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      placeholder="底部总结条(可选)"
+                      className="h-7 text-[11px]"
+                    />
+                    <WeightedBadge value={col.summary} max={36} />
+                  </div>
                 </div>
               );
             })}
@@ -871,24 +1554,82 @@ export const SceneEditorForm: React.FC = () => {
 
         {scene.type === "code" && (
           <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="code-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="code-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "code"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Implementation"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="code-title" className="text-xs">
+                    代码标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="code-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "code"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1">
               <div className="flex justify-between">
-                <Label htmlFor="code-title" className="text-xs">
-                  代码标题 *
+                <Label htmlFor="code-subtitle" className="text-xs">
+                  副标题 (subtitle)
                 </Label>
-                <WeightedBadge value={scene.content.title} max={20} />
+                <WeightedBadge value={scene.content.subtitle} max={42} />
               </div>
               <Input
-                id="code-title"
-                value={scene.content.title}
-                aria-invalid={weightedLength(scene.content.title) > 20}
+                id="code-subtitle"
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 42}
                 onChange={(e) =>
                   updateScene(scene.id, (p) =>
                     p.type === "code"
-                      ? { ...p, content: { ...p.content, title: e.target.value } }
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            subtitle: e.target.value || undefined,
+                          },
+                        }
                       : p,
                   )
                 }
+                placeholder="代码说明副标题(可选)"
                 className="h-8 text-xs"
               />
             </div>
@@ -1020,109 +1761,279 @@ export const SceneEditorForm: React.FC = () => {
               {scene.content.highlights.map((hl, idx) => (
                 <div
                   key={hl.id}
-                  className="grid grid-cols-12 items-center gap-1.5 rounded border border-border bg-background/40 p-2"
+                  className="space-y-1.5 rounded border border-border bg-background/40 p-2"
                 >
-                  <span className="col-span-3 truncate font-mono text-[11px] text-sky-400">
-                    {hl.id}
-                  </span>
-                  <Input
-                    type="number"
-                    min={1}
-                    aria-label="起始行"
-                    value={hl.lines[0]}
-                    onChange={(e) =>
-                      updateScene(scene.id, (p) => {
-                        if (p.type !== "code") return p;
-                        const hls = [...p.content.highlights];
-                        hls[idx] = {
-                          ...hl,
-                          lines: [Math.max(1, Number(e.target.value) || 1), hl.lines[1]],
-                        };
-                        return { ...p, content: { ...p.content, highlights: hls } };
-                      })
-                    }
-                    className="col-span-2 h-7 text-[11px]"
-                  />
-                  <Input
-                    type="number"
-                    min={1}
-                    aria-label="结束行"
-                    value={hl.lines[1]}
-                    onChange={(e) =>
-                      updateScene(scene.id, (p) => {
-                        if (p.type !== "code") return p;
-                        const hls = [...p.content.highlights];
-                        hls[idx] = {
-                          ...hl,
-                          lines: [hl.lines[0], Math.max(1, Number(e.target.value) || 1)],
-                        };
-                        return { ...p, content: { ...p.content, highlights: hls } };
-                      })
-                    }
-                    className="col-span-2 h-7 text-[11px]"
-                  />
-                  <Input
-                    aria-label="注解"
-                    value={hl.label ?? ""}
-                    onChange={(e) =>
-                      updateScene(scene.id, (p) => {
-                        if (p.type !== "code") return p;
-                        const hls = [...p.content.highlights];
-                        hls[idx] = { ...hl, label: e.target.value || undefined };
-                        return { ...p, content: { ...p.content, highlights: hls } };
-                      })
-                    }
-                    placeholder="注解文案"
-                    className="col-span-4 h-7 text-[11px]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateScene(scene.id, (p) =>
-                        p.type === "code"
-                          ? {
-                              ...p,
-                              content: {
-                                ...p.content,
-                                highlights: p.content.highlights.filter(
-                                  (_, i) => i !== idx,
-                                ),
-                              },
-                            }
-                          : p,
-                      )
-                    }
-                    aria-label="删除区间"
-                    className="col-span-1 text-rose-400"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="grid grid-cols-12 items-center gap-1.5">
+                    <span className="col-span-3 truncate font-mono text-[11px] text-sky-400">
+                      {hl.id}
+                    </span>
+                    <Input
+                      type="number"
+                      min={1}
+                      aria-label="起始行"
+                      value={hl.lines[0]}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "code") return p;
+                          const hls = [...p.content.highlights];
+                          hls[idx] = {
+                            ...hl,
+                            lines: [Math.max(1, Number(e.target.value) || 1), hl.lines[1]],
+                          };
+                          return { ...p, content: { ...p.content, highlights: hls } };
+                        })
+                      }
+                      className="col-span-2 h-7 text-[11px]"
+                    />
+                    <Input
+                      type="number"
+                      min={1}
+                      aria-label="结束行"
+                      value={hl.lines[1]}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "code") return p;
+                          const hls = [...p.content.highlights];
+                          hls[idx] = {
+                            ...hl,
+                            lines: [hl.lines[0], Math.max(1, Number(e.target.value) || 1)],
+                          };
+                          return { ...p, content: { ...p.content, highlights: hls } };
+                        })
+                      }
+                      className="col-span-2 h-7 text-[11px]"
+                    />
+                    <Input
+                      aria-label="注解标题"
+                      value={hl.label ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "code") return p;
+                          const hls = [...p.content.highlights];
+                          hls[idx] = { ...hl, label: e.target.value || undefined };
+                          return { ...p, content: { ...p.content, highlights: hls } };
+                        })
+                      }
+                      placeholder="注解标题"
+                      className="col-span-4 h-7 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "code"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  highlights: p.content.highlights.filter(
+                                    (_, i) => i !== idx,
+                                  ),
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      aria-label="删除区间"
+                      className="col-span-1 text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      aria-label="右侧卡角标"
+                      value={hl.tag ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "code") return p;
+                          const hls = [...p.content.highlights];
+                          hls[idx] = { ...hl, tag: e.target.value || undefined };
+                          return { ...p, content: { ...p.content, highlights: hls } };
+                        })
+                      }
+                      placeholder="角标(如 STREAMING)"
+                      className="h-6 font-mono text-[11px]"
+                    />
+                    <Input
+                      aria-label="右侧卡指标"
+                      value={hl.metric ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "code") return p;
+                          const hls = [...p.content.highlights];
+                          hls[idx] = { ...hl, metric: e.target.value || undefined };
+                          return { ...p, content: { ...p.content, highlights: hls } };
+                        })
+                      }
+                      placeholder="指标(如 3.2 ms)"
+                      className="h-6 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Input
+                      aria-label="详细解释"
+                      value={hl.description ?? ""}
+                      aria-invalid={weightedLength(hl.description ?? "") > 52}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "code") return p;
+                          const hls = [...p.content.highlights];
+                          hls[idx] = {
+                            ...hl,
+                            description: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, highlights: hls } };
+                        })
+                      }
+                      placeholder="右侧讲解卡片详细说明(可选)"
+                      className="h-7 text-[11px]"
+                    />
+                    <WeightedBadge value={hl.description} max={52} />
+                  </div>
                 </div>
               ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="code-fn-label" className="text-xs">
+                  右栏底注左文 (footerNote)
+                </Label>
+                <Input
+                  id="code-fn-label"
+                  value={scene.content.footerNote?.label ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "code") return p;
+                      const label = e.target.value;
+                      const value = p.content.footerNote?.value ?? "";
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          footerNote:
+                            label || value
+                              ? { label: label || "Note", value: value || "-" }
+                              : undefined,
+                        },
+                      };
+                    })
+                  }
+                  placeholder="微任务异步回收沙箱状态"
+                  className="h-7 text-[11px]"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="code-fn-val" className="text-xs">
+                  右栏底注右值
+                </Label>
+                <Input
+                  id="code-fn-val"
+                  value={scene.content.footerNote?.value ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "code") return p;
+                      const value = e.target.value;
+                      const label = p.content.footerNote?.label ?? "";
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          footerNote:
+                            label || value
+                              ? { label: label || "Note", value: value || "-" }
+                              : undefined,
+                        },
+                      };
+                    })
+                  }
+                  placeholder="0 阻塞主线程"
+                  className="h-7 font-mono text-[11px]"
+                />
+              </div>
             </div>
           </div>
         )}
 
         {scene.type === "metrics" && (
           <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="metrics-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="metrics-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "metrics"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Benchmark"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="metrics-title" className="text-xs">
+                    指标标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="metrics-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "metrics"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1">
               <div className="flex justify-between">
-                <Label htmlFor="metrics-title" className="text-xs">
-                  指标标题 *
+                <Label htmlFor="metrics-subtitle" className="text-xs">
+                  副标题 (subtitle)
                 </Label>
-                <WeightedBadge value={scene.content.title} max={20} />
+                <WeightedBadge value={scene.content.subtitle} max={42} />
               </div>
               <Input
-                id="metrics-title"
-                value={scene.content.title}
-                aria-invalid={weightedLength(scene.content.title) > 20}
+                id="metrics-subtitle"
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 42}
                 onChange={(e) =>
                   updateScene(scene.id, (p) =>
                     p.type === "metrics"
-                      ? { ...p, content: { ...p.content, title: e.target.value } }
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            subtitle: e.target.value || undefined,
+                          },
+                        }
                       : p,
                   )
                 }
+                placeholder="基准环境说明(可选)"
                 className="h-8 text-xs"
               />
             </div>
@@ -1149,7 +2060,8 @@ export const SceneEditorForm: React.FC = () => {
                                 {
                                   id: `metric_${p.content.cards.length + 1}`,
                                   label: "新指标",
-                                  value: "99%",
+                                  value: "99",
+                                  unit: "%",
                                   trend: "up",
                                 },
                               ],
@@ -1170,9 +2082,30 @@ export const SceneEditorForm: React.FC = () => {
                   className="space-y-1.5 rounded-md border border-border bg-background/40 p-2.5"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] text-sky-400">
-                      {card.id}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-[11px] text-sky-400">
+                        {card.id}
+                      </span>
+                      <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(card.highlighted)}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) => {
+                              if (p.type !== "metrics") return p;
+                              const cards = [...p.content.cards];
+                              cards[idx] = {
+                                ...card,
+                                highlighted: e.target.checked || undefined,
+                              };
+                              return { ...p, content: { ...p.content, cards } };
+                            })
+                          }
+                          className="accent-sky-400"
+                        />
+                        <span>高亮卡</span>
+                      </label>
+                    </div>
                     <button
                       type="button"
                       disabled={scene.content.cards.length <= 2}
@@ -1196,6 +2129,50 @@ export const SceneEditorForm: React.FC = () => {
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      aria-label="卡片眉题"
+                      value={card.eyebrow ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "metrics") return p;
+                          const cards = [...p.content.cards];
+                          cards[idx] = {
+                            ...card,
+                            eyebrow: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, cards } };
+                        })
+                      }
+                      placeholder="眉题(如 COLD START P99)"
+                      className="h-7 font-mono text-[11px]"
+                    />
+                    <select
+                      aria-label="卡片主色"
+                      value={card.accent ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "metrics") return p;
+                          const cards = [...p.content.cards];
+                          cards[idx] = {
+                            ...card,
+                            accent: (e.target.value || undefined) as
+                              | "primary"
+                              | "secondary"
+                              | "positive"
+                              | undefined,
+                          };
+                          return { ...p, content: { ...p.content, cards } };
+                        })
+                      }
+                      className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                    >
+                      <option value="">自动配色</option>
+                      <option value="primary">primary 青蓝</option>
+                      <option value="secondary">secondary 靛紫</option>
+                      <option value="positive">positive 薄荷绿</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <div className="flex items-center gap-1">
                       <Input
                         aria-label="指标名"
@@ -1230,6 +2207,23 @@ export const SceneEditorForm: React.FC = () => {
                       />
                       <WeightedBadge value={card.value} max={12} />
                     </div>
+                    <Input
+                      aria-label="单位"
+                      value={card.unit ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "metrics") return p;
+                          const cards = [...p.content.cards];
+                          cards[idx] = {
+                            ...card,
+                            unit: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, cards } };
+                        })
+                      }
+                      placeholder="单位(ms / k/s / %)"
+                      className="h-7 font-mono text-[11px]"
+                    />
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     <Input
@@ -1265,8 +2259,8 @@ export const SceneEditorForm: React.FC = () => {
                       }
                       className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
                     >
-                      <option value="up">up ▲</option>
-                      <option value="down">down ▼</option>
+                      <option value="up">up ↑</option>
+                      <option value="down">down ↓</option>
                       <option value="flat">flat ●</option>
                     </select>
                     <Input
@@ -1290,34 +2284,175 @@ export const SceneEditorForm: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            {/* Bottom benchmark context strip */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  底部环境参数条 ({(scene.content.contextItems ?? []).length}/4)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={(scene.content.contextItems ?? []).length >= 4}
+                  onClick={() =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "metrics"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              contextItems: [
+                                ...(p.content.contextItems ?? []),
+                                { label: "CLUSTER", value: "64 vCPU · 128GB" },
+                              ],
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加参数
+                </Button>
+              </div>
+              {(scene.content.contextItems ?? []).map((item, idx) => (
+                <div key={idx} className="grid grid-cols-11 items-center gap-1.5">
+                  <Input
+                    aria-label={`参数 ${idx + 1} 名`}
+                    value={item.label}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "metrics") return p;
+                        const next = [...(p.content.contextItems ?? [])];
+                        next[idx] = { ...item, label: e.target.value };
+                        return { ...p, content: { ...p.content, contextItems: next } };
+                      })
+                    }
+                    className="col-span-4 h-7 font-mono text-[11px]"
+                  />
+                  <Input
+                    aria-label={`参数 ${idx + 1} 值`}
+                    value={item.value}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "metrics") return p;
+                        const next = [...(p.content.contextItems ?? [])];
+                        next[idx] = { ...item, value: e.target.value };
+                        return { ...p, content: { ...p.content, contextItems: next } };
+                      })
+                    }
+                    className="col-span-6 h-7 font-mono text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="删除参数"
+                    onClick={() =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "metrics") return p;
+                        const next = (p.content.contextItems ?? []).filter((_, i) => i !== idx);
+                        return {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            contextItems: next.length > 0 ? next : undefined,
+                          },
+                        };
+                      })
+                    }
+                    className="col-span-1 text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
         {scene.type === "media" && (
           <div className="space-y-3">
-            <div className="space-y-1">
-              <div className="flex justify-between">
-                <Label htmlFor="media-title" className="text-xs">
-                  图文标题 *
-                </Label>
-                <WeightedBadge value={scene.content.title} max={20} />
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="media-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="media-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "media"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Topology"
+                  className="h-8 text-xs"
+                />
               </div>
-              <Input
-                id="media-title"
-                value={scene.content.title}
-                aria-invalid={weightedLength(scene.content.title) > 20}
-                onChange={(e) =>
-                  updateScene(scene.id, (p) =>
-                    p.type === "media"
-                      ? { ...p, content: { ...p.content, title: e.target.value } }
-                      : p,
-                  )
-                }
-                className="h-8 text-xs"
-              />
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="media-title" className="text-xs">
+                    图文标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="media-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "media"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="media-titleAccent" className="text-xs">
+                    高亮标题第二行 (titleAccent)
+                  </Label>
+                  <WeightedBadge value={scene.content.titleAccent} max={16} />
+                </div>
+                <Input
+                  id="media-titleAccent"
+                  value={scene.content.titleAccent ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "media"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              titleAccent: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="可选青色高亮尾行"
+                  className="h-8 text-xs"
+                />
+              </div>
               <div className="space-y-1">
                 <Label htmlFor="media-layout" className="text-xs">
                   版式
@@ -1343,15 +2478,48 @@ export const SceneEditorForm: React.FC = () => {
                   }
                   className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
                 >
-                  <option value="split-right-text">左图右文</option>
                   <option value="split-left-text">左文右图</option>
+                  <option value="split-right-text">左图右文</option>
                   <option value="hero-media">大图置顶</option>
                 </select>
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <Label htmlFor="media-subtitle" className="text-xs">
+                  导语简介 (subtitle)
+                </Label>
+                <WeightedBadge value={scene.content.subtitle} max={48} />
+              </div>
+              <Textarea
+                id="media-subtitle"
+                rows={2}
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 48}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "media"
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            subtitle: e.target.value || undefined,
+                          },
+                        }
+                      : p,
+                  )
+                }
+                placeholder="图文导语说明(可选)"
+                className="text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <div className="flex justify-between">
                   <Label htmlFor="media-caption" className="text-xs">
-                    图注
+                    图注 (caption)
                   </Label>
                   <WeightedBadge value={scene.content.caption} max={28} />
                 </div>
@@ -1372,6 +2540,33 @@ export const SceneEditorForm: React.FC = () => {
                     )
                   }
                   className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="media-captionTag" className="text-xs">
+                    图注右角标 (captionTag)
+                  </Label>
+                  <WeightedBadge value={scene.content.captionTag} max={24} />
+                </div>
+                <Input
+                  id="media-captionTag"
+                  value={scene.content.captionTag ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "media"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              captionTag: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="CONTROL PLANE ⇄ EDGE"
+                  className="h-8 font-mono text-xs"
                 />
               </div>
             </div>
@@ -1397,6 +2592,8 @@ export const SceneEditorForm: React.FC = () => {
                                 ...p.content.points,
                                 {
                                   id: `pt_${p.content.points.length + 1}`,
+                                  badge: String.fromCharCode(65 + p.content.points.length),
+                                  title: "新要点标题",
                                   text: "新增要点说明",
                                 },
                               ],
@@ -1412,47 +2609,79 @@ export const SceneEditorForm: React.FC = () => {
                 </Button>
               </div>
               {scene.content.points.map((pt, idx) => (
-                <div key={pt.id} className="flex items-center gap-1.5">
-                  <span className="font-mono text-[11px] text-sky-400">
-                    {pt.id}
-                  </span>
-                  <Input
-                    aria-label={`要点 ${idx + 1}`}
-                    value={pt.text}
-                    aria-invalid={weightedLength(pt.text) > 26}
-                    onChange={(e) =>
-                      updateScene(scene.id, (p) => {
-                        if (p.type !== "media") return p;
-                        const pts = [...p.content.points];
-                        pts[idx] = { ...pt, text: e.target.value };
-                        return { ...p, content: { ...p.content, points: pts } };
-                      })
-                    }
-                    className="h-7 text-[11px]"
-                  />
-                  <WeightedBadge value={pt.text} max={26} />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateScene(scene.id, (p) =>
-                        p.type === "media"
-                          ? {
-                              ...p,
-                              content: {
-                                ...p.content,
-                                points: p.content.points.filter(
-                                  (_, i) => i !== idx,
-                                ),
-                              },
-                            }
-                          : p,
-                      )
-                    }
-                    aria-label="删除要点"
-                    className="text-rose-400"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                <div key={pt.id} className="space-y-1 rounded border border-border/60 p-2">
+                  <div className="grid grid-cols-12 items-center gap-1.5">
+                    <span className="col-span-2 truncate font-mono text-[11px] text-sky-400">
+                      {pt.id}
+                    </span>
+                    <Input
+                      aria-label={`要点徽章 ${idx + 1}`}
+                      value={pt.badge ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "media") return p;
+                          const pts = [...p.content.points];
+                          pts[idx] = { ...pt, badge: e.target.value || undefined };
+                          return { ...p, content: { ...p.content, points: pts } };
+                        })
+                      }
+                      placeholder={String.fromCharCode(65 + idx)}
+                      className="col-span-2 h-7 text-center font-mono text-[11px]"
+                    />
+                    <Input
+                      aria-label={`要点标题 ${idx + 1}`}
+                      value={pt.title ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "media") return p;
+                          const pts = [...p.content.points];
+                          pts[idx] = { ...pt, title: e.target.value || undefined };
+                          return { ...p, content: { ...p.content, points: pts } };
+                        })
+                      }
+                      placeholder="要点标题(可选)"
+                      className="col-span-7 h-7 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "media"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  points: p.content.points.filter(
+                                    (_, i) => i !== idx,
+                                  ),
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      aria-label="删除要点"
+                      className="col-span-1 text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-label={`要点 ${idx + 1}`}
+                      value={pt.text}
+                      aria-invalid={weightedLength(pt.text) > 26}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "media") return p;
+                          const pts = [...p.content.points];
+                          pts[idx] = { ...pt, text: e.target.value };
+                          return { ...p, content: { ...p.content, points: pts } };
+                        })
+                      }
+                      className="h-7 text-[11px]"
+                    />
+                    <WeightedBadge value={pt.text} max={26} />
+                  </div>
                 </div>
               ))}
             </div>

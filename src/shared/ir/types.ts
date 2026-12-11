@@ -58,34 +58,59 @@ export interface EmphasisMark {
   targetText?: string;
 }
 
+export interface CoverHighlightNode {
+  label: string;
+  value: string;
+}
+
 export interface CoverContent {
   title: string;
+  titleAccent?: string;
   subtitle?: string;
   eyebrow?: string;
+  badge?: string;
   author?: string;
+  event?: string;
+  date?: string;
+  highlights?: CoverHighlightNode[];
   badgeId?: string;
 }
 
 export interface StatementContent {
+  sectionLabel?: string;
   eyebrow?: string;
   statement: {
     id: string;
     text: string;
+    accentText?: string;
     emphasis?: EmphasisMark;
   };
+  detail?: string;
   attribution?: string;
 }
 
 export interface StepItem {
   id: string;
   label?: string;
+  tag?: string;
   title: string;
   description?: string;
+  metricLabel?: string;
+  metricValue?: string;
+  highlighted?: boolean;
   emphasis?: EmphasisMark;
 }
 
+export interface StepsSummary {
+  label: string;
+  value: string;
+}
+
 export interface StepsContent {
+  badge?: string;
   title: string;
+  subtitle?: string;
+  summary?: StepsSummary;
   layout?: "vertical" | "horizontal";
   steps: StepItem[];
 }
@@ -93,18 +118,25 @@ export interface StepsContent {
 export interface CompareColumnItem {
   id?: string;
   text: string;
+  value?: string;
+  valueNote?: string;
   emphasis?: EmphasisMark;
 }
 
 export interface CompareColumn {
   id: string;
+  eyebrow?: string;
   title: string;
+  badge?: string;
   tone?: "neutral" | "positive" | "negative";
   items: CompareColumnItem[];
+  summary?: string;
 }
 
 export interface CompareContent {
+  badge?: string;
   title: string;
+  subtitle?: string;
   slots: {
     left: CompareColumn;
     right: CompareColumn;
@@ -114,44 +146,73 @@ export interface CompareContent {
 export interface CodeHighlight {
   id: string;
   lines: [number, number];
+  tag?: string;
+  metric?: string;
   label?: string;
+  description?: string;
   emphasis?: EmphasisMark;
 }
 
+export interface CodeFooterNote {
+  label: string;
+  value: string;
+}
+
 export interface CodeContent {
+  badge?: string;
   title: string;
+  subtitle?: string;
   language: CodeLanguage;
   filename?: string;
   code: string;
   highlights: CodeHighlight[];
+  footerNote?: CodeFooterNote;
 }
 
 export interface MetricCard {
   id: string;
+  eyebrow?: string;
   label: string;
   value: string;
+  unit?: string;
   delta?: string;
   trend?: "up" | "down" | "flat";
+  accent?: "primary" | "secondary" | "positive";
+  highlighted?: boolean;
   caption?: string;
   emphasis?: EmphasisMark;
 }
 
+export interface MetricsContextItem {
+  label: string;
+  value: string;
+}
+
 export interface MetricsContent {
+  badge?: string;
   title: string;
+  subtitle?: string;
   cards: MetricCard[];
+  contextItems?: MetricsContextItem[];
 }
 
 export interface MediaPoint {
   id: string;
+  badge?: string;
+  title?: string;
   text: string;
   emphasis?: EmphasisMark;
 }
 
 export interface MediaContent {
+  badge?: string;
   title: string;
+  titleAccent?: string;
+  subtitle?: string;
   layout: "split-left-text" | "split-right-text" | "hero-media";
   assetId: string;
   caption?: string;
+  captionTag?: string;
   points: MediaPoint[];
 }
 

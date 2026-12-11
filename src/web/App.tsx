@@ -1,14 +1,21 @@
 import {
+  AlertTriangle,
+  CheckCircle2,
   Clapperboard,
+  FileText,
+  FileUp,
   FolderOpen,
+  Image as ImageIcon,
   Layers,
   Plus,
   RefreshCw,
   RotateCcw,
   Trash2,
+  X,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
-import type { ThemeId } from "../shared/ir/types";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import type { DraftIR, ThemeId } from "../shared/ir/types";
+import { validateDraftIR } from "../shared/validator/validate";
 import { DEFAULT_DOUBAO_VOICE_ID } from "../shared/voice";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
@@ -23,6 +30,69 @@ import { StoryboardWall } from "./components/StoryboardWall";
 import { TopToolbar } from "./components/TopToolbar";
 import { VoiceSelect } from "./components/VoiceSelect";
 import { useWorkbenchStore } from "./store/workbench-store";
+
+interface MaterialAttachment {
+  id: string;
+  file: File;
+  kind: "text" | "image";
+  textContent?: string;
+  sizeBytes: number;
+}
+
+const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_TEXT_MATERIAL_CHARS = 30_000;
+const IMAGE_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+]);
+const TEXT_EXTENSIONS = new Set([
+  ".md",
+  ".markdown",
+  ".txt",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".csv",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".py",
+  ".go",
+  ".rs",
+  ".sql",
+  ".sh",
+  ".html",
+  ".xml",
+  ".toml",
+  ".log",
+]);
+
+function getFileExtension(name: string): string {
+  const idx = name.lastIndexOf(".");
+  return idx >= 0 ? name.slice(idx).toLowerCase() : "";
+}
+
+function isImageMaterialFile(file: File): boolean {
+  const mime = file.type.toLowerCase();
+  if (IMAGE_MIME_TYPES.has(mime)) return true;
+  const ext = getFileExtension(file.name);
+  return ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp";
+}
+
+function isTextMaterialFile(file: File): boolean {
+  const mime = file.type.toLowerCase();
+  if (mime.startsWith("text/") || mime === "application/json") return true;
+  return TEXT_EXTENSIONS.has(getFileExtension(file.name));
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function App() {
   const {
@@ -49,8 +119,14 @@ export function App() {
   const [theme, setTheme] = useState<ThemeId>("tech-dark");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
   const [voice, setVoice] = useState<string>(DEFAULT_DOUBAO_VOICE_ID);
-  const [mode, setMode] = useState<"ai" | "sample">("sample");
+  const [mode, setMode] = useState<"ai" | "sample" | "draft-ir">("sample");
+  const [materialFiles, setMaterialFiles] = useState<MaterialAttachment[]>([]);
+  const [draftIrText, setDraftIrText] = useState("");
+  const [modalError, setModalError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+
+  const materialInputRef = useRef<HTMLInputElement>(null);
+  const draftIrInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -68,11 +144,154 @@ export function App() {
     };
   }, [bootstrap]);
 
+  const draftIrAnalysis = useMemo(() => {
+    if (mode !== "draft-ir") {
+      return {
+        loadableDraftIR: null as DraftIR | null,
+        parseError: null as string | null,
+        validation: null as ReturnType<typeof validateDraftIR> | null,
+      };
+    }
+    const trimmed = draftIrText.trim();
+    if (!trimmed) {
+      return {
+        loadableDraftIR: null,
+        parseError: null,
+        validation: null,
+      };
+    }
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      const isObj =
+        Boolean(parsed) && typeof parsed === "object" && !Array.isArray(parsed);
+      const rec = isObj ? (parsed as Record<string, unknown>) : null;
+      const hasMeta =
+        Boolean(rec?.meta) &&
+        typeof rec?.meta === "object" &&
+        !Array.isArray(rec?.meta);
+      const hasScenes =
+        Array.isArray(rec?.scenes) && (rec?.scenes as unknown[]).length > 0;
+      if (!hasMeta || !hasScenes) {
+        return {
+          loadableDraftIR: null,
+          parseError: "Draft IR JSON 必须包含 meta 对象与非空 scenes 数组",
+          validation: null,
+        };
+      }
+      const validation = validateDraftIR(parsed);
+      return {
+        loadableDraftIR: parsed as DraftIR,
+        parseError: null,
+        validation,
+      };
+    } catch (err) {
+      return {
+        loadableDraftIR: null,
+        parseError: `JSON 解析失败: ${err instanceof Error ? err.message : String(err)}`,
+        validation: null,
+      };
+    }
+  }, [mode, draftIrText]);
+
+  const handleAddMaterialFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setModalError(null);
+    const added: MaterialAttachment[] = [];
+    const rejected: string[] = [];
+
+    for (const file of Array.from(fileList)) {
+      if (isImageMaterialFile(file)) {
+        if (file.size === 0 || file.size > MAX_IMAGE_UPLOAD_BYTES) {
+          rejected.push(`${file.name}（图片大小须在 1B~10MB 之间）`);
+          continue;
+        }
+        added.push({
+          id: `${file.name}-${file.size}-${crypto.randomUUID().slice(0, 8)}`,
+          file,
+          kind: "image",
+          sizeBytes: file.size,
+        });
+      } else if (isTextMaterialFile(file)) {
+        try {
+          const rawText = await file.text();
+          const textContent =
+            rawText.length > MAX_TEXT_MATERIAL_CHARS
+              ? `${rawText.slice(0, MAX_TEXT_MATERIAL_CHARS)}\n...[内容过长已截断]`
+              : rawText;
+          added.push({
+            id: `${file.name}-${file.size}-${crypto.randomUUID().slice(0, 8)}`,
+            file,
+            kind: "text",
+            textContent,
+            sizeBytes: file.size,
+          });
+        } catch {
+          rejected.push(`${file.name}（文本读取失败）`);
+        }
+      } else {
+        rejected.push(
+          `${file.name}（仅支持 Markdown/文本/代码/JSON/CSV 或 PNG/JPEG/WebP 图片）`,
+        );
+      }
+    }
+
+    if (added.length > 0) {
+      setMaterialFiles((prev) => [...prev, ...added]);
+    }
+    if (rejected.length > 0) {
+      setModalError(`部分文件未添加：${rejected.join("；")}`);
+    }
+  };
+
+  const handleDraftIrFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    setModalError(null);
+    try {
+      const text = await file.text();
+      setDraftIrText(text);
+      try {
+        const parsed = JSON.parse(text) as { meta?: { title?: string } };
+        if (typeof parsed?.meta?.title === "string" && parsed.meta.title.trim()) {
+          setTitle(parsed.meta.title.trim());
+        }
+      } catch {
+        // Parse errors are shown in live draftIrAnalysis
+      }
+    } catch (err) {
+      setModalError(
+        `读取 Draft IR 文件失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    setModalError(null);
+
+    if (mode === "draft-ir") {
+      if (!draftIrAnalysis.loadableDraftIR) {
+        setModalError(
+          draftIrAnalysis.parseError ?? "请上传或粘贴有效的 Draft IR JSON 内容",
+        );
+        return;
+      }
+    }
+
+    if (mode === "ai" && !outline.trim() && materialFiles.length === 0) {
+      setModalError("请填写大纲说明或至少添加一个参考素材文件");
+      return;
+    }
+
     setCreating(true);
     try {
+      const textMaterials = materialFiles
+        .filter((m) => m.kind === "text" && m.textContent !== undefined)
+        .map((m) => ({ name: m.file.name, content: m.textContent! }));
+      const imageFiles = materialFiles
+        .filter((m) => m.kind === "image")
+        .map((m) => m.file);
+
       await createProject({
         title: title.trim(),
         sourceInput: outline,
@@ -82,10 +301,23 @@ export function App() {
           width: aspect === "9:16" ? 1080 : 1920,
           height: aspect === "9:16" ? 1920 : 1080,
         },
+        draftIR:
+          mode === "draft-ir"
+            ? draftIrAnalysis.loadableDraftIR ?? undefined
+            : undefined,
         useSampleDeck: mode === "sample",
         generateWithAI: mode === "ai",
+        textMaterials: textMaterials.length > 0 ? textMaterials : undefined,
+        imageFiles: imageFiles.length > 0 ? imageFiles : undefined,
       });
+      setMaterialFiles([]);
+      setDraftIrText("");
+      setModalError(null);
       setNewModalOpen(false);
+    } catch (err) {
+      setModalError(
+        `创建项目失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
     } finally {
       setCreating(false);
     }
@@ -339,6 +571,7 @@ export function App() {
         open={newModalOpen}
         onClose={() => setNewModalOpen(false)}
         title="新建演示视频项目"
+        maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4 text-sm">
           <div className="space-y-1.5">
@@ -351,46 +584,6 @@ export function App() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="new-proj-theme">主题风格</Label>
-              <select
-                id="new-proj-theme"
-                value={theme}
-                onChange={(e) => setTheme(e.target.value as ThemeId)}
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-              >
-                <option value="tech-dark">科技深色 (tech-dark)</option>
-                <option value="clean-light">极简浅色 (clean-light)</option>
-                <option value="editorial">杂志社论 (editorial)</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="new-proj-aspect">画面比例</Label>
-              <select
-                id="new-proj-aspect"
-                value={aspect}
-                onChange={(e) => setAspect(e.target.value as "16:9" | "9:16")}
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-              >
-                <option value="16:9">16:9 横屏 (1920×1080)</option>
-                <option value="9:16">9:16 竖屏 (1080×1920)</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="new-proj-voice">配音音色</Label>
-            <VoiceSelect
-              id="new-proj-voice"
-              value={voice}
-              onChange={setVoice}
-              wrapperClassName="flex w-full"
-              className="h-9 min-w-0 flex-1"
-              showPreviewButton
-            />
-          </div>
-
           <fieldset className="space-y-2 rounded-lg border border-border p-3">
             <legend className="px-1 text-xs font-medium">初始脚本来源</legend>
             <label className="flex cursor-pointer items-center gap-2 text-xs">
@@ -398,7 +591,10 @@ export function App() {
                 type="radio"
                 name="init-mode"
                 checked={mode === "sample"}
-                onChange={() => setMode("sample")}
+                onChange={() => {
+                  setMode("sample");
+                  setModalError(null);
+                }}
                 className="accent-sky-400"
               />
               <span>使用内置 7 场景完整示例模板（立即可 60fps 预演）</span>
@@ -408,23 +604,248 @@ export function App() {
                 type="radio"
                 name="init-mode"
                 checked={mode === "ai"}
-                onChange={() => setMode("ai")}
+                onChange={() => {
+                  setMode("ai");
+                  setModalError(null);
+                }}
                 className="accent-sky-400"
               />
-              <span>调用 LLM 根据下方大纲自动编排并自愈校验</span>
+              <span>调用 LLM 根据大纲与参考素材自动编排并自愈校验</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="radio"
+                name="init-mode"
+                checked={mode === "draft-ir"}
+                onChange={() => {
+                  setMode("draft-ir");
+                  setModalError(null);
+                }}
+                className="accent-sky-400"
+              />
+              <span>直接导入 Draft IR 文件（上传 .json 或粘贴 JSON）</span>
             </label>
           </fieldset>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="new-proj-outline">Markdown 大纲 / 参考资料</Label>
-            <Textarea
-              id="new-proj-outline"
-              rows={5}
-              value={outline}
-              onChange={(e) => setOutline(e.target.value)}
-              className="font-mono text-xs"
-            />
-          </div>
+          {mode !== "draft-ir" ? (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-proj-theme">主题风格</Label>
+                  <select
+                    id="new-proj-theme"
+                    value={theme}
+                    onChange={(e) => setTheme(e.target.value as ThemeId)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="tech-dark">科技深色 (tech-dark)</option>
+                    <option value="clean-light">极简浅色 (clean-light)</option>
+                    <option value="editorial">杂志社论 (editorial)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-proj-aspect">画面比例</Label>
+                  <select
+                    id="new-proj-aspect"
+                    value={aspect}
+                    onChange={(e) => setAspect(e.target.value as "16:9" | "9:16")}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="16:9">16:9 横屏 (1920×1080)</option>
+                    <option value="9:16">9:16 竖屏 (1080×1920)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="new-proj-voice">配音音色</Label>
+                <VoiceSelect
+                  id="new-proj-voice"
+                  value={voice}
+                  onChange={setVoice}
+                  wrapperClassName="flex w-full"
+                  className="h-9 min-w-0 flex-1"
+                  showPreviewButton
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="new-proj-outline">Markdown 大纲 / 编排说明</Label>
+                <Textarea
+                  id="new-proj-outline"
+                  rows={4}
+                  value={outline}
+                  onChange={(e) => setOutline(e.target.value)}
+                  placeholder="输入大纲或主题要求；若已附加文档素材，可在此补充重点与受众说明"
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              {mode === "ai" && (
+                <div className="space-y-2 rounded-lg border border-border/80 bg-background/40 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-medium">
+                        参考素材文件（可选，供 LLM 提取内容或图片引用）
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        支持 .md / .txt / .json / .csv / 代码文档，以及 PNG / JPEG / WebP 图片（单图 ≤ 10MB）
+                      </div>
+                    </div>
+                    <input
+                      ref={materialInputRef}
+                      type="file"
+                      multiple
+                      accept=".md,.markdown,.txt,.json,.yaml,.yml,.csv,.ts,.tsx,.js,.jsx,.py,.go,.rs,.sql,.sh,.html,.xml,.toml,.log,image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleAddMaterialFiles(e.target.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => materialInputRef.current?.click()}
+                      className="h-8 shrink-0 gap-1.5 text-xs"
+                    >
+                      <FileUp className="h-3.5 w-3.5" />
+                      添加素材
+                    </Button>
+                  </div>
+
+                  {materialFiles.length > 0 && (
+                    <ul className="space-y-1.5 pt-1">
+                      {materialFiles.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {item.kind === "image" ? (
+                              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            ) : (
+                              <FileText className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                            )}
+                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                              {item.kind === "image" ? "图片" : "文档"}
+                            </span>
+                            <span className="truncate font-mono text-[11px]">
+                              {item.file.name}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-muted-foreground">
+                              {formatFileSize(item.sizeBytes)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`移除 ${item.file.name}`}
+                            onClick={() =>
+                              setMaterialFiles((prev) =>
+                                prev.filter((p) => p.id !== item.id),
+                              )
+                            }
+                            className="text-muted-foreground hover:text-rose-400"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="space-y-3 rounded-lg border border-border/80 bg-background/40 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-muted-foreground">
+                  将直接使用导入 Draft IR 中的 <code className="rounded bg-muted px-1">meta</code>（主题、分辨率、音色）与分镜结构。
+                </div>
+                <input
+                  ref={draftIrInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleDraftIrFileChange(e.target.files?.[0]);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => draftIrInputRef.current?.click()}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  选择 .json 文件
+                </Button>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="new-proj-draft-ir">Draft IR JSON 内容</Label>
+                <Textarea
+                  id="new-proj-draft-ir"
+                  rows={8}
+                  value={draftIrText}
+                  onChange={(e) => {
+                    setDraftIrText(e.target.value);
+                    setModalError(null);
+                  }}
+                  placeholder='{"schemaVersion":"1.0","meta":{...},"scenes":[...]}'
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              {draftIrAnalysis.parseError && (
+                <div className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{draftIrAnalysis.parseError}</span>
+                </div>
+              )}
+
+              {draftIrAnalysis.loadableDraftIR && draftIrAnalysis.validation && (
+                draftIrAnalysis.validation.valid ? (
+                  <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      校验通过：{draftIrAnalysis.loadableDraftIR.scenes.length} 个场景 · 主题{" "}
+                      {draftIrAnalysis.loadableDraftIR.meta.theme} · 音色{" "}
+                      {draftIrAnalysis.loadableDraftIR.meta.voice}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                    <div className="flex items-center gap-2 font-medium">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        发现 {draftIrAnalysis.validation.issues.length} 项校验提示（仍可导入，进入预检台后可一键定位修正）
+                      </span>
+                    </div>
+                    <ul className="list-disc space-y-0.5 pl-5 font-mono text-[11px] text-amber-300/90">
+                      {draftIrAnalysis.validation.issues.slice(0, 5).map((issue, idx) => (
+                        <li key={idx}>
+                          {issue.fieldPath}: {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
+          {modalError && (
+            <div
+              role="alert"
+              className="rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+            >
+              {modalError}
+            </div>
+          )}
 
           <div className="flex justify-end gap-2">
             <Button
@@ -434,8 +855,19 @@ export function App() {
             >
               取消
             </Button>
-            <Button type="submit" disabled={creating}>
-              {creating ? "创建中..." : "创建并进入工作台"}
+            <Button
+              type="submit"
+              disabled={
+                creating ||
+                !title.trim() ||
+                (mode === "draft-ir" && !draftIrAnalysis.loadableDraftIR)
+              }
+            >
+              {creating
+                ? "创建中..."
+                : mode === "draft-ir"
+                  ? "导入并进入预检台"
+                  : "创建并进入工作台"}
             </Button>
           </div>
         </form>

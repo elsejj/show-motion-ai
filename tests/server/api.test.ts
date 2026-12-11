@@ -400,4 +400,100 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     });
     expect(conflictRes.status).toBe(409);
   });
+
+  test("supports direct DraftIR creation and generate with materials + uploadedAssets", async () => {
+    const { dir, srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    // 1. Direct DraftIR submission
+    const sampleDraft = createSampleDeckDraftIR({ title: "Direct DraftIR Deck" });
+    const directRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Direct DraftIR Deck",
+        draftIR: sampleDraft,
+      }),
+    });
+    expect(directRes.status).toBe(201);
+    const directData = (await directRes.json()) as {
+      project: { id: string; status: string };
+      validation: { valid: boolean };
+    };
+    expect(directData.project.status).toBe("ready_for_review");
+    expect(directData.validation.valid).toBe(true);
+
+    // 2. Create project + upload image + generate with text materials and uploadedAssets
+    const createRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Materials Deck" }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      project: { id: string; slug: string };
+    };
+
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array(createSolidPng(160, 90))], "arch.png", {
+        type: "image/png",
+      }),
+    );
+    const upRes = await fetch(
+      `${base}/api/projects/${created.project.id}/uploads`,
+      { method: "POST", body: form },
+    );
+    expect(upRes.status).toBe(201);
+    const uploaded = (await upRes.json()) as {
+      uploadId: string;
+      width: number;
+      height: number;
+      mimeType: string;
+    };
+
+    const genRes = await fetch(
+      `${base}/api/projects/${created.project.id}/generate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          outline: "# Materials Deck\n- Use attached docs",
+          materials: [
+            { name: "../unsafe/notes.md", content: "# Notes\nKey metric 99.9%" },
+          ],
+          uploadedAssets: [
+            {
+              uploadId: uploaded.uploadId,
+              originalName: "arch.png",
+              width: uploaded.width,
+              height: uploaded.height,
+              mimeType: uploaded.mimeType,
+            },
+          ],
+        }),
+      },
+    );
+    expect(genRes.status).toBe(202);
+
+    // Verify sanitized material file persisted inside project materials dir
+    const savedMaterial = Bun.file(
+      path.join(dir, "projects", created.project.slug, "materials", "notes.md"),
+    );
+    expect(await savedMaterial.exists()).toBe(true);
+    expect(await savedMaterial.text()).toContain("Key metric 99.9%");
+
+    // Wait for generate job completion
+    let status = "";
+    for (let i = 0; i < 40; i++) {
+      const detail = (await fetch(
+        `${base}/api/projects/${created.project.id}`,
+      ).then((r) => r.json())) as { project: { status: string } };
+      status = detail.project.status;
+      if (status === "ready_for_review") break;
+      await Bun.sleep(50);
+    }
+    expect(status).toBe("ready_for_review");
+  });
 });

@@ -107,7 +107,8 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
           if (item.id) {
             addShow(item.id, `${itemPath}.id`);
           }
-          addMark(item.emphasis, item.text, itemPath);
+          const hostText = [item.text, item.value, item.valueNote].filter(Boolean).join(" ");
+          addMark(item.emphasis, hostText, itemPath);
         });
       }
       break;
@@ -119,7 +120,8 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
         showIds.add(hl.id);
         markIds.add(hl.id);
         declaredIds.push({ id: hl.id, fieldPath: `${hlPath}.id` });
-        addMark(hl.emphasis, hl.label ?? "", hlPath);
+        const hostText = [hl.label, hl.description].filter(Boolean).join(" ");
+        addMark(hl.emphasis, hostText, hlPath);
       });
       break;
     }
@@ -138,7 +140,8 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
       scene.content.points.forEach((pt, idx) => {
         const ptPath = `${prefix}.content.points[${idx}]`;
         addShow(pt.id, `${ptPath}.id`);
-        addMark(pt.emphasis, pt.text, ptPath);
+        const hostText = [pt.title, pt.text].filter(Boolean).join(" ");
+        addMark(pt.emphasis, hostText, ptPath);
       });
       break;
     }
@@ -275,10 +278,30 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         "E_OVERFLOW_TITLE",
         sceneIndex,
         sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        20,
+        "Cover badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
         `${prefix}.content.title`,
         scene.content.title,
         20,
         "Cover title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.titleAccent`,
+        scene.content.titleAccent,
+        18,
+        "Cover titleAccent",
       );
       checkMaxWeighted(
         issues,
@@ -300,9 +323,71 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         16,
         "Cover eyebrow",
       );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.event`,
+        scene.content.event,
+        24,
+        "Cover event",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.date`,
+        scene.content.date,
+        16,
+        "Cover date",
+      );
+      if (scene.content.highlights && scene.content.highlights.length > 2) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.highlights`,
+          message: `Cover highlights count (${scene.content.highlights.length}) exceeds maximum 2`,
+          currentValue: scene.content.highlights.length,
+        });
+      }
+      scene.content.highlights?.forEach((hl, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.highlights[${idx}].label`,
+          hl.label,
+          14,
+          `Cover highlight ${idx + 1} label`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.highlights[${idx}].value`,
+          hl.value,
+          14,
+          `Cover highlight ${idx + 1} value`,
+        );
+      });
       break;
     }
     case "statement": {
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.sectionLabel`,
+        scene.content.sectionLabel,
+        20,
+        "Statement sectionLabel",
+      );
       checkMaxWeighted(
         issues,
         "E_OVERFLOW_TITLE",
@@ -328,6 +413,26 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         "E_OVERFLOW_TITLE",
         sceneIndex,
         sceneId,
+        `${prefix}.content.statement.accentText`,
+        scene.content.statement.accentText,
+        24,
+        "Statement accentText",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.detail`,
+        scene.content.detail,
+        55,
+        "Statement detail",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
         `${prefix}.content.attribution`,
         scene.content.attribution,
         30,
@@ -341,10 +446,50 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         "E_OVERFLOW_TITLE",
         sceneIndex,
         sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Steps badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
         `${prefix}.content.title`,
         scene.content.title,
         20,
         "Steps title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Steps subtitle",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.summary.label`,
+        scene.content.summary?.label,
+        14,
+        "Steps summary label",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.summary.value`,
+        scene.content.summary?.value,
+        18,
+        "Steps summary value",
       );
       if (scene.content.steps.length < 1 || scene.content.steps.length > 5) {
         issues.push({
@@ -357,6 +502,16 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         });
       }
       scene.content.steps.forEach((step, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.steps[${idx}].tag`,
+          step.tag,
+          12,
+          `Step ${idx + 1} tag`,
+        );
         checkMaxWeighted(
           issues,
           "E_OVERFLOW_SLOTS",
@@ -377,10 +532,40 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           32,
           `Step ${idx + 1} description`,
         );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.steps[${idx}].metricLabel`,
+          step.metricLabel,
+          14,
+          `Step ${idx + 1} metricLabel`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.steps[${idx}].metricValue`,
+          step.metricValue,
+          14,
+          `Step ${idx + 1} metricValue`,
+        );
       });
       break;
     }
     case "compare": {
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Compare badge",
+      );
       checkMaxWeighted(
         issues,
         "E_OVERFLOW_TITLE",
@@ -391,9 +576,29 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         20,
         "Compare title",
       );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Compare subtitle",
+      );
       for (const side of ["left", "right"] as const) {
         const col = scene.content.slots[side];
         const colPath = `${prefix}.content.slots.${side}`;
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${colPath}.eyebrow`,
+          col.eyebrow,
+          20,
+          `Compare ${side} eyebrow`,
+        );
         checkMaxWeighted(
           issues,
           "E_OVERFLOW_SLOTS",
@@ -403,6 +608,26 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           col.title,
           14,
           `Compare ${side} column title`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${colPath}.badge`,
+          col.badge,
+          14,
+          `Compare ${side} badge`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${colPath}.summary`,
+          col.summary,
+          36,
+          `Compare ${side} summary`,
         );
         if (col.items.length > 4) {
           issues.push({
@@ -425,6 +650,26 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
             25,
             `Compare ${side} item ${idx + 1}`,
           );
+          checkMaxWeighted(
+            issues,
+            "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            `${colPath}.items[${idx}].value`,
+            item.value,
+            18,
+            `Compare ${side} item ${idx + 1} value`,
+          );
+          checkMaxWeighted(
+            issues,
+            "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            `${colPath}.items[${idx}].valueNote`,
+            item.valueNote,
+            14,
+            `Compare ${side} item ${idx + 1} valueNote`,
+          );
         });
       }
       break;
@@ -435,10 +680,50 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         "E_OVERFLOW_TITLE",
         sceneIndex,
         sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Code badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
         `${prefix}.content.title`,
         scene.content.title,
         20,
         "Code title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Code subtitle",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.footerNote.label`,
+        scene.content.footerNote?.label,
+        20,
+        "Code footerNote label",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.footerNote.value`,
+        scene.content.footerNote?.value,
+        16,
+        "Code footerNote value",
       );
       const lines = scene.content.code.split(/\r?\n/);
       if (lines.length > 16) {
@@ -480,10 +765,40 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           "E_OVERFLOW_SLOTS",
           sceneIndex,
           sceneId,
+          `${prefix}.content.highlights[${idx}].tag`,
+          hl.tag,
+          16,
+          `Code highlight ${idx + 1} tag`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.highlights[${idx}].metric`,
+          hl.metric,
+          14,
+          `Code highlight ${idx + 1} metric`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
           `${prefix}.content.highlights[${idx}].label`,
           hl.label,
           24,
           `Code highlight ${idx + 1} label`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.highlights[${idx}].description`,
+          hl.description,
+          52,
+          `Code highlight ${idx + 1} description`,
         );
       });
       break;
@@ -494,10 +809,30 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         "E_OVERFLOW_TITLE",
         sceneIndex,
         sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Metrics badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
         `${prefix}.content.title`,
         scene.content.title,
         20,
         "Metrics title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Metrics subtitle",
       );
       if (scene.content.cards.length < 2 || scene.content.cards.length > 4) {
         issues.push({
@@ -511,6 +846,16 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       }
       scene.content.cards.forEach((card, idx) => {
         const cp = `${prefix}.content.cards[${idx}]`;
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${cp}.eyebrow`,
+          card.eyebrow,
+          18,
+          `Metric ${idx + 1} eyebrow`,
+        );
         checkMaxWeighted(
           issues,
           "E_OVERFLOW_SLOTS",
@@ -536,15 +881,67 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           "E_OVERFLOW_SLOTS",
           sceneIndex,
           sceneId,
+          `${cp}.unit`,
+          card.unit,
+          8,
+          `Metric ${idx + 1} unit`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
           `${cp}.caption`,
           card.caption,
           24,
           `Metric ${idx + 1} caption`,
         );
       });
+      if (scene.content.contextItems && scene.content.contextItems.length > 4) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.contextItems`,
+          message: `Metrics contextItems count (${scene.content.contextItems.length}) exceeds maximum 4`,
+          currentValue: scene.content.contextItems.length,
+        });
+      }
+      scene.content.contextItems?.forEach((item, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.contextItems[${idx}].label`,
+          item.label,
+          14,
+          `Metrics contextItem ${idx + 1} label`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.contextItems[${idx}].value`,
+          item.value,
+          24,
+          `Metrics contextItem ${idx + 1} value`,
+        );
+      });
       break;
     }
     case "media": {
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Media badge",
+      );
       checkMaxWeighted(
         issues,
         "E_OVERFLOW_TITLE",
@@ -557,6 +954,26 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       );
       checkMaxWeighted(
         issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.titleAccent`,
+        scene.content.titleAccent,
+        16,
+        "Media titleAccent",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        48,
+        "Media subtitle",
+      );
+      checkMaxWeighted(
+        issues,
         "E_OVERFLOW_SLOTS",
         sceneIndex,
         sceneId,
@@ -564,6 +981,16 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         scene.content.caption,
         28,
         "Media caption",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.captionTag`,
+        scene.content.captionTag,
+        24,
+        "Media captionTag",
       );
       if (scene.content.points.length > 4) {
         issues.push({
@@ -576,6 +1003,26 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         });
       }
       scene.content.points.forEach((pt, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.points[${idx}].badge`,
+          pt.badge,
+          4,
+          `Media point ${idx + 1} badge`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.points[${idx}].title`,
+          pt.title,
+          18,
+          `Media point ${idx + 1} title`,
+        );
         checkMaxWeighted(
           issues,
           "E_OVERFLOW_SLOTS",

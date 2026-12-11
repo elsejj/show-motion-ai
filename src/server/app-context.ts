@@ -23,7 +23,11 @@ import { logger } from "./utils/logger";
 import { MermaidRenderer } from "./services/mermaid-renderer";
 import { RenderService } from "./services/render-service";
 import { hydrateProject, hydrateSingleScene } from "./services/scene-hydrator";
-import { generateDraftIR } from "./services/script-generator";
+import {
+  generateDraftIR,
+  type GenerateTextMaterial,
+  type GenerateUploadedAsset,
+} from "./services/script-generator";
 import { UploadService } from "./services/upload-service";
 import {
   type WorkspaceProjectStatus,
@@ -149,6 +153,8 @@ export class AppContext {
     const payload = JSON.parse(ctx.job.payload_json) as {
       outline?: string;
       metaOverrides?: Partial<ProjectMeta>;
+      materials?: GenerateTextMaterial[];
+      uploadedAssets?: GenerateUploadedAsset[];
       autoHydrate?: boolean;
       autoRender?: boolean;
     };
@@ -162,9 +168,22 @@ export class AppContext {
         (await this.workspace.readSourceMarkdown(project.slug)) ??
         project.title;
 
+      const uploadedAssets: GenerateUploadedAsset[] =
+        payload.uploadedAssets && payload.uploadedAssets.length > 0
+          ? payload.uploadedAssets
+          : this.uploadRepo.listByProject(project.id).map((u) => ({
+              uploadId: u.id,
+              originalName: u.original_name,
+              width: u.width,
+              height: u.height,
+              mimeType: u.mime_type,
+            }));
+
       const gen = await generateDraftIR({
         outline,
         metaOverrides: payload.metaOverrides,
+        materials: payload.materials,
+        uploadedAssets,
         llm: this.llmProvider,
       });
 

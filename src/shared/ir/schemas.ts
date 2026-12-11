@@ -85,32 +85,60 @@ export const emphasisMarkSchema: z.ZodType<EmphasisMark> = z.strictObject({
 
 export const coverContentSchema: z.ZodType<CoverContent> = z.strictObject({
   title: z.string().min(1),
+  titleAccent: z.string().min(1).optional(),
   subtitle: z.string().optional(),
   eyebrow: z.string().optional(),
+  badge: z.string().min(1).optional(),
   author: z.string().optional(),
+  event: z.string().min(1).optional(),
+  date: z.string().min(1).optional(),
+  highlights: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1),
+        value: z.string().min(1),
+      }),
+    )
+    .max(2)
+    .optional(),
   badgeId: idSchema.optional(),
 });
 
 export const statementContentSchema: z.ZodType<StatementContent> = z.strictObject({
+  sectionLabel: z.string().min(1).optional(),
   eyebrow: z.string().optional(),
   statement: z.strictObject({
     id: idSchema,
     text: z.string().min(1),
+    accentText: z.string().min(1).optional(),
     emphasis: emphasisMarkSchema.optional(),
   }),
+  detail: z.string().min(1).optional(),
   attribution: z.string().optional(),
 });
 
 export const stepsContentSchema: z.ZodType<StepsContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
   title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
+  summary: z
+    .strictObject({
+      label: z.string().min(1),
+      value: z.string().min(1),
+    })
+    .optional(),
   layout: z.enum(["vertical", "horizontal"]).optional(),
   steps: z
     .array(
       z.strictObject({
         id: idSchema,
         label: z.string().optional(),
+        tag: z.string().min(1).optional(),
         title: z.string().min(1),
         description: z.string().optional(),
+        metricLabel: z.string().min(1).optional(),
+        metricValue: z.string().min(1).optional(),
+        highlighted: z.boolean().optional(),
         emphasis: emphasisMarkSchema.optional(),
       }),
     )
@@ -120,21 +148,28 @@ export const stepsContentSchema: z.ZodType<StepsContent> = z.strictObject({
 
 export const compareColumnSchema = z.strictObject({
   id: idSchema,
+  eyebrow: z.string().min(1).optional(),
   title: z.string().min(1),
+  badge: z.string().min(1).optional(),
   tone: z.enum(["neutral", "positive", "negative"]).optional(),
   items: z
     .array(
       z.strictObject({
         id: idSchema.optional(),
         text: z.string().min(1),
+        value: z.string().min(1).optional(),
+        valueNote: z.string().min(1).optional(),
         emphasis: emphasisMarkSchema.optional(),
       }),
     )
     .max(4),
+  summary: z.string().min(1).optional(),
 });
 
 export const compareContentSchema: z.ZodType<CompareContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
   title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
   slots: z.strictObject({
     left: compareColumnSchema,
     right: compareColumnSchema,
@@ -142,7 +177,9 @@ export const compareContentSchema: z.ZodType<CompareContent> = z.strictObject({
 });
 
 export const codeContentSchema: z.ZodType<CodeContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
   title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
   language: codeLanguageSchema,
   filename: z.string().optional(),
   code: z.string().min(1),
@@ -150,39 +187,69 @@ export const codeContentSchema: z.ZodType<CodeContent> = z.strictObject({
     z.strictObject({
       id: idSchema,
       lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]),
+      tag: z.string().min(1).optional(),
+      metric: z.string().min(1).optional(),
       label: z.string().optional(),
+      description: z.string().min(1).optional(),
       emphasis: emphasisMarkSchema.optional(),
     }),
   ),
+  footerNote: z
+    .strictObject({
+      label: z.string().min(1),
+      value: z.string().min(1),
+    })
+    .optional(),
 });
 
 export const metricsContentSchema: z.ZodType<MetricsContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
   title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
   cards: z
     .array(
       z.strictObject({
         id: idSchema,
+        eyebrow: z.string().min(1).optional(),
         label: z.string().min(1),
         value: z.string().min(1),
+        unit: z.string().min(1).optional(),
         delta: z.string().optional(),
         trend: z.enum(["up", "down", "flat"]).optional(),
+        accent: z.enum(["primary", "secondary", "positive"]).optional(),
+        highlighted: z.boolean().optional(),
         caption: z.string().optional(),
         emphasis: emphasisMarkSchema.optional(),
       }),
     )
     .min(2)
     .max(4),
+  contextItems: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1),
+        value: z.string().min(1),
+      }),
+    )
+    .max(4)
+    .optional(),
 });
 
 export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
   title: z.string().min(1),
+  titleAccent: z.string().min(1).optional(),
+  subtitle: z.string().min(1).optional(),
   layout: z.enum(["split-left-text", "split-right-text", "hero-media"]),
   assetId: idSchema,
   caption: z.string().optional(),
+  captionTag: z.string().min(1).optional(),
   points: z
     .array(
       z.strictObject({
         id: idSchema,
+        badge: z.string().min(1).optional(),
+        title: z.string().min(1).optional(),
         text: z.string().min(1),
         emphasis: emphasisMarkSchema.optional(),
       }),

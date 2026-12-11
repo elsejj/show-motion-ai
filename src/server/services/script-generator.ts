@@ -17,12 +17,13 @@ Follow these strict rules:
 1. Output schemaVersion "1.0" with 1..40 scenes using the 7 allowed scene types: cover, statement, steps, compare, code, metrics, media.
 2. Every ID (scene.id, badgeId, statement.id, step.id, compare column/item id, highlight.id, card.id, point.id, emphasis.id, asset.id) must match /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/ and be unique within the scene (and scene.id unique globally).
 3. Respect weighted length budgets (CJK/full-width = 1.0, ASCII = 0.5, rounded up):
-   - Scene titles <= 20, cover subtitle <= 40, statement text <= 45.
-   - steps: 1..5 items (title <= 16, description <= 32).
-   - compare: <= 4 items/column (title <= 14, text <= 25).
-   - code: <= 16 lines, <= 72 chars/line, valid 1-based highlight ranges.
-   - metrics: 2..4 cards (label <= 14, value <= 12, caption <= 24).
-   - media: <= 4 points (text <= 26) and matching assets[].id === content.assetId.
+   - cover: badge <= 20, eyebrow <= 16, title <= 20, titleAccent <= 18, subtitle <= 40, event <= 24, date <= 16, highlights (0..2 items, label <= 14, value <= 14).
+   - statement: sectionLabel <= 20, eyebrow <= 18, statement.text <= 45, statement.accentText <= 24, detail <= 55, attribution <= 30.
+   - steps: badge <= 16, title <= 20, subtitle <= 42, summary { label <= 14, value <= 18 }, layout ("horizontal" recommended for 1..4 steps, "vertical" for 5), steps (1..5 items: tag <= 12, title <= 16, description <= 32, metricLabel <= 14, metricValue <= 14, highlighted?).
+   - compare: badge <= 16, title <= 20, subtitle <= 42, columns <= 4 items (eyebrow <= 20, title <= 14, badge <= 14, summary <= 36; items: text <= 25, optional value <= 18 & valueNote <= 14 for key-value rows).
+   - code: badge <= 16, title <= 20, subtitle <= 42, code <= 16 lines & <= 72 chars/line, valid 1-based highlight ranges (tag <= 16, metric <= 14, label <= 24, description <= 52), optional footerNote { label <= 20, value <= 16 }.
+   - metrics: badge <= 16, title <= 20, subtitle <= 42, 2..4 cards (eyebrow <= 18, label <= 14, value <= 12, unit <= 8, caption <= 24, accent?: "primary"|"secondary"|"positive", highlighted?), optional contextItems (<= 4, label <= 14, value <= 24).
+   - media: badge <= 16, title <= 20, titleAccent <= 16, subtitle <= 48, caption <= 28, captionTag <= 24, <= 4 points (badge <= 4, title <= 18, text <= 26) and matching assets[].id === content.assetId.
 4. Narration must use only [show:id], [mark:id], [pause:100..3000ms] tags, with clean spoken weighted length between 15 and 160.
 5. Never cross-reference a show-only ID in [mark:id] or use a mark-only emphasis ID in [show:id].
 6. If emphasis.targetText is set, the exact substring MUST exist inside its host text.`;
@@ -50,6 +51,19 @@ function applyMetaOverrides(
   };
 }
 
+export interface GenerateTextMaterial {
+  name: string;
+  content: string;
+}
+
+export interface GenerateUploadedAsset {
+  uploadId: string;
+  originalName: string;
+  width?: number | null;
+  height?: number | null;
+  mimeType?: string;
+}
+
 export interface GenerateDraftResult {
   draftIR: DraftIR;
   validation: ValidationResult;
@@ -57,9 +71,50 @@ export interface GenerateDraftResult {
   healAttempts: number;
 }
 
+const MAX_MATERIAL_CHARS = 30_000;
+
+function formatMaterialsSection(
+  materials?: GenerateTextMaterial[],
+  uploadedAssets?: GenerateUploadedAsset[],
+): string {
+  const parts: string[] = [];
+
+  if (materials && materials.length > 0) {
+    const docs = materials
+      .filter((m) => m.name && m.content)
+      .map((m) => {
+        const clipped =
+          m.content.length > MAX_MATERIAL_CHARS
+            ? `${m.content.slice(0, MAX_MATERIAL_CHARS)}\n...[truncated]`
+            : m.content;
+        return `### Material: ${m.name}\n${clipped}`;
+      });
+    if (docs.length > 0) {
+      parts.push(
+        `Reference Material Documents (extract key structure, metrics, code snippets, and talking points from these):\n\n${docs.join("\n\n")}`,
+      );
+    }
+  }
+
+  if (uploadedAssets && uploadedAssets.length > 0) {
+    const assetLines = uploadedAssets.map((a) => {
+      const dims = a.width && a.height ? `${a.width}x${a.height}` : "unknown size";
+      const mime = a.mimeType ?? "image";
+      return `- uploadId="${a.uploadId}" | file="${a.originalName}" | ${mime} (${dims})`;
+    });
+    parts.push(
+      `Uploaded Image Assets (you may reference these in "media" scenes by setting assets: [{ id: "<asset_id>", kind: "local-upload", uploadId: "<uploadId>", prompt: "<short description>" }] with matching content.assetId):\n${assetLines.join("\n")}`,
+    );
+  }
+
+  return parts.length > 0 ? `\n\n${parts.join("\n\n")}` : "";
+}
+
 export async function generateDraftIR(input: {
   outline: string;
   metaOverrides?: Partial<ProjectMeta>;
+  materials?: GenerateTextMaterial[];
+  uploadedAssets?: GenerateUploadedAsset[];
   llm: LLMProvider;
   maxHealRounds?: number;
 }): Promise<GenerateDraftResult> {
@@ -70,10 +125,14 @@ export async function generateDraftIR(input: {
   const metaHint = input.metaOverrides
     ? `\nApply these project meta defaults: ${JSON.stringify(input.metaOverrides)}`
     : "";
+  const materialsHint = formatMaterialsSection(
+    input.materials,
+    input.uploadedAssets,
+  );
 
   const initial = await input.llm.generateStructured<DraftIR>({
     systemPrompt: SCRIPT_SYSTEM_PROMPT,
-    userPrompt: `Compile the following outline into a DraftIR JSON deck.${metaHint}\n\nOutline:\n${input.outline}`,
+    userPrompt: `Compile the following outline into a DraftIR JSON deck.${metaHint}\n\nOutline:\n${input.outline}${materialsHint}`,
     schemaName: "DraftIR",
     jsonSchema: draftSchema,
   });

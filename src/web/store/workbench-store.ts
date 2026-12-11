@@ -16,6 +16,8 @@ import {
   api,
   type BatchDetail,
   type BgmTrackItem,
+  type GenerateTextMaterial,
+  type GenerateUploadedAsset,
   type ProjectRecord,
   type WorkspaceInfo,
 } from "../lib/api";
@@ -75,8 +77,11 @@ interface WorkbenchState {
     title: string;
     sourceInput: string;
     meta?: Partial<ProjectMeta>;
+    draftIR?: DraftIR;
     useSampleDeck?: boolean;
     generateWithAI?: boolean;
+    textMaterials?: GenerateTextMaterial[];
+    imageFiles?: File[];
   }) => Promise<string>;
   deleteProject: (id: string) => Promise<void>;
   switchWorkspace: (dir: string) => Promise<void>;
@@ -366,26 +371,55 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   createProject: async (input) => {
-    const { createSampleDeckDraftIR } = await import("../../shared/ir/defaults");
-    const draftIR = input.useSampleDeck
-      ? createSampleDeckDraftIR({ title: input.title, ...input.meta })
-      : undefined;
+    let initialDraft = input.draftIR;
+    if (!initialDraft && input.useSampleDeck) {
+      const { createSampleDeckDraftIR } = await import("../../shared/ir/defaults");
+      initialDraft = createSampleDeckDraftIR({ title: input.title, ...input.meta });
+    }
 
     const created = await api.createProject({
       title: input.title,
       sourceInput: input.sourceInput,
-      meta: input.meta,
-      draftIR,
+      meta: initialDraft ? undefined : input.meta,
+      draftIR: initialDraft,
     });
 
-    if (input.generateWithAI) {
+    if (input.draftIR) {
+      set({
+        statusMessage: created.validation.valid
+          ? `已导入 Draft IR（${input.draftIR.scenes.length} 个场景）`
+          : `已导入 Draft IR，发现 ${created.validation.issues.length} 项校验提示可在右侧修正`,
+      });
+    } else if (input.generateWithAI) {
+      const uploadedAssets: GenerateUploadedAsset[] = [];
+      if (input.imageFiles && input.imageFiles.length > 0) {
+        for (const file of input.imageFiles) {
+          const uploaded = await api.uploadAsset(created.project.id, file);
+          uploadedAssets.push({
+            uploadId: uploaded.uploadId,
+            originalName: file.name,
+            width: uploaded.width,
+            height: uploaded.height,
+            mimeType: uploaded.mimeType,
+          });
+        }
+      }
+
       await api.generateProject(created.project.id, {
         outline: input.sourceInput,
         meta: input.meta,
+        materials: input.textMaterials,
+        uploadedAssets: uploadedAssets.length > 0 ? uploadedAssets : undefined,
         autoHydrate: false,
         autoRender: false,
       });
-      set({ statusMessage: "已投递 AI 脚本生成任务，生成完成后自动刷新" });
+      const matCount = (input.textMaterials?.length ?? 0) + uploadedAssets.length;
+      set({
+        statusMessage:
+          matCount > 0
+            ? `已携带 ${matCount} 个参考素材投递 AI 脚本生成任务，生成完成后自动刷新`
+            : "已投递 AI 脚本生成任务，生成完成后自动刷新",
+      });
     }
 
     await get().loadProjects();
