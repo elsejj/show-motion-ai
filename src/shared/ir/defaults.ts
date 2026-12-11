@@ -1,4 +1,5 @@
 import type { DraftIR, DraftScene, ProjectMeta, SceneType } from "./types";
+import { DEFAULT_DOUBAO_VOICE_ID } from "../voice";
 
 export function createDefaultMeta(overrides?: Partial<ProjectMeta>): ProjectMeta {
   return {
@@ -8,7 +9,7 @@ export function createDefaultMeta(overrides?: Partial<ProjectMeta>): ProjectMeta
     width: 1920,
     height: 1080,
     language: "zh",
-    voice: "multi_male_taocheng_v3_uranus_bigtts",
+    voice: DEFAULT_DOUBAO_VOICE_ID,
     speechRate: 1.0,
     bgmTrack: "ambient-tech.mp3",
     bgmVolumeDb: -18,

@@ -4,10 +4,12 @@ import {
   Layers,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import type { ThemeId } from "../shared/ir/types";
+import { DEFAULT_DOUBAO_VOICE_ID } from "../shared/voice";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
@@ -19,6 +21,7 @@ import { NativeModal } from "./components/NativeModal";
 import { SceneEditorForm } from "./components/SceneEditorForm";
 import { StoryboardWall } from "./components/StoryboardWall";
 import { TopToolbar } from "./components/TopToolbar";
+import { VoiceSelect } from "./components/VoiceSelect";
 import { useWorkbenchStore } from "./store/workbench-store";
 
 export function App() {
@@ -27,12 +30,14 @@ export function App() {
     projects,
     workspaceInfo,
     activeProject,
+    activeJobsByProject,
     statusMessage,
     bootstrap,
     setView,
     openProject,
     createProject,
     deleteProject,
+    retryProject,
     reindexWorkspace,
   } = useWorkbenchStore();
 
@@ -43,6 +48,7 @@ export function App() {
   );
   const [theme, setTheme] = useState<ThemeId>("tech-dark");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
+  const [voice, setVoice] = useState<string>(DEFAULT_DOUBAO_VOICE_ID);
   const [mode, setMode] = useState<"ai" | "sample">("sample");
   const [creating, setCreating] = useState(false);
 
@@ -72,6 +78,7 @@ export function App() {
         sourceInput: outline,
         meta: {
           theme,
+          voice,
           width: aspect === "9:16" ? 1080 : 1920,
           height: aspect === "9:16" ? 1920 : 1080,
         },
@@ -225,54 +232,88 @@ export function App() {
                 </Card>
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {projects.map((proj) => (
-                    <Card
-                      key={proj.id}
-                      className="flex flex-col justify-between transition-colors hover:border-sky-500/60"
-                    >
-                      <CardHeader className="pb-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <CardTitle className="line-clamp-1 text-base">
-                            {proj.title}
-                          </CardTitle>
-                          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[10px]">
-                            {proj.status}
-                          </span>
-                        </div>
-                        <div className="truncate font-mono text-[11px] text-muted-foreground">
-                          {proj.slug}
-                        </div>
-                        {proj.status === "failed" && proj.error_message && (
-                          <p
-                            title={proj.error_message}
-                            className="mt-1 line-clamp-2 break-words text-[11px] text-rose-400"
+                  {projects.map((proj) => {
+                    const liveJob = activeJobsByProject[proj.id];
+                    const isRunning =
+                      liveJob?.status === "queued" || liveJob?.status === "running";
+                    const isFailed =
+                      !isRunning &&
+                      (proj.status === "failed" || liveJob?.status === "failed");
+
+                    return (
+                      <Card
+                        key={proj.id}
+                        className="flex flex-col justify-between transition-colors hover:border-sky-500/60"
+                      >
+                        <CardHeader className="pb-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <CardTitle className="line-clamp-1 text-base">
+                              {proj.title}
+                            </CardTitle>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                                isRunning
+                                  ? "bg-sky-500/15 text-sky-300"
+                                  : isFailed
+                                    ? "bg-rose-500/15 text-rose-300"
+                                    : "bg-muted"
+                              }`}
+                            >
+                              {isRunning
+                                ? `${liveJob.jobType} ${liveJob.progress}%`
+                                : proj.status}
+                            </span>
+                          </div>
+                          <div className="truncate font-mono text-[11px] text-muted-foreground">
+                            {proj.slug}
+                          </div>
+                          {isFailed && (liveJob?.errorMessage || proj.error_message) && (
+                            <p
+                              title={liveJob?.errorMessage ?? proj.error_message ?? undefined}
+                              className="mt-1 line-clamp-2 break-words text-[11px] text-rose-400"
+                            >
+                              {liveJob?.errorMessage ?? proj.error_message}
+                            </p>
+                          )}
+                        </CardHeader>
+                        <CardContent className="flex items-center justify-between gap-2 pt-2">
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void openProject(proj.id)}
+                              className="h-8 text-xs"
+                            >
+                              进入预检台
+                            </Button>
+                            {isFailed && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={isRunning}
+                                onClick={() => void retryProject(proj.id)}
+                                className="h-8 gap-1 text-xs"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                重新运行
+                              </Button>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`删除 ${proj.title}`}
+                            onClick={() => void deleteProject(proj.id)}
+                            className="h-8 px-2 text-rose-400 hover:bg-rose-500/15"
                           >
-                            {proj.error_message}
-                          </p>
-                        )}
-                      </CardHeader>
-                      <CardContent className="flex items-center justify-between pt-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => void openProject(proj.id)}
-                          className="h-8 text-xs"
-                        >
-                          进入预检台
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`删除 ${proj.title}`}
-                          onClick={() => void deleteProject(proj.id)}
-                          className="h-8 px-2 text-rose-400 hover:bg-rose-500/15"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </CardContent>
-                    </Card>
-                  ))}
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -336,6 +377,18 @@ export function App() {
                 <option value="9:16">9:16 竖屏 (1080×1920)</option>
               </select>
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="new-proj-voice">配音音色</Label>
+            <VoiceSelect
+              id="new-proj-voice"
+              value={voice}
+              onChange={setVoice}
+              wrapperClassName="flex w-full"
+              className="h-9 min-w-0 flex-1"
+              showPreviewButton
+            />
           </div>
 
           <fieldset className="space-y-2 rounded-lg border border-border p-3">

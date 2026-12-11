@@ -250,6 +250,12 @@ export const api = {
       { method: "POST" },
     ),
 
+  retryProject: (projectId: string) =>
+    apiJson<{ jobId: string; jobType: JobRecord["type"]; pool: JobRecord["pool"] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/retry`,
+      { method: "POST" },
+    ),
+
   uploadAsset: async (projectId: string, file: File) => {
     const form = new FormData();
     form.append("file", file);

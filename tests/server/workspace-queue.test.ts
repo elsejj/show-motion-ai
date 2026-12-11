@@ -5,10 +5,14 @@ import path from "node:path";
 import { SqliteJobQueue } from "../../src/server/adapters/queue";
 import { openWorkspaceDatabase } from "../../src/server/db/client";
 import { JobRepository, ProjectRepository } from "../../src/server/db/repositories";
-import type { LLMJsonRequest, LLMProvider } from "../../src/server/providers/llm";
+import {
+  OpenAICompatibleLLMProvider,
+  type LLMJsonRequest,
+  type LLMProvider,
+} from "../../src/server/providers/llm";
 import { generateDraftIR, rewriteScene } from "../../src/server/services/script-generator";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
-import { NonRetryableError } from "../../src/server/utils/errors";
+import { NonRetryableError, isNonRetryableError } from "../../src/server/utils/errors";
 import { createDefaultScene, createSampleDeckDraftIR } from "../../src/shared/ir";
 
 const tempDirs: string[] = [];
@@ -285,5 +289,73 @@ describe("script-generator local self-healing & rewriteScene", () => {
     expect(rw.validation.valid).toBe(true);
     expect(rw.scene.id).toBe(createSampleDeckDraftIR().scenes[1]!.id);
     expect(rw.scene.type).toBe("compare");
+  });
+
+  test("OpenAICompatibleLLMProvider falls back to json_object on too-many-states 400 and throws NonRetryableError on fatal 4xx", async () => {
+    const formats: string[] = [];
+    const fallbackFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        response_format?: { type?: string };
+      };
+      formats.push(body.response_format?.type ?? "");
+      if (formats.length === 1) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 400,
+              message: "The specified schema produces a constraint that has too many states for serving.",
+            },
+          }),
+          { status: 400 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ ok: true }) } }],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const llm = new OpenAICompatibleLLMProvider({
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "test-key",
+      model: "test-model",
+      fetchImpl: fallbackFetch,
+    });
+
+    const okRes = await llm.generateStructured<{ ok: boolean }>({
+      systemPrompt: "sys",
+      userPrompt: "usr",
+      schemaName: "Ping",
+      jsonSchema: { type: "object", properties: { ok: { type: "boolean" } } },
+    });
+    expect(okRes.data.ok).toBe(true);
+    expect(formats).toEqual(["json_schema", "json_object"]);
+
+    const fatalFetch = (async () =>
+      new Response(JSON.stringify({ error: "invalid api key" }), {
+        status: 401,
+      })) as unknown as typeof fetch;
+
+    const fatalLlm = new OpenAICompatibleLLMProvider({
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "bad-key",
+      model: "test-model",
+      fetchImpl: fatalFetch,
+    });
+
+    let caught: unknown;
+    try {
+      await fatalLlm.generateStructured({
+        systemPrompt: "sys",
+        userPrompt: "usr",
+        schemaName: "Ping",
+        jsonSchema: { type: "object" },
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(isNonRetryableError(caught)).toBe(true);
   });
 });

@@ -365,10 +365,52 @@ export const finalIRSchema: z.ZodType<FinalIR> = z.strictObject({
   scenes: z.array(finalSceneSchema).min(1).max(40),
 });
 
+const LLM_STRIP_SCHEMA_KEYS = new Set([
+  "pattern",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "$schema",
+]);
+
+function simplifySchemaNode(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(simplifySchemaNode);
+  }
+  if (node && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (LLM_STRIP_SCHEMA_KEYS.has(key)) continue;
+      if (key === "prefixItems" && Array.isArray(value)) {
+        out.items = simplifySchemaNode(value[0] ?? { type: "number" });
+        continue;
+      }
+      out[key] = simplifySchemaNode(value);
+    }
+    return out;
+  }
+  return node;
+}
+
+export function simplifyJsonSchemaForLLM(
+  node: Record<string, unknown>,
+): Record<string, unknown> {
+  return simplifySchemaNode(node) as Record<string, unknown>;
+}
+
 export function getDraftIRJsonSchema(): Record<string, unknown> {
-  return z.toJSONSchema(draftIRSchema) as Record<string, unknown>;
+  return simplifyJsonSchemaForLLM(
+    z.toJSONSchema(draftIRSchema) as Record<string, unknown>,
+  );
 }
 
 export function getSingleSceneJsonSchema(): Record<string, unknown> {
-  return z.toJSONSchema(draftSceneSchema) as Record<string, unknown>;
+  return simplifyJsonSchemaForLLM(
+    z.toJSONSchema(draftSceneSchema) as Record<string, unknown>,
+  );
 }

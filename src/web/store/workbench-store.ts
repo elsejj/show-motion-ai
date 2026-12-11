@@ -94,6 +94,7 @@ interface WorkbenchState {
   hydrateCurrentScene: () => Promise<void>;
   hydrateAll: () => Promise<void>;
   triggerRender: () => Promise<void>;
+  retryProject: (projectId: string) => Promise<void>;
   rewriteCurrentScene: (instruction: string, targetType?: SceneType) => Promise<void>;
 }
 
@@ -230,6 +231,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             statusMessage: nextStatusMessage,
           };
         });
+
+        if (evt.type === "job:started") {
+          void get().loadProjects();
+          void get().loadBatches();
+        }
 
         if (
           evt.type === "job:succeeded" ||
@@ -628,6 +634,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } catch (err) {
       set({
         statusMessage: `投递 MP4 渲染任务失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  },
+
+  retryProject: async (projectId: string) => {
+    const { activeProject, draftIR, saveState, activeJobsByProject } = get();
+    try {
+      if (
+        activeProject?.id === projectId &&
+        draftIR &&
+        saveState === "dirty" &&
+        activeJobsByProject[projectId]?.jobType !== "generate"
+      ) {
+        await api.patchDraft(projectId, draftIR);
+      }
+      const res = await api.retryProject(projectId);
+      set({
+        statusMessage: `已重新投递 ${res.jobType} 任务至 ${res.pool === "render" ? "Render" : "IO"} 队列`,
+      });
+      await Promise.all([get().loadProjects(), get().loadBatches()]);
+    } catch (err) {
+      set({
+        statusMessage: `重新运行失败: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
   },

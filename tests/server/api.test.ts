@@ -299,4 +299,105 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     ac.abort();
     expect(sseText).toContain("event: job:");
   });
+
+  test("retries a failed generate project via POST /api/projects/:id/retry and returns 409 when active", async () => {
+    const { srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    const createRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Retryable Deck",
+        sourceInput: "# Retryable Deck\n- Point A\n- Point B",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      project: { id: string; slug: string };
+    };
+    const pid = created.project.id;
+
+    // Seed a failed generate job and failed project status
+    const now = Date.now();
+    srv.ctx.projectRepo.updateStatus(pid, "failed", "Simulated LLM 400 error");
+    srv.ctx.jobRepo.insert({
+      id: "job_failed_seed",
+      project_id: pid,
+      batch_id: null,
+      pool: "io",
+      type: "generate",
+      payload_json: JSON.stringify({
+        outline: "# Retryable Deck\n- Point A\n- Point B",
+        metaOverrides: { theme: "tech-dark" },
+        autoHydrate: false,
+        autoRender: false,
+      }),
+      status: "failed",
+      progress: 15,
+      stage_message: "failed",
+      attempts: 1,
+      max_attempts: 3,
+      run_after: now,
+      worker_id: null,
+      heartbeat_at: null,
+      error_message: "Simulated LLM 400 error",
+      created_at: now,
+      updated_at: now,
+    });
+
+    const retryRes = await fetch(`${base}/api/projects/${pid}/retry`, {
+      method: "POST",
+    });
+    expect(retryRes.status).toBe(202);
+    const retried = (await retryRes.json()) as {
+      jobId: string;
+      jobType: string;
+      pool: string;
+    };
+    expect(retried.jobType).toBe("generate");
+    expect(retried.pool).toBe("io");
+
+    // Wait for the retried generate job to complete
+    let detail: {
+      project: { status: string; error_message: string | null };
+      draftIR: unknown;
+    } | null = null;
+    for (let i = 0; i < 40; i++) {
+      detail = await fetch(`${base}/api/projects/${pid}`).then((r) => r.json());
+      if (detail?.project.status === "ready_for_review") break;
+      await Bun.sleep(50);
+    }
+
+    expect(detail?.project.status).toBe("ready_for_review");
+    expect(detail?.project.error_message).toBeNull();
+    expect(detail?.draftIR).toBeTruthy();
+
+    // Seed an active queued job and assert 409 conflict
+    const future = Date.now() + 60_000;
+    srv.ctx.jobRepo.insert({
+      id: "job_active_seed",
+      project_id: pid,
+      batch_id: null,
+      pool: "io",
+      type: "hydrate_all",
+      payload_json: "{}",
+      status: "queued",
+      progress: 0,
+      stage_message: "queued",
+      attempts: 0,
+      max_attempts: 3,
+      run_after: future,
+      worker_id: null,
+      heartbeat_at: null,
+      error_message: null,
+      created_at: future,
+      updated_at: future,
+    });
+
+    const conflictRes = await fetch(`${base}/api/projects/${pid}/retry`, {
+      method: "POST",
+    });
+    expect(conflictRes.status).toBe(409);
+  });
 });

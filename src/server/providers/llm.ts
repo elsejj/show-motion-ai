@@ -4,6 +4,7 @@ import {
 } from "../../shared/ir/defaults";
 import type { SceneType } from "../../shared/ir/types";
 import type { AppConfig } from "../config";
+import { NonRetryableError, isNonRetryableHttpStatus } from "../utils/errors";
 
 export interface LLMJsonRequest<T> {
   systemPrompt: string;
@@ -102,7 +103,10 @@ export class OpenAICompatibleLLMProvider implements LLMProvider {
         lower.includes("json_schema") ||
         lower.includes("response_format") ||
         lower.includes("structured") ||
-        lower.includes("unsupported")
+        lower.includes("unsupported") ||
+        lower.includes("too many states") ||
+        lower.includes("constraint") ||
+        lower.includes("schema")
       ) {
         const fallbackBody: Record<string, unknown> = {
           model: this.model,
@@ -119,13 +123,17 @@ export class OpenAICompatibleLLMProvider implements LLMProvider {
         };
         res = await this.requestChatCompletions(fallbackBody);
       } else {
-        throw new Error(`LLM HTTP ${res.status}: ${errText}`);
+        throw new NonRetryableError(`LLM HTTP ${res.status}: ${errText}`, res.status);
       }
     }
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`LLM HTTP ${res.status}: ${errText}`);
+      const message = `LLM HTTP ${res.status}: ${errText}`;
+      if (isNonRetryableHttpStatus(res.status)) {
+        throw new NonRetryableError(message, res.status);
+      }
+      throw new Error(message);
     }
 
     const payload = (await res.json()) as {

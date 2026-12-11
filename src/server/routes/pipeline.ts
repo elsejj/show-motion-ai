@@ -211,3 +211,71 @@ export async function handleRenderProject(
 
   return Response.json({ jobId: job.id }, { status: 202 });
 }
+
+export async function handleRetryProject(
+  ctx: AppContext,
+  idOrSlug: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const jobs = ctx.jobRepo.listByProject(project.id);
+  const active = jobs.find(
+    (j) => j.status === "queued" || j.status === "running",
+  );
+  if (active) {
+    return Response.json(
+      { error: "A job is already active for this project", jobId: active.id },
+      { status: 409 },
+    );
+  }
+
+  const targetJob =
+    jobs.find((j) => j.status === "failed" || j.status === "cancelled") ??
+    jobs[0];
+
+  let job;
+  if (targetJob) {
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(targetJob.payload_json) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = {};
+    }
+
+    job = await ctx.queue.enqueue({
+      projectId: project.id,
+      batchId: targetJob.batch_id,
+      pool: targetJob.pool,
+      type: targetJob.type,
+      payload,
+    });
+  } else {
+    const draftRead = await ctx.workspace.readDraftIR(project.slug);
+    job = await ctx.queue.enqueue(
+      draftRead
+        ? {
+            projectId: project.id,
+            pool: "render",
+            type: "render",
+            payload: {},
+          }
+        : {
+            projectId: project.id,
+            pool: "io",
+            type: "generate",
+            payload: { autoHydrate: false, autoRender: false },
+          },
+    );
+  }
+
+  return Response.json(
+    { jobId: job.id, jobType: job.type, pool: job.pool },
+    { status: 202 },
+  );
+}

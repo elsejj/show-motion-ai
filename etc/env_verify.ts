@@ -9,6 +9,7 @@ import {
 } from "../src/server/providers/tts";
 import { checkFfmpegAvailable } from "../src/server/services/ffmpeg-post";
 import { createSilencePcm16 } from "../src/server/utils/wav";
+import { DEFAULT_DOUBAO_VOICE_ID } from "../src/shared/voice";
 
 type ServiceName = "ffmpeg" | "llm" | "tts" | "aligner" | "image";
 type CheckStatus = "pass" | "mock" | "skip" | "fail";
@@ -113,7 +114,7 @@ function resolveDefaultProbeVoice(provider: AppConfig["ttsProvider"]): string {
       return "mock";
     case "volcengine":
     default:
-      return "multi_male_taocheng_v3_uranus_bigtts";
+      return DEFAULT_DOUBAO_VOICE_ID;
   }
 }
 

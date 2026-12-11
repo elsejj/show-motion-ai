@@ -7,6 +7,7 @@ import {
   FolderTree,
   Redo2,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   Undo2,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import {
 } from "../lib/fs-sync";
 import { useWorkbenchStore } from "../store/workbench-store";
 import { NativeModal } from "./NativeModal";
+import { VoiceSelect } from "./VoiceSelect";
 
 export const TopToolbar: React.FC = () => {
   const {
@@ -43,6 +45,7 @@ export const TopToolbar: React.FC = () => {
     selectScene,
     hydrateAll,
     triggerRender,
+    retryProject,
     switchWorkspace,
     reindexWorkspace,
     openProject,
@@ -71,13 +74,45 @@ export const TopToolbar: React.FC = () => {
     });
   }, [activeProject]);
 
-  if (!activeProject || !draftIR) return null;
+  if (!activeProject) return null;
 
-  const { meta } = draftIR;
-  const isPortrait = meta.height > meta.width;
   const activeJob = activeJobsByProject[activeProject.id];
   const isJobRunning =
     activeJob?.status === "queued" || activeJob?.status === "running";
+  const isFailed =
+    !isJobRunning &&
+    (activeProject.status === "failed" || activeJob?.status === "failed");
+
+  if (!draftIR) {
+    return (
+      <div className="border-b border-border bg-card/85 px-4 py-2.5 backdrop-blur">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="text-sm font-semibold">{activeProject.title}</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px]">
+              {isJobRunning
+                ? `${activeJob.jobType} ${activeJob.progress}%`
+                : activeProject.status}
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={isFailed ? "default" : "secondary"}
+            disabled={isJobRunning}
+            onClick={() => void retryProject(activeProject.id)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{isJobRunning ? "任务执行中..." : "重新运行"}</span>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const { meta } = draftIR;
+  const isPortrait = meta.height > meta.width;
 
   const videoUrl = activeProject.output_video_path
     ? `/api/media/${activeProject.output_video_path}`
@@ -219,12 +254,12 @@ export const TopToolbar: React.FC = () => {
         </select>
 
         {/* Voice */}
-        <Input
-          aria-label="TTS 音色"
+        <VoiceSelect
           value={meta.voice}
-          onChange={(e) => updateMeta({ voice: e.target.value })}
-          placeholder="TTS 音色 ID"
-          className="h-8 w-44 font-mono text-xs"
+          onChange={(voice) => updateMeta({ voice })}
+          ariaLabel="TTS 音色"
+          className="h-8 max-w-[220px]"
+          showPreviewButton
         />
 
         {/* BGM */}
@@ -346,6 +381,20 @@ export const TopToolbar: React.FC = () => {
             <Film className="h-3.5 w-3.5" />
             <span>导出渲染 MP4</span>
           </Button>
+
+          {isFailed && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isJobRunning}
+              onClick={() => void retryProject(activeProject.id)}
+              className="h-8 gap-1.5 border-rose-500/40 text-xs text-rose-300 hover:bg-rose-500/15"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>重新运行</span>
+            </Button>
+          )}
 
           {videoUrl && (
             <a

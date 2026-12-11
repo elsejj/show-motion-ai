@@ -43,11 +43,15 @@ describe("default scenes & JSON schema", () => {
     expect(deckRes.issues).toEqual([]);
   });
 
-  test("JSON schema helpers serialize cleanly", () => {
+  test("JSON schema helpers serialize cleanly without FSA-bloating bounds", () => {
     const draftJson = JSON.stringify(getDraftIRJsonSchema());
     const sceneJson = JSON.stringify(getSingleSceneJsonSchema());
     expect(draftJson).toContain("schemaVersion");
     expect(sceneJson).toContain("oneOf");
+    for (const key of ['"pattern":', '"maxItems":', '"minimum":', '"maximum":', '"prefixItems":']) {
+      expect(draftJson).not.toContain(key);
+      expect(sceneJson).not.toContain(key);
+    }
   });
 });
 

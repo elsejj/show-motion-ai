@@ -1,5 +1,5 @@
 import { Player, type PlayerRef } from "@remotion/player";
-import { Headphones, Loader2, PlaySquare, Radio } from "lucide-react";
+import { Headphones, Loader2, PlaySquare, Radio, RotateCcw } from "lucide-react";
 import React, { useMemo, useRef } from "react";
 import { DeckComposition } from "../../remotion/DeckComposition";
 import type { FinalIR } from "../../shared/ir/types";
@@ -19,6 +19,7 @@ export const LivePlayerPane: React.FC = () => {
     setPreviewMode,
     setPreviewShowCaptions,
     hydrateCurrentScene,
+    retryProject,
   } = useWorkbenchStore();
 
   const playerRef = useRef<PlayerRef>(null);
@@ -54,7 +55,16 @@ export const LivePlayerPane: React.FC = () => {
     };
   }, [finalIR, previewMode, selectedFinalScene]);
 
-  if (!activeProject || !playerIR || !selectedFinalScene) {
+  const activeJob = activeProject ? activeJobsByProject[activeProject.id] : undefined;
+  const isJobRunning =
+    activeJob?.status === "queued" || activeJob?.status === "running";
+  const failureMessage =
+    activeProject && !isJobRunning
+      ? (activeJob?.status === "failed" ? activeJob.errorMessage : null) ??
+        (activeProject.status === "failed" ? activeProject.error_message : null)
+      : null;
+
+  if (!activeProject) {
     return (
       <section className="flex h-full flex-col items-center justify-center bg-background p-6 text-sm text-muted-foreground">
         请选择或生成项目以预览画面
@@ -62,13 +72,62 @@ export const LivePlayerPane: React.FC = () => {
     );
   }
 
-  const activeJob = activeJobsByProject[activeProject.id];
-  const isJobRunning =
-    activeJob?.status === "queued" || activeJob?.status === "running";
-  const failureMessage = !isJobRunning
-    ? (activeJob?.status === "failed" ? activeJob.errorMessage : null) ??
-      (activeProject.status === "failed" ? activeProject.error_message : null)
-    : null;
+  if (!playerIR || !selectedFinalScene) {
+    return (
+      <section className="flex h-full flex-col items-center justify-center bg-background p-6">
+        <div className="w-full max-w-xl space-y-4 rounded-xl border border-border bg-card p-6 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-semibold">{activeProject.title}</div>
+            <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px]">
+              {isJobRunning ? activeJob?.jobType : activeProject.status}
+            </span>
+          </div>
+
+          {isJobRunning && activeJob ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs">
+                <Radio className="h-3.5 w-3.5 animate-pulse text-sky-400" />
+                <span className="font-mono text-sky-300">
+                  [{activeJob.pool}] {activeJob.jobType}
+                </span>
+                <span className="ml-auto font-mono text-muted-foreground">
+                  {activeJob.progress}% · {activeJob.stageMessage}
+                </span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full bg-sky-400 transition-all"
+                  style={{ width: `${activeJob.progress}%` }}
+                />
+              </div>
+            </div>
+          ) : failureMessage ? (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 break-words">
+              任务失败：{failureMessage}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {statusMessage ?? "当前项目尚未生成剧本 IR，可点击下方按钮运行或重试。"}
+            </p>
+          )}
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              disabled={isJobRunning}
+              onClick={() => void retryProject(activeProject.id)}
+              className="gap-1.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{isJobRunning ? "任务执行中..." : "重新运行"}</span>
+            </Button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const isPortrait = playerIR.meta.height > playerIR.meta.width;
   const totalFrames = Math.max(1, playerIR.meta.totalDurationInFrames);
   const fps = playerIR.meta.fps;
@@ -180,8 +239,21 @@ export const LivePlayerPane: React.FC = () => {
               )}
             </div>
           ) : failureMessage ? (
-            <div className="break-words text-rose-300">
-              任务失败：{failureMessage}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 break-words text-rose-300">
+                任务失败：{failureMessage}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isJobRunning}
+                onClick={() => void retryProject(activeProject.id)}
+                className="h-7 shrink-0 gap-1 border-rose-500/40 px-2 text-[11px] text-rose-200 hover:bg-rose-500/20"
+              >
+                <RotateCcw className="h-3 w-3" />
+                重新运行
+              </Button>
             </div>
           ) : (
             <span className="text-muted-foreground">{statusMessage}</span>

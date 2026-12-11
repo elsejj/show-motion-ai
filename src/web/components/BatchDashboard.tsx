@@ -1,4 +1,4 @@
-import { Download, ExternalLink, Layers, Plus, Trash2 } from "lucide-react";
+import { Download, ExternalLink, Layers, Plus, RotateCcw, Trash2 } from "lucide-react";
 import React, { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
@@ -20,6 +20,7 @@ export const BatchDashboard: React.FC = () => {
     loadBatches,
     loadProjects,
     openProject,
+    retryProject,
     setStatusMessage,
   } = useWorkbenchStore();
 
@@ -225,6 +226,11 @@ export const BatchDashboard: React.FC = () => {
                     const proj = item.project;
                     if (!proj) return null;
                     const liveEvt = activeJobsByProject[proj.id];
+                    const isRunning =
+                      liveEvt?.status === "queued" || liveEvt?.status === "running";
+                    const isFailed =
+                      !isRunning &&
+                      (proj.status === "failed" || item.latestJob?.status === "failed");
                     const progress = liveEvt?.progress ?? item.latestJob?.progress ?? 0;
                     const stage =
                       liveEvt?.stageMessage ??
@@ -258,9 +264,27 @@ export const BatchDashboard: React.FC = () => {
                             <span>{progress}%</span>
                             <span className="truncate">{stage}</span>
                           </div>
+                          {isFailed && (liveEvt?.errorMessage || proj.error_message) && (
+                            <div className="mt-1 line-clamp-2 break-words text-[11px] text-rose-400">
+                              {liveEvt?.errorMessage ?? proj.error_message}
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-1.5">
+                          {isFailed && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={isRunning}
+                              onClick={() => void retryProject(proj.id)}
+                              className="h-7 gap-1 px-2 text-[11px]"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              重试
+                            </Button>
+                          )}
                           {mp4Url && (
                             <a
                               href={mp4Url}

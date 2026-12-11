@@ -13,6 +13,7 @@ import {
   handleHydrateProject,
   handleHydrateScene,
   handleRenderProject,
+  handleRetryProject,
   handleRewriteScene,
 } from "./pipeline";
 import {
@@ -153,6 +154,11 @@ export async function handleApiRequest(
     match = /^\/api\/projects\/([^/]+)\/render$/.exec(pathname);
     if (match && method === "POST") {
       return await handleRenderProject(ctx, decodeURIComponent(match[1]!));
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/retry$/.exec(pathname);
+    if (match && method === "POST") {
+      return await handleRetryProject(ctx, decodeURIComponent(match[1]!));
     }
 
     match = /^\/api\/projects\/([^/]+)\/uploads$/.exec(pathname);
