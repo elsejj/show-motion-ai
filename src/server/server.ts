@@ -7,6 +7,7 @@ export interface StartServerOptions {
   config?: AppConfig;
   port?: number;
   hostname?: string;
+  idleTimeout?: number;
   htmlIndex?: unknown;
   startQueue?: boolean;
 }
@@ -22,7 +23,8 @@ export async function startServer(options: StartServerOptions = {}) {
   const hostname = options.hostname ?? "127.0.0.1";
 
   const routes: Record<string, any> = {
-    "/api/*": (req: Request) => handleApiRequest(ctx, req),
+    "/api/*": (req: Request, srv: { timeout(req: Request, seconds: number): void }) =>
+      handleApiRequest(ctx, req, srv),
   };
 
   if (options.htmlIndex) {
@@ -32,11 +34,12 @@ export async function startServer(options: StartServerOptions = {}) {
   const server = serve({
     port,
     hostname,
+    idleTimeout: options.idleTimeout ?? 255,
     routes,
-    fetch: (req) => {
+    fetch: (req, srv) => {
       const url = new URL(req.url);
       if (url.pathname.startsWith("/api/")) {
-        return handleApiRequest(ctx, req);
+        return handleApiRequest(ctx, req, srv);
       }
       return new Response("Not found", { status: 404 });
     },

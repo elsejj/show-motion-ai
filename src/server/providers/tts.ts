@@ -1,5 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
 import { type AppConfig, resolveTtsApiKey } from "../config";
+import {
+  NonRetryableError,
+  isNonRetryableError,
+  isNonRetryableHttpStatus,
+} from "../utils/errors";
 import { computePcm16DurationMs, createSilencePcm16 } from "../utils/wav";
 import {
   alignSpokenWordsToOriginalText,
@@ -53,6 +58,15 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
+function normalizeDoubaoLanguageCode(language: string): string {
+  const normalized = language.trim().toLowerCase();
+  if (!normalized || normalized === "mixed" || normalized === "auto") {
+    return "auto";
+  }
+  const primary = normalized.split(/[-_]/)[0];
+  return primary || "auto";
+}
+
 function parsePronunciationDictionary(
   entries: string[] | undefined,
 ): Record<string, string> | undefined {
@@ -98,11 +112,13 @@ export class DoubaoTTS3Provider implements TTSProvider {
 
   async synthesize(input: TTSSynthesizeInput): Promise<TTSSynthesisResult> {
     if (!this.apiKey) {
-      throw new Error("TTS_API_KEY is required for Doubao Seed TTS 3.0");
+      throw new NonRetryableError(
+        "TTS_API_KEY is required for Doubao Seed TTS 3.0",
+      );
     }
 
     const url = `${this.baseUrl}/api/v3/text-to-speech/${encodeURIComponent(input.voice)}/streaming`;
-    const languageCode = input.language === "mixed" ? "auto" : input.language;
+    const languageCode = normalizeDoubaoLanguageCode(input.language);
     const toneMap = parsePronunciationDictionary(input.pronunciationDict);
 
     const body: Record<string, unknown> = {
@@ -142,7 +158,11 @@ export class DoubaoTTS3Provider implements TTSProvider {
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Doubao TTS HTTP ${res.status}: ${errText}`);
+      const message = `Doubao TTS HTTP ${res.status}: ${errText}`;
+      if (isNonRetryableHttpStatus(res.status)) {
+        throw new NonRetryableError(message, res.status);
+      }
+      throw new Error(message);
     }
     if (!res.body) {
       throw new Error("Doubao TTS returned empty response body");
@@ -299,7 +319,9 @@ export class GeminiTTSProvider implements TTSProvider {
 
   async synthesize(input: TTSSynthesizeInput): Promise<TTSSynthesisResult> {
     if (!this.runInteraction && !this.apiKey) {
-      throw new Error("GEMINI_API_KEY or TTS_API_KEY is required for Gemini TTS");
+      throw new NonRetryableError(
+        "GEMINI_API_KEY or TTS_API_KEY is required for Gemini TTS",
+      );
     }
 
     const styleParts: string[] = [];
@@ -399,7 +421,9 @@ export class DashScopeCosyVoiceProvider implements TTSProvider {
 
   async synthesize(input: TTSSynthesizeInput): Promise<TTSSynthesisResult> {
     if (!this.options.apiKey) {
-      throw new Error("TTS_API_KEY is required for DashScope CosyVoice");
+      throw new NonRetryableError(
+        "TTS_API_KEY is required for DashScope CosyVoice",
+      );
     }
     const fetchImpl = this.options.fetchImpl ?? fetch;
     const res = await fetchImpl(
@@ -426,7 +450,11 @@ export class DashScopeCosyVoiceProvider implements TTSProvider {
     );
 
     if (!res.ok) {
-      throw new Error(`CosyVoice HTTP ${res.status}: ${await res.text()}`);
+      const message = `CosyVoice HTTP ${res.status}: ${await res.text()}`;
+      if (isNonRetryableHttpStatus(res.status)) {
+        throw new NonRetryableError(message, res.status);
+      }
+      throw new Error(message);
     }
 
     const payload = (await res.json()) as {
@@ -546,6 +574,9 @@ export async function synthesizeWithRetry(
     try {
       return await provider.synthesize(input);
     } catch (err) {
+      if (isNonRetryableError(err)) {
+        throw err;
+      }
       lastErr = err;
       if (attempt < backoffMs.length) {
         await Bun.sleep(backoffMs[attempt]!);

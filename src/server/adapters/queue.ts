@@ -6,6 +6,7 @@ import {
   type JobStatus,
   type JobType,
 } from "../db/repositories";
+import { isNonRetryableError } from "../utils/errors";
 import { logger } from "../utils/logger";
 
 export interface EnqueueJobInput {
@@ -144,6 +145,12 @@ export class SqliteJobQueue implements JobQueueAdapter {
       updated_at: now,
     };
     this.repo.insert(job);
+    logger.info("Job enqueued", {
+      jobId: job.id,
+      projectId: job.project_id,
+      pool: job.pool,
+      jobType: job.type,
+    });
     this.emit("job:queued", job);
     if (this.running) {
       this.pump();
@@ -234,6 +241,15 @@ export class SqliteJobQueue implements JobQueueAdapter {
   }
 
   private async runJob(job: JobRow): Promise<void> {
+    const startedAt = Date.now();
+    logger.info("Job started", {
+      jobId: job.id,
+      projectId: job.project_id,
+      pool: job.pool,
+      jobType: job.type,
+      attempt: job.attempts,
+      maxAttempts: job.max_attempts,
+    });
     this.emit("job:started", job);
     const handler = this.handlers.get(job.type);
     if (!handler) {
@@ -251,6 +267,9 @@ export class SqliteJobQueue implements JobQueueAdapter {
       this.repo.heartbeat(job.id);
     }, this.heartbeatIntervalMs);
 
+    let lastLoggedProgress = -1;
+    let lastLoggedStagePrefix = "";
+
     try {
       await handler({
         job,
@@ -260,19 +279,68 @@ export class SqliteJobQueue implements JobQueueAdapter {
           if (refreshed) {
             this.emit("job:progress", refreshed);
           }
+
+          const stagePrefix = stageMessage.split(":")[0] ?? stageMessage;
+          if (
+            stagePrefix !== lastLoggedStagePrefix ||
+            progress - lastLoggedProgress >= 5 ||
+            progress >= 100
+          ) {
+            lastLoggedProgress = progress;
+            lastLoggedStagePrefix = stagePrefix;
+            logger.info("Job progress", {
+              jobId: job.id,
+              projectId: job.project_id,
+              pool: job.pool,
+              jobType: job.type,
+              progress,
+              stage: stageMessage,
+            });
+          }
         },
       });
       this.repo.markSucceeded(job.id);
+      logger.info("Job succeeded", {
+        jobId: job.id,
+        projectId: job.project_id,
+        pool: job.pool,
+        jobType: job.type,
+        durationMs: Date.now() - startedAt,
+      });
       const finished = this.repo.findById(job.id);
       if (finished) this.emit("job:succeeded", finished);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const nonRetryable = isNonRetryableError(err);
       const updated = this.repo.markFailedOrRetry(
         job,
         msg,
         Date.now(),
         this.baseBackoffMs,
+        { forceFail: nonRetryable },
       );
+      if (updated.status === "queued") {
+        logger.warn("Job failed, scheduling retry", {
+          jobId: job.id,
+          projectId: job.project_id,
+          pool: job.pool,
+          jobType: job.type,
+          attempt: job.attempts,
+          maxAttempts: job.max_attempts,
+          error: msg,
+        });
+      } else {
+        logger.error("Job failed", {
+          jobId: job.id,
+          projectId: job.project_id,
+          pool: job.pool,
+          jobType: job.type,
+          attempt: job.attempts,
+          maxAttempts: job.max_attempts,
+          nonRetryable,
+          error: msg,
+        });
+      }
       this.emit(updated.status === "queued" ? "job:queued" : "job:failed", updated);
     } finally {
       clearInterval(hbTimer);

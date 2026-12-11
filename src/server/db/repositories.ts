@@ -442,8 +442,9 @@ export class JobRepository {
     errorMessage: string,
     now = Date.now(),
     baseBackoffMs = 1000,
+    options?: { forceFail?: boolean },
   ): JobRow {
-    const canRetry = job.attempts < job.max_attempts;
+    const canRetry = !options?.forceFail && job.attempts < job.max_attempts;
     if (canRetry) {
       const delayMs = baseBackoffMs * 2 ** Math.max(0, job.attempts - 1);
       return this.db

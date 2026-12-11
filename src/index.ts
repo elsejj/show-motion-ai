@@ -30,7 +30,7 @@ const app = await startServer({
   hostname:
     typeof values.hostname === "string" && values.hostname
       ? values.hostname
-      : "0.0.0.0",
+      : "127.0.0.1",
   htmlIndex: index,
 });
 

@@ -8,6 +8,7 @@ import { JobRepository, ProjectRepository } from "../../src/server/db/repositori
 import type { LLMJsonRequest, LLMProvider } from "../../src/server/providers/llm";
 import { generateDraftIR, rewriteScene } from "../../src/server/services/script-generator";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
+import { NonRetryableError } from "../../src/server/utils/errors";
 import { createDefaultScene, createSampleDeckDraftIR } from "../../src/shared/ir";
 
 const tempDirs: string[] = [];
@@ -152,6 +153,56 @@ describe("SqliteJobQueue dual-pool atomic claim & stale recovery", () => {
       expect(executions.get(j2.id)).toBe(1);
       expect(executions.get("job_stale")).toBe(1);
       expect(jobRepo.findById("job_stale")?.status).toBe("succeeded");
+    } finally {
+      await queue.stop();
+      db.close();
+    }
+  });
+
+  test("marks job failed immediately without retries on NonRetryableError", async () => {
+    const { workspace, db } = await makeTempWorkspace();
+    const queue = new SqliteJobQueue(db, {
+      pollIntervalMs: 20,
+      baseBackoffMs: 10,
+    });
+
+    try {
+      const projects = new ProjectRepository(db);
+      const { meta } = await workspace.createProjectDir({
+        id: "proj_q_nonretry",
+        title: "NonRetry Project",
+        sourceMarkdown: "# NonRetry",
+      });
+      await projects.reindexWorkspace(workspace);
+
+      let executions = 0;
+      queue.registerHandler("render", async () => {
+        executions += 1;
+        throw new NonRetryableError("Doubao TTS HTTP 403: forbidden", 403);
+      });
+
+      const jobRepo = new JobRepository(db);
+      const job = await queue.enqueue({
+        projectId: meta.id,
+        pool: "render",
+        type: "render",
+        payload: {},
+        maxAttempts: 3,
+      });
+
+      queue.start();
+
+      for (let i = 0; i < 40; i++) {
+        const cur = jobRepo.findById(job.id);
+        if (cur?.status === "failed") break;
+        await Bun.sleep(20);
+      }
+
+      const finalJob = jobRepo.findById(job.id);
+      expect(finalJob?.status).toBe("failed");
+      expect(finalJob?.attempts).toBe(1);
+      expect(finalJob?.error_message).toContain("403");
+      expect(executions).toBe(1);
     } finally {
       await queue.stop();
       db.close();

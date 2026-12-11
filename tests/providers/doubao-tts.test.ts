@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { GeminiTranscribeAligner, resolveWordTimingsWithFallback } from "../../src/server/providers/aligner";
 import { alignSpokenWordsToOriginalText, weightedInterpolationAlign } from "../../src/server/providers/alignment-utils";
-import { DoubaoTTS3Provider, GeminiTTSProvider } from "../../src/server/providers/tts";
+import {
+  DoubaoTTS3Provider,
+  GeminiTTSProvider,
+  synthesizeWithRetry,
+} from "../../src/server/providers/tts";
 import {
   computePcm16DurationMs,
   concatPcmWithPauses,
@@ -85,7 +89,7 @@ describe("DoubaoTTS3Provider JSONL streaming & alignment", () => {
     const originalText = "在2026年成功率达99.95%";
     const result = await provider.synthesize({
       text: originalText,
-      voice: "zh_female_cancan_mars_bigtts",
+      voice: "multi_male_taocheng_v3_uranus_bigtts",
       speechRate: 1.1,
       language: "mixed",
       instructions: ["专业沉稳"],
@@ -121,6 +125,69 @@ describe("DoubaoTTS3Provider JSONL streaming & alignment", () => {
     expect(yearTok).toBeDefined();
     expect(yearTok!.startMs).toBeGreaterThanOrEqual(100);
     expect(yearTok!.endMs).toBeLessThanOrEqual(450);
+  });
+
+  test("synthesizeWithRetry fails fast on HTTP 403 without retrying", async () => {
+    let calls = 0;
+    const mockFetch = (async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({
+          event: "error",
+          error: { code: "forbidden", message: "requested resource not granted" },
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const provider = new DoubaoTTS3Provider({
+      baseUrl: "https://voice.example.com",
+      apiKey: "test-key",
+      fetchImpl: mockFetch,
+    });
+
+    await expect(
+      synthesizeWithRetry(
+        provider,
+        {
+          text: "测试权限错误",
+          voice: "multi_male_taocheng_v3_uranus_bigtts",
+          speechRate: 1.0,
+          language: "zh",
+        },
+        [50, 50, 50],
+      ),
+    ).rejects.toThrow("403");
+    expect(calls).toBe(1);
+  });
+
+  test("normalizes BCP-47 language codes like zh-CN to zh for Doubao TTS", async () => {
+    const pcm = createSilencePcm16(200, 48000, 1);
+    let capturedBody: Record<string, unknown> = {};
+
+    const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body ?? "{}"));
+      const jsonl = [
+        JSON.stringify({ event: "audio", data: encodeBase64(pcm) }),
+        JSON.stringify({ event: "final" }),
+      ].join("\n");
+      return new Response(jsonl, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const provider = new DoubaoTTS3Provider({
+      baseUrl: "https://voice.example.com",
+      apiKey: "test-key",
+      fetchImpl: mockFetch,
+    });
+
+    await provider.synthesize({
+      text: "语言规范化测试",
+      voice: "multi_male_taocheng_v3_uranus_bigtts",
+      speechRate: 1.0,
+      language: "zh-CN",
+    });
+
+    expect(capturedBody.language_code).toBe("zh");
   });
 });
 

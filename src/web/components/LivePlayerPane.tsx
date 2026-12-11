@@ -65,6 +65,10 @@ export const LivePlayerPane: React.FC = () => {
   const activeJob = activeJobsByProject[activeProject.id];
   const isJobRunning =
     activeJob?.status === "queued" || activeJob?.status === "running";
+  const failureMessage = !isJobRunning
+    ? (activeJob?.status === "failed" ? activeJob.errorMessage : null) ??
+      (activeProject.status === "failed" ? activeProject.error_message : null)
+    : null;
   const isPortrait = playerIR.meta.height > playerIR.meta.width;
   const totalFrames = Math.max(1, playerIR.meta.totalDurationInFrames);
   const fps = playerIR.meta.fps;
@@ -143,26 +147,41 @@ export const LivePlayerPane: React.FC = () => {
       </div>
 
       {/* Job progress or status banner */}
-      {(isJobRunning || statusMessage) && (
+      {(isJobRunning || failureMessage || statusMessage) && (
         <div
           role="status"
-          className="border-b border-border bg-card/40 px-4 py-1.5 text-xs"
+          className={`border-b px-4 py-1.5 text-xs ${
+            failureMessage
+              ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+              : "border-border bg-card/40"
+          }`}
         >
           {isJobRunning && activeJob ? (
-            <div className="flex items-center gap-3">
-              <Radio className="h-3.5 w-3.5 animate-pulse text-sky-400" />
-              <span className="font-mono text-sky-300">
-                [{activeJob.pool}] {activeJob.jobType}
-              </span>
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full bg-sky-400 transition-all"
-                  style={{ width: `${activeJob.progress}%` }}
-                />
+            <div className="space-y-1">
+              <div className="flex items-center gap-3">
+                <Radio className="h-3.5 w-3.5 animate-pulse text-sky-400" />
+                <span className="font-mono text-sky-300">
+                  [{activeJob.pool}] {activeJob.jobType}
+                </span>
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-sky-400 transition-all"
+                    style={{ width: `${activeJob.progress}%` }}
+                  />
+                </div>
+                <span className="font-mono text-muted-foreground">
+                  {activeJob.progress}% · {activeJob.stageMessage}
+                </span>
               </div>
-              <span className="font-mono text-muted-foreground">
-                {activeJob.progress}% · {activeJob.stageMessage}
-              </span>
+              {activeJob.stageMessage === "retrying" && activeJob.errorMessage && (
+                <div className="truncate font-mono text-[11px] text-amber-300">
+                  重试原因：{activeJob.errorMessage}
+                </div>
+              )}
+            </div>
+          ) : failureMessage ? (
+            <div className="break-words text-rose-300">
+              任务失败：{failureMessage}
             </div>
           ) : (
             <span className="text-muted-foreground">{statusMessage}</span>

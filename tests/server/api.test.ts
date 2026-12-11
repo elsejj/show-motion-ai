@@ -16,7 +16,10 @@ afterEach(async () => {
   }
 });
 
-async function startTestServer(extraEnv: Record<string, string> = {}) {
+async function startTestServer(
+  extraEnv: Record<string, string> = {},
+  options: { idleTimeout?: number } = {},
+) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-api-"));
   const config = loadConfig({
     WORKSPACE_DIR: dir,
@@ -25,7 +28,12 @@ async function startTestServer(extraEnv: Record<string, string> = {}) {
     IMAGE_PROVIDER: "mock",
     ...extraEnv,
   });
-  const srv = await startServer({ config, port: 0, hostname: "127.0.0.1" });
+  const srv = await startServer({
+    config,
+    port: 0,
+    hostname: "127.0.0.1",
+    idleTimeout: options.idleTimeout,
+  });
   cleanups.push(async () => {
     await srv.stop();
     await rm(dir, { recursive: true, force: true });
@@ -238,6 +246,57 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     }
     ac.abort();
     expect(sseText).toContain("event: connected");
+    expect(sseText).toContain("event: job:");
+  });
+
+  test("keeps SSE /api/events alive past Bun idleTimeout without disconnecting", async () => {
+    const { srv } = await startTestServer({}, { idleTimeout: 1 });
+    const base = srv.url.replace(/\/+$/, "");
+
+    const ac = new AbortController();
+    const sseRes = await fetch(`${base}/api/events`, { signal: ac.signal });
+    expect(sseRes.status).toBe(200);
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+
+    const firstChunk = await reader.read();
+    expect(firstChunk.done).toBe(false);
+    expect(decoder.decode(firstChunk.value)).toContain("event: connected");
+
+    // Wait longer than idleTimeout (1s) to ensure server.timeout(req, 0) keeps SSE open
+    await Bun.sleep(1300);
+
+    const createRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "SSE Idle Test",
+        draftIR: createSampleDeckDraftIR({ title: "SSE Idle Test" }),
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { project: { id: string } };
+
+    const hydrateRes = await fetch(
+      `${base}/api/projects/${created.project.id}/hydrate`,
+      { method: "POST" },
+    );
+    expect(hydrateRes.status).toBe(202);
+
+    let sseText = "";
+    for (let i = 0; i < 20; i++) {
+      const chunk = await Promise.race([
+        reader.read(),
+        Bun.sleep(200).then(() => ({ value: undefined, done: false })),
+      ]);
+      expect(chunk.done).toBe(false);
+      if (chunk.value) {
+        sseText += decoder.decode(chunk.value);
+      }
+      if (sseText.includes("event: job:")) break;
+    }
+
+    ac.abort();
     expect(sseText).toContain("event: job:");
   });
 });

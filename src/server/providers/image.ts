@@ -1,6 +1,11 @@
 import type { AssetAspectRatio } from "../../shared/ir/types";
 import { type AppConfig, resolveGeminiApiKey } from "../config";
 import {
+  NonRetryableError,
+  isNonRetryableError,
+  isNonRetryableHttpStatus,
+} from "../utils/errors";
+import {
   createSolidPng,
   normalizeImageMime,
   probeImageDimensions,
@@ -186,7 +191,7 @@ export class GeminiInteractionsImageProvider implements ImageProvider {
     aspectRatio: AssetAspectRatio;
   }): Promise<ImageGenerationResult> {
     if (!this.apiKey) {
-      throw new Error(
+      throw new NonRetryableError(
         "GEMINI_API_KEY is required for GeminiInteractionsImageProvider",
       );
     }
@@ -207,7 +212,11 @@ export class GeminiInteractionsImageProvider implements ImageProvider {
 
         if (!res.ok) {
           const errText = await res.text();
-          throw new Error(`Gemini Interactions HTTP ${res.status}: ${errText}`);
+          const message = `Gemini Interactions HTTP ${res.status}: ${errText}`;
+          if (isNonRetryableHttpStatus(res.status)) {
+            throw new NonRetryableError(message, res.status);
+          }
+          throw new Error(message);
         }
 
         const payload = (await res.json()) as InteractionsResponseShape;
@@ -219,6 +228,9 @@ export class GeminiInteractionsImageProvider implements ImageProvider {
         }
         return extracted;
       } catch (err) {
+        if (isNonRetryableError(err)) {
+          throw err;
+        }
         lastErr = err;
         if (attempt < this.maxRetries) {
           await Bun.sleep(this.retryDelayMs * 2 ** attempt);

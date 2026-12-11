@@ -343,13 +343,17 @@ export class AppContext {
 
     try {
       await this.setProjectStatus(project, "rendering");
+      ctx.reportProgress(1, "render:preparing");
 
+      let didHydrate = false;
       let finalIR = await this.workspace.readFinalIR(project.slug);
       if (!finalIR || finalIR.scenes.some((s) => s.hydrationState !== "real")) {
         const draftRead = await this.workspace.readDraftIR(project.slug);
         if (!draftRead) {
           throw new Error(`No draft.ir.json or final.ir.json for "${project.slug}"`);
         }
+        didHydrate = true;
+        ctx.reportProgress(2, "hydrate:starting");
         const hydrated = await hydrateProject(
           {
             config: this.config,
@@ -366,6 +370,16 @@ export class AppContext {
             projectId: project.id,
             projectSlug: project.slug,
             draftIR: draftRead.draftIR,
+            onProgress: (completed, total, stats) => {
+              const pct = Math.max(
+                2,
+                Math.min(20, Math.round(2 + (completed / Math.max(1, total)) * 18)),
+              );
+              ctx.reportProgress(
+                pct,
+                `hydrate:${completed}/${total} (cache ${stats.audioCacheHits + stats.sceneCacheHits} hit)`,
+              );
+            },
           },
         );
         finalIR = hydrated.finalIR;
@@ -375,7 +389,10 @@ export class AppContext {
         projectSlug: project.slug,
         finalIR,
         onProgress: (progress, stageMessage) => {
-          ctx.reportProgress(progress, stageMessage);
+          const mapped = didHydrate
+            ? Math.min(100, Math.round(20 + progress * 0.8))
+            : progress;
+          ctx.reportProgress(mapped, stageMessage);
         },
       });
 

@@ -47,11 +47,17 @@ export function App() {
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
+    let disposed = false;
     let cleanup: (() => void) | undefined;
     void bootstrap().then((fn) => {
-      cleanup = fn;
+      if (disposed) {
+        fn();
+      } else {
+        cleanup = fn;
+      }
     });
     return () => {
+      disposed = true;
       cleanup?.();
     };
   }, [bootstrap]);
@@ -236,6 +242,14 @@ export function App() {
                         <div className="truncate font-mono text-[11px] text-muted-foreground">
                           {proj.slug}
                         </div>
+                        {proj.status === "failed" && proj.error_message && (
+                          <p
+                            title={proj.error_message}
+                            className="mt-1 line-clamp-2 break-words text-[11px] text-rose-400"
+                          >
+                            {proj.error_message}
+                          </p>
+                        )}
                       </CardHeader>
                       <CardContent className="flex items-center justify-between pt-2">
                         <Button

@@ -4,7 +4,9 @@ export function handleSseEvents(
   ctx: AppContext,
   url: URL,
   req: Request,
+  server?: { timeout(req: Request, seconds: number): void },
 ): Response {
+  server?.timeout(req, 0);
   const projectFilter = url.searchParams.get("projectId");
   const batchFilter = url.searchParams.get("batchId");
   const encoder = new TextEncoder();
@@ -69,6 +71,7 @@ export function handleSseEvents(
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
     },
   });
 }

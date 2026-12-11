@@ -99,6 +99,20 @@ interface WorkbenchState {
 
 let previewTimer: ReturnType<typeof setTimeout> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let activeEventSource: EventSource | null = null;
+
+function formatJobSuccessMessage(jobType: LiveJobEvent["jobType"]): string {
+  switch (jobType) {
+    case "render":
+      return "MP4 渲染完成，可点击顶部 MP4 / SRT 下载";
+    case "hydrate_all":
+      return "全量水合完成";
+    case "generate":
+      return "脚本生成完成";
+    case "hydrate_scene":
+      return "单页水合完成";
+  }
+}
 
 function buildEffectiveCachedRealScenes(
   draftIR: DraftIR,
@@ -183,16 +197,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({ loading: false });
     }
 
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+
     const es = new EventSource("/api/events");
+    activeEventSource = es;
     const handleJobEvent = (e: MessageEvent) => {
       try {
         const evt = JSON.parse(String(e.data)) as LiveJobEvent;
-        set((state) => ({
-          activeJobsByProject: {
-            ...state.activeJobsByProject,
-            [evt.projectId]: evt,
-          },
-        }));
+        set((state) => {
+          const active = state.activeProject;
+          const isRelevant = !active || active.id === evt.projectId;
+          let nextStatusMessage = state.statusMessage;
+
+          if (isRelevant) {
+            if (evt.type === "job:failed") {
+              nextStatusMessage = `任务失败 (${evt.jobType}): ${evt.errorMessage ?? "未知错误"}`;
+            } else if (evt.type === "job:succeeded" && active?.id === evt.projectId) {
+              nextStatusMessage = formatJobSuccessMessage(evt.jobType);
+            } else if (evt.type === "job:cancelled" && active?.id === evt.projectId) {
+              nextStatusMessage = `任务已取消 (${evt.jobType})`;
+            }
+          }
+
+          return {
+            activeJobsByProject: {
+              ...state.activeJobsByProject,
+              [evt.projectId]: evt,
+            },
+            statusMessage: nextStatusMessage,
+          };
+        });
 
         if (
           evt.type === "job:succeeded" ||
@@ -222,6 +259,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     return () => {
       es.close();
+      if (activeEventSource === es) {
+        activeEventSource = null;
+      }
     };
   },
 
@@ -236,11 +276,41 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   openProject: async (id: string) => {
-    set({ loading: true });
+    const isDifferentProject = get().activeProject?.id !== id;
+    set({
+      loading: true,
+      ...(isDifferentProject ? { statusMessage: null } : {}),
+    });
     try {
       const detail = await api.getProject(id);
       const draftIR = detail.draftIR;
       const hydratedMap = detail.hydratedScenes ?? {};
+      const latestJob = detail.jobs[0];
+      const existingLive = get().activeJobsByProject[detail.project.id];
+      const seededLiveJob: LiveJobEvent | undefined =
+        latestJob && (!existingLive || latestJob.updated_at > existingLive.timestamp)
+          ? {
+              type: `job:${latestJob.status}`,
+              jobId: latestJob.id,
+              projectId: latestJob.project_id,
+              batchId: latestJob.batch_id,
+              pool: latestJob.pool,
+              jobType: latestJob.type,
+              status: latestJob.status,
+              progress: latestJob.progress,
+              stageMessage: latestJob.stage_message,
+              errorMessage: latestJob.error_message,
+              timestamp: latestJob.updated_at,
+            }
+          : existingLive;
+
+      const nextActiveJobs = seededLiveJob
+        ? {
+            ...get().activeJobsByProject,
+            [detail.project.id]: seededLiveJob,
+          }
+        : get().activeJobsByProject;
+
       if (draftIR) {
         const { validationIssues, validCache, finalIR } = recomputePreview(
           draftIR,
@@ -261,6 +331,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           validationIssues,
           selectedSceneId: nextSelected,
           saveState: "saved",
+          activeJobsByProject: nextActiveJobs,
           past: [],
           future: [],
         });
@@ -274,6 +345,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           validationIssues: detail.validationIssues ?? [],
           selectedSceneId: null,
           saveState: "idle",
+          activeJobsByProject: nextActiveJobs,
           past: [],
           future: [],
         });
@@ -535,17 +607,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   hydrateAll: async () => {
     const { activeProject, draftIR } = get();
     if (!activeProject || !draftIR) return;
-    await api.patchDraft(activeProject.id, draftIR);
-    await api.hydrateAll(activeProject.id, { forceRefresh: false });
-    set({ statusMessage: "已投递全量水合任务至 IO 队列" });
+    try {
+      await api.patchDraft(activeProject.id, draftIR);
+      await api.hydrateAll(activeProject.id, { forceRefresh: false });
+      set({ statusMessage: "已投递全量水合任务至 IO 队列" });
+    } catch (err) {
+      set({
+        statusMessage: `投递全量水合任务失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   },
 
   triggerRender: async () => {
     const { activeProject, draftIR } = get();
     if (!activeProject || !draftIR) return;
-    await api.patchDraft(activeProject.id, draftIR);
-    await api.renderProject(activeProject.id);
-    set({ statusMessage: "已投递 MP4 渲染任务至 Render 队列" });
+    try {
+      await api.patchDraft(activeProject.id, draftIR);
+      await api.renderProject(activeProject.id);
+      set({ statusMessage: "已投递 MP4 渲染任务至 Render 队列" });
+    } catch (err) {
+      set({
+        statusMessage: `投递 MP4 渲染任务失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   },
 
   rewriteCurrentScene: async (instruction, targetType) => {

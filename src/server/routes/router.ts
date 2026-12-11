@@ -39,9 +39,14 @@ function isAuthorized(ctx: AppContext, req: Request): boolean {
   return auth === `Bearer ${token}`;
 }
 
+export type TimeoutCapableServer = {
+  timeout(req: Request, seconds: number): void;
+};
+
 export async function handleApiRequest(
   ctx: AppContext,
   req: Request,
+  server?: TimeoutCapableServer,
 ): Promise<Response> {
   const url = new URL(req.url);
   const pathname = url.pathname;
@@ -78,7 +83,7 @@ export async function handleApiRequest(
       return await handleListBgm();
     }
     if (method === "GET" && pathname === "/api/events") {
-      return handleSseEvents(ctx, url, req);
+      return handleSseEvents(ctx, url, req, server);
     }
 
     // Batches & Jobs
