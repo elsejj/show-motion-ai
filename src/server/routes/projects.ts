@@ -1,9 +1,140 @@
+import path from "node:path";
 import { computeSceneContentHash } from "../../shared/hydration/canonical-hash";
+import { normalizeRelativeAssetPath } from "../../shared/ir/asset-path";
 import { createDefaultMeta, createDefaultScene } from "../../shared/ir/defaults";
-import type { DraftIR, ProjectMeta } from "../../shared/ir/types";
+import { draftSceneSchema, projectMetaSchema } from "../../shared/ir/schemas";
+import type { DraftIR, DraftScene, ProjectMeta } from "../../shared/ir/types";
 import { validateDraftIR } from "../../shared/validator/validate";
 import type { AppContext } from "../app-context";
 import { extractProjectZipBundle, ZipArchiveError } from "../utils/zip";
+
+export interface LocalAssetWarning {
+  sceneId: string;
+  assetId: string;
+  message: string;
+}
+
+export async function collectLocalUploadWarnings(
+  ctx: AppContext,
+  projectSlug: string,
+  draftIR: DraftIR,
+): Promise<LocalAssetWarning[]> {
+  const warnings: LocalAssetWarning[] = [];
+  for (const scene of draftIR.scenes) {
+    for (const asset of scene.assets ?? []) {
+      if (asset.kind !== "local-upload") continue;
+      if (asset.uploadId) {
+        const upload = ctx.uploadRepo.findById(asset.uploadId);
+        if (!upload) {
+          warnings.push({
+            sceneId: scene.id,
+            assetId: asset.id,
+            message: `Upload "${asset.uploadId}" not found`,
+          });
+          continue;
+        }
+        const absUpload = path.resolve(ctx.workspace.workspaceDir, upload.file_path);
+        if (!(await Bun.file(absUpload).exists())) {
+          warnings.push({
+            sceneId: scene.id,
+            assetId: asset.id,
+            message: `Uploaded file missing at ${upload.file_path}`,
+          });
+        }
+      } else if (asset.path) {
+        const normalized = normalizeRelativeAssetPath(asset.path);
+        if (!normalized) {
+          warnings.push({
+            sceneId: scene.id,
+            assetId: asset.id,
+            message: `Invalid relative asset path "${asset.path}"`,
+          });
+          continue;
+        }
+        try {
+          const absAsset = await ctx.workspace.resolveSafeWorkspacePath(
+            `projects/${projectSlug}/${normalized}`,
+          );
+          if (!(await Bun.file(absAsset).exists())) {
+            warnings.push({
+              sceneId: scene.id,
+              assetId: asset.id,
+              message: `Local asset file missing at ${normalized}`,
+            });
+          }
+        } catch (err) {
+          warnings.push({
+            sceneId: scene.id,
+            assetId: asset.id,
+            message:
+              err instanceof Error
+                ? err.message
+                : `Forbidden asset path "${normalized}"`,
+          });
+        }
+      }
+    }
+  }
+  return warnings;
+}
+
+async function persistDraftAndSyncMeta(
+  ctx: AppContext,
+  project: { id: string; slug: string; title: string },
+  draftIR: DraftIR,
+) {
+  const validation = validateDraftIR(draftIR);
+  const mtimeMs = await ctx.workspace.writeDraftIR(project.slug, draftIR);
+
+  const sceneHashes: Record<string, string> = {};
+  if (Array.isArray(draftIR.scenes)) {
+    await Promise.all(
+      draftIR.scenes.map(async (scene) => {
+        if (scene?.id) {
+          sceneHashes[scene.id] = await computeSceneContentHash(
+            draftIR.meta,
+            scene,
+          );
+        }
+      }),
+    );
+  }
+
+  const nextTitle = draftIR.meta?.title || project.title;
+  const nextStatus = validation.valid ? "ready_for_review" : "validation_failed";
+
+  ctx.projectRepo.updateDraftSync(
+    project.id,
+    nextTitle,
+    mtimeMs,
+    JSON.stringify(validation.issues),
+    nextStatus,
+  );
+
+  const diskMeta = await ctx.workspace.readProjectMeta(project.slug);
+  if (diskMeta) {
+    await ctx.workspace.writeProjectMeta(project.slug, {
+      ...diskMeta,
+      title: nextTitle,
+      status: nextStatus,
+      validationIssues: validation.issues,
+      updatedAt: Date.now(),
+    });
+  }
+
+  const assetWarnings = await collectLocalUploadWarnings(
+    ctx,
+    project.slug,
+    draftIR,
+  );
+
+  return {
+    validation,
+    sceneHashes,
+    status: nextStatus,
+    assetWarnings,
+  };
+}
 
 export async function handleListProjects(
   ctx: AppContext,
@@ -200,6 +331,20 @@ export async function handleCreateProject(
     );
   }
 
+  if (
+    slugOverride &&
+    (ctx.projectRepo.findBySlug(slugOverride) ||
+      (await ctx.workspace.hasProjectDir(slugOverride)))
+  ) {
+    return Response.json(
+      {
+        error: `Project slug "${slugOverride}" already exists`,
+        code: "E_SLUG_CONFLICT",
+      },
+      { status: 409 },
+    );
+  }
+
   const title = body.title?.trim() || extractDraftMetaTitle(body.draftIR);
   if (!title) {
     return Response.json(
@@ -336,12 +481,17 @@ export async function handleCreateProject(
   };
   ctx.projectRepo.upsert(row);
 
+  const assetWarnings = initialDraft
+    ? await collectLocalUploadWarnings(ctx, meta.slug, initialDraft)
+    : [];
+
   return Response.json(
     {
       project: row,
       draftIR: initialDraft ?? null,
       validation: validation ?? { valid: true, issues: [] },
       ...(importedAssets.length > 0 ? { assets: importedAssets } : {}),
+      ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
     },
     { status: 201 },
   );
@@ -435,52 +585,393 @@ export async function handlePatchProjectDraft(
     return Response.json({ error: "draftIR is required" }, { status: 400 });
   }
 
-  const validation = validateDraftIR(body.draftIR);
-  const mtimeMs = await ctx.workspace.writeDraftIR(project.slug, body.draftIR);
-
-  const sceneHashes: Record<string, string> = {};
-  if (Array.isArray(body.draftIR.scenes)) {
-    await Promise.all(
-      body.draftIR.scenes.map(async (scene) => {
-        if (scene?.id) {
-          sceneHashes[scene.id] = await computeSceneContentHash(
-            body.draftIR!.meta,
-            scene,
-          );
-        }
-      }),
-    );
-  }
-
-  const nextTitle = body.draftIR.meta?.title || project.title;
-  const nextStatus = validation.valid ? "ready_for_review" : "validation_failed";
-
-  ctx.projectRepo.updateDraftSync(
-    project.id,
-    nextTitle,
-    mtimeMs,
-    JSON.stringify(validation.issues),
-    nextStatus,
-  );
-
-  const diskMeta = await ctx.workspace.readProjectMeta(project.slug);
-  if (diskMeta) {
-    await ctx.workspace.writeProjectMeta(project.slug, {
-      ...diskMeta,
-      title: nextTitle,
-      status: nextStatus,
-      validationIssues: validation.issues,
-      updatedAt: Date.now(),
-    });
-  }
+  const { validation, sceneHashes, status, assetWarnings } =
+    await persistDraftAndSyncMeta(ctx, project, body.draftIR);
 
   return Response.json({
     draftIR: body.draftIR,
     valid: validation.valid,
     issues: validation.issues,
     sceneHashes,
-    status: nextStatus,
+    status,
+    ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
   });
+}
+
+export async function handleGetProjectScene(
+  ctx: AppContext,
+  idOrSlug: string,
+  sceneId: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  const sceneIndex = draftRead.draftIR.scenes.findIndex((s) => s.id === sceneId);
+  if (sceneIndex < 0) {
+    return Response.json({ error: `Scene "${sceneId}" not found` }, { status: 404 });
+  }
+
+  const hydratedScenes = await ctx.workspace.readHydratedScenes(project.slug);
+  const validation = validateDraftIR(draftRead.draftIR);
+  const sceneIssues = validation.issues.filter(
+    (iss) => iss.sceneId === sceneId || iss.sceneIndex === sceneIndex,
+  );
+  const assetWarnings = (
+    await collectLocalUploadWarnings(ctx, project.slug, draftRead.draftIR)
+  ).filter((w) => w.sceneId === sceneId);
+
+  return Response.json({
+    scene: draftRead.draftIR.scenes[sceneIndex]!,
+    sceneIndex,
+    totalScenes: draftRead.draftIR.scenes.length,
+    hydratedScene: hydratedScenes[sceneId] ?? null,
+    valid: sceneIssues.length === 0,
+    issues: sceneIssues,
+    ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
+  });
+}
+
+export async function handlePatchProjectScene(
+  ctx: AppContext,
+  idOrSlug: string,
+  sceneId: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  const sceneIndex = draftRead.draftIR.scenes.findIndex((s) => s.id === sceneId);
+  if (sceneIndex < 0) {
+    return Response.json({ error: `Scene "${sceneId}" not found` }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => null)) as
+    | Record<string, unknown>
+    | null;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const existing = draftRead.draftIR.scenes[sceneIndex]!;
+  let candidate: unknown;
+  if ("scene" in body && body.scene !== undefined) {
+    candidate = body.scene;
+  } else if (
+    "type" in body &&
+    typeof body.type === "string" &&
+    body.type !== existing.type
+  ) {
+    candidate = { id: existing.id, ...body };
+  } else {
+    const patchContent =
+      body.content && typeof body.content === "object" && !Array.isArray(body.content)
+        ? {
+            ...existing.content,
+            ...(body.content as Record<string, unknown>),
+          }
+        : existing.content;
+    candidate = {
+      ...existing,
+      ...body,
+      content: patchContent,
+    };
+  }
+
+  const parsedScene = draftSceneSchema.safeParse(candidate);
+  if (!parsedScene.success) {
+    return Response.json(
+      {
+        error: "Scene schema validation failed",
+        issues: parsedScene.error.issues.map((iss) => ({
+          code: "E_SCHEMA",
+          sceneIndex,
+          sceneId,
+          fieldPath: iss.path.join(".") || "scene",
+          message: iss.message,
+        })),
+      },
+      { status: 400 },
+    );
+  }
+
+  const nextScene = parsedScene.data as DraftScene;
+  const nextScenes = [...draftRead.draftIR.scenes];
+  nextScenes[sceneIndex] = nextScene;
+  const nextDraft: DraftIR = {
+    ...draftRead.draftIR,
+    scenes: nextScenes,
+  };
+
+  const { validation, sceneHashes, status, assetWarnings } =
+    await persistDraftAndSyncMeta(ctx, project, nextDraft);
+
+  return Response.json({
+    scene: nextScene,
+    sceneIndex,
+    valid: validation.valid,
+    issues: validation.issues,
+    sceneHashes,
+    status,
+    ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
+  });
+}
+
+export async function handleCreateProjectScene(
+  ctx: AppContext,
+  idOrSlug: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => null)) as
+    | Record<string, unknown>
+    | null;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const rawScene = "scene" in body ? body.scene : body;
+  const parsedScene = draftSceneSchema.safeParse(rawScene);
+  if (!parsedScene.success) {
+    return Response.json(
+      {
+        error: "Scene schema validation failed",
+        issues: parsedScene.error.issues.map((iss) => ({
+          code: "E_SCHEMA",
+          fieldPath: iss.path.join(".") || "scene",
+          message: iss.message,
+        })),
+      },
+      { status: 400 },
+    );
+  }
+
+  const newScene = parsedScene.data as DraftScene;
+  const nextScenes = [...draftRead.draftIR.scenes];
+  const rawIdx = typeof body.index === "number" ? Math.floor(body.index) : nextScenes.length;
+  const insertIndex = Math.max(0, Math.min(nextScenes.length, rawIdx));
+  nextScenes.splice(insertIndex, 0, newScene);
+
+  const nextDraft: DraftIR = {
+    ...draftRead.draftIR,
+    scenes: nextScenes,
+  };
+  const { validation, sceneHashes, status, assetWarnings } =
+    await persistDraftAndSyncMeta(ctx, project, nextDraft);
+
+  return Response.json(
+    {
+      scene: newScene,
+      sceneIndex: insertIndex,
+      totalScenes: nextScenes.length,
+      valid: validation.valid,
+      issues: validation.issues,
+      sceneHashes,
+      status,
+      ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
+    },
+    { status: 201 },
+  );
+}
+
+export async function handleDeleteProjectScene(
+  ctx: AppContext,
+  idOrSlug: string,
+  sceneId: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  if (draftRead.draftIR.scenes.length <= 1) {
+    return Response.json(
+      { error: "Cannot delete the last remaining scene in a project" },
+      { status: 400 },
+    );
+  }
+
+  const sceneIndex = draftRead.draftIR.scenes.findIndex((s) => s.id === sceneId);
+  if (sceneIndex < 0) {
+    return Response.json({ error: `Scene "${sceneId}" not found` }, { status: 404 });
+  }
+
+  const nextScenes = draftRead.draftIR.scenes.filter((_, i) => i !== sceneIndex);
+  const nextDraft: DraftIR = {
+    ...draftRead.draftIR,
+    scenes: nextScenes,
+  };
+
+  const { validation, sceneHashes, status } = await persistDraftAndSyncMeta(
+    ctx,
+    project,
+    nextDraft,
+  );
+
+  return Response.json({
+    deletedSceneId: sceneId,
+    totalScenes: nextScenes.length,
+    valid: validation.valid,
+    issues: validation.issues,
+    sceneHashes,
+    status,
+  });
+}
+
+export async function handlePatchProjectMeta(
+  ctx: AppContext,
+  idOrSlug: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => null)) as
+    | Record<string, unknown>
+    | null;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const metaPatch =
+    "meta" in body && body.meta && typeof body.meta === "object" && !Array.isArray(body.meta)
+      ? (body.meta as Partial<ProjectMeta>)
+      : (body as Partial<ProjectMeta>);
+
+  let nextMeta: ProjectMeta = {
+    ...draftRead.draftIR.meta,
+    ...metaPatch,
+  };
+
+  const parsedMeta = projectMetaSchema.safeParse(nextMeta);
+  if (!parsedMeta.success) {
+    return Response.json(
+      {
+        error: "Project meta schema validation failed",
+        issues: parsedMeta.error.issues.map((iss) => ({
+          code: "E_SCHEMA",
+          fieldPath: `meta.${iss.path.join(".")}`,
+          message: iss.message,
+        })),
+      },
+      { status: 400 },
+    );
+  }
+
+  nextMeta = parsedMeta.data as ProjectMeta;
+  if (metaPatch.brandKit !== undefined && nextMeta.brandKit) {
+    nextMeta = {
+      ...nextMeta,
+      brandKit: await ctx.workspace.snapshotBrandKitForProject(
+        project.slug,
+        nextMeta.brandKit,
+      ),
+    };
+  }
+
+  const nextDraft: DraftIR = {
+    ...draftRead.draftIR,
+    meta: nextMeta,
+  };
+
+  const { validation, sceneHashes, status, assetWarnings } =
+    await persistDraftAndSyncMeta(ctx, project, nextDraft);
+
+  return Response.json({
+    meta: nextMeta,
+    valid: validation.valid,
+    issues: validation.issues,
+    sceneHashes,
+    status,
+    ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
+  });
+}
+
+export async function handleGetProjectAssets(
+  ctx: AppContext,
+  idOrSlug: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  const hydratedScenes = await ctx.workspace.readHydratedScenes(project.slug);
+  const warnings = await collectLocalUploadWarnings(
+    ctx,
+    project.slug,
+    draftRead.draftIR,
+  );
+  const warningMap = new Map<string, string>();
+  for (const w of warnings) {
+    warningMap.set(`${w.sceneId}\0${w.assetId}`, w.message);
+  }
+
+  const assets = draftRead.draftIR.scenes.flatMap((scene) =>
+    (scene.assets ?? []).map((asset) => {
+      const resolved = hydratedScenes[scene.id]?.resolvedAssets?.[asset.id] ?? null;
+      const warning = warningMap.get(`${scene.id}\0${asset.id}`) ?? null;
+      return {
+        sceneId: scene.id,
+        asset,
+        resolved,
+        warning,
+      };
+    }),
+  );
+
+  const uploads = ctx.uploadRepo.listByProject(project.id).map((u) => ({
+    uploadId: u.id,
+    originalName: u.original_name,
+    mimeType: u.mime_type,
+    width: u.width,
+    height: u.height,
+    durationSec: u.duration_sec ?? null,
+    sizeBytes: u.size_bytes,
+    url: ctx.storage.getPublicOrProxyUrl(u.file_path),
+    createdAt: u.created_at,
+  }));
+
+  return Response.json({ assets, uploads });
 }
 
 export async function handleDeleteProject(

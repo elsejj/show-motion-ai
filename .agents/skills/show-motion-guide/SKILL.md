@@ -46,7 +46,10 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 | `pronunciationDict` | `string[]` | No | Entries formatted `"词/注音"` (e.g. `["重/(chong2)"]`) |
 | `bgmTrack` | `string` | No | `"ambient-tech.mp3"` or omit for no BGM |
 | `bgmVolumeDb` | number `-36..-6` | No | Default `-18` |
+| `sfxEnabled` | `boolean` | No | Enable/disable UI reveal & transition SFX (default `true`) |
+| `sfxVolumeDb` | number `-36..-6` | No | SFX gain in dB (default `-20`) |
 | `burnCaptions` | `boolean` | Yes | `false` for soft `.srt` only, `true` to burn hard subtitles |
+| `brandKit` | `BrandKitConfig` | No | Custom palette (`primaryColor`, `secondaryColor`, `canvasColor`), `logoUrl`/`logoPath`/`logoUploadId`, `logoPosition`, `logoOpacity`, `hideLogoOnCover`, `imageStylePrefix`, `fontPreset` |
 
 ## 3. Weighted Length Formula & Budgets
 
@@ -65,12 +68,14 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
    - `[show:<id>]` — reveals an element when the speaker reaches that word.
    - `[mark:<id>]` — triggers an emphasis animation (`highlight`, `underline`, `circle`, `zoom`).
    - `[pause:<ms>ms]` — inserts silence; `<ms>` MUST be an integer in **`100..3000`**.
-2. **Spoken text pace (`E_NARRATION_PACE`)**: after stripping all tags, the clean spoken text's weighted length MUST be in **`[15, 160]`**.
+2. **Spoken text pace (`E_NARRATION_PACE`)**:
+   - Default rule: after stripping all tags, clean spoken text weighted length MUST be in **`[15, 160]`**.
+   - **Keynote short-phrase / silent-hold bypass**: if the scene specifies explicit timing (`minDurationMs >= 500`, `holdAfterMs > 0`, or `[pause:>=500ms]`), short spoken lines (`< 15`, or even `0` spoken chars with cue/pause tags) are valid (max `160` still applies).
 3. **Strict show vs. mark separation (`E_REF_INTEGRITY`)**:
-   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`.
+   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `code.points[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`.
    - `[mark:<id>]` may ONLY reference **`emphasis.id`**, **`code.highlights[].id`**, or **`table.highlights[].id`** (`code.highlights[].id` is valid for both `[show:id]` and `[mark:id]`; `table.highlights[].id` is for `[mark:id]` only).
    - Never pass an `emphasis.id` to `[show:...]` and never pass a non-highlight element ID to `[mark:...]`.
-4. **Emphasis substring rule (`E_EMPHASIS_TARGET`)**: if `emphasis.targetText` is set, that exact substring MUST exist inside the host text (`statement.text`, `step.title + " " + step.description`, `compare item.text`, `highlight.label ?? ""`, `card.label + " " + card.value + " " + card.delta + " " + card.caption`, or `point.text`).
+4. **Emphasis substring rule (`E_EMPHASIS_TARGET`)**: if `emphasis.targetText` is set, that exact substring MUST exist inside the host text (`statement.text`, `step.title + " " + step.description`, `compare item.text`, `highlight.label ?? ""`, `code.points[].title + " " + code.points[].text`, `card.label + " " + card.value + " " + card.delta + " " + card.caption`, or `point.text`).
 
 ## 5. Scene Templates & Field Budgets
 
@@ -78,7 +83,9 @@ Every scene shares common top-level fields:
 - `id`: unique scene ID (`ID_PATTERN`)
 - `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart" | "table"`
 - `transition`: `"none" | "fade" | "slide-left" | "wipe"`
-- `narration`: non-empty string obeying section 4
+- `narration`: string obeying section 4
+- `holdAfterMs?`: integer `0..15000` (extra silent visual hold after speech ends)
+- `minDurationMs?`: integer `500..30000` (minimum total scene duration in milliseconds)
 - `assets?`: array of `AssetRequest` (required when `type === "media"`)
 - `notes?`: optional speaker/author note
 
@@ -89,7 +96,7 @@ Every scene shares common top-level fields:
 2. **`statement`**
    - `sectionLabel?` (<= 20, top chrome label), `eyebrow?` (<= 18), `statement`: `{ id, text (<= 45), accentText? (<= 24, gradient substring), emphasis? }`, `detail?` (<= 55), `attribution?` (<= 30)
 3. **`steps`**
-   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `summary?`: `{ label (<= 14), value (<= 18) }`, `layout?`: `"vertical" | "horizontal"` (up to 4 horizontal cards)
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `summary?`: `{ label (<= 14), value (<= 18) }`, `layout?`: `"vertical" | "horizontal"` (up to 5 horizontal cards when `"horizontal"` is set; default auto-switches to vertical at 5)
    - `steps` (**1..5** items): `{ id, label?, tag? (<= 12), title (<= 16), description? (<= 32), metricLabel? (<= 14), metricValue? (<= 14), highlighted?, emphasis? }`
 4. **`compare`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `slots`: `{ left: Column, right: Column }`
@@ -98,6 +105,7 @@ Every scene shares common top-level fields:
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `language`: `"typescript" | "javascript" | "python" | "go" | "rust" | "sql" | "bash" | "json" | "yaml"`, `filename?`
    - `code`: max **16 lines**, max **72 chars per line**
    - `highlights`: `[{ id, lines: [startLine, endLine], tag? (<= 16), metric? (<= 14), label? (<= 24), description? (<= 52), emphasis? }]` (`1 <= startLine <= endLine <= lineCount`)
+   - `points?` (**0..5** side/bottom callout points without requiring line ranges): `[{ id, badge? (<= 4), title? (<= 18), text (<= 36), emphasis? }]`
    - `footerNote?`: `{ label (<= 20), value (<= 16) }`
 6. **`metrics`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42)
@@ -105,12 +113,12 @@ Every scene shares common top-level fields:
    - `contextItems?` (**0..4** items): `[{ label (<= 14), value (<= 24) }]`
 7. **`media`**
    - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24)
-   - `points` (**0..4** items): `[{ id, badge? (<= 4), title? (<= 18), text (<= 26), emphasis? }]`
-   - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", uploadId?, path?, fallbackText? }]`
+   - `points` (**0..6** items): `[{ id, badge? (<= 4), title? (<= 18), text (<= 26), emphasis?, regionZoom? }]`
+   - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", fit?: "cover" | "contain", uploadId?, path?, fallbackText? }]`
      - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`).
-     - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal).
+     - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal). Set `fit: "contain"` for diagrams/screenshots so edges are never cropped.
 8. **`chart`**
-   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `unit?` (<= 8), `sourceNote?` (<= 24)
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `scaleType?`: `"linear" | "log"` (`bar`/`line` only; requires all values `> 0`), `valueFormat?`: `"auto" | "raw" | "compact" | "percent" | "wan" | "yi"`, `referenceLine?`: `{ value: number, label? (<= 18), tone?: "primary" | "secondary" | "positive" | "negative" }`, `unit?` (<= 8), `sourceNote?` (<= 24)
    - `series` (**1..3** for `bar`/`line`, **1** for `pie`/`funnel`): `[{ id, name (<= 14), tone?: "primary" | "secondary" | "positive" }]`
    - `data` (**2..8** for `bar`/`line`, **2..6** for `pie`, **3..6** for `funnel`): `[{ id, label (<= 12), values: number[] (length === series.length), annotation? (<= 14), highlighted?, emphasis? }]`
    - `insights?` (**0..2**): `[{ id, label (<= 14), value (<= 16), emphasis? }]`
@@ -214,7 +222,33 @@ Creates a project directly in the workspace from a show motion script (`DraftIR`
 ```
 
 - `assets` is included when image files are extracted from a ZIP upload.
-- `project.status` is `"ready_for_review"` when `validation.valid === true`, or `"validation_failed"` when issues exist (the project is still created so issues can be fixed in the workbench).
-- Recommended flow for external tools: call `POST /api/validate` to verify `valid === true` (fixing any reported `issues`), then call `POST /api/projects` (JSON or ZIP) to create the project.
+- `assetWarnings` is included if any `local-upload` asset points to a missing file or unknown `uploadId`.
+- If an explicit `slug` already exists on disk or in SQLite, `POST /api/projects` fails fast with **`409 Conflict`** (`code: "E_SLUG_CONFLICT"`).
+- `project.status` is `"ready_for_review"` when `validation.valid === true`, or `"validation_failed"` when issues exist (the project is still created so issues can be fixed).
+
+### 7.4 Visual Still-Frame Preview (`POST /api/preview` & Project Scene Preview)
+
+External agents and tools can render any single scene to PNG without waiting for TTS synthesis or full video rendering:
+
+- **Stateless Draft Preview**: `POST /api/preview`
+  - Body: `{ "draftIR": <show-motion-script>, "sceneId"?: string, "sceneIndex"?: number, "frameMode"?: "start" | "mid" | "end", "frame"?: number, "showCaptions"?: boolean, "format"?: "png" | "json", "projectId"?: string }` (or pass `<show-motion-script>` directly).
+  - Returns `image/png` (with `X-Scene-Id`, `X-Scene-Frame`, `X-Width`, `X-Height`, `X-Validation-Valid` headers) or `{ imageBase64, ... }` when `format: "json"`.
+- **Project Scene Preview**: `GET` or `POST /api/projects/:id/scenes/:sceneId/preview`
+  - Query or JSON body params: `frameMode` (`"end"` default, `"start"`, `"mid"`), `frame`, `showCaptions` / `captions`, `hydrated` (`"auto"` default uses real hydrated assets if current + resolves local uploads, or `"mock"`), `format` (`"png"` | `"json"`).
+  - `POST` also accepts `{ "scene": <DraftScene> }` or `{ "draftIR": <DraftIR> }` to preview candidate edits in the project's asset/brandKit context before saving.
+
+### 7.5 Project-Level Inspection, Modification & Fail-Fast Hydration/Render
+
+Agents have full parity with the Web Workbench for inspecting and editing projects:
+
+- **Inspect**: `GET /api/projects/:id`, `GET /api/projects/:id/scenes/:sceneId`, `GET /api/projects/:id/assets`, `GET /api/projects/:id/uploads`, `GET /api/projects/:id/files`
+- **Modify**:
+  - `PATCH /api/projects/:id/draft` (replace full `draftIR`)
+  - `PATCH /api/projects/:id/meta` (update `meta` fields such as `width`, `height`, `theme`, `voice`, `sfxEnabled`, `brandKit`)
+  - `PATCH /api/projects/:id/scenes/:sceneId` (update/patch a single scene), `POST /api/projects/:id/scenes` (insert scene), `DELETE /api/projects/:id/scenes/:sceneId`
+  - `POST /api/projects/:id/uploads` (upload local image/video)
+- **Hydrate & Render (Fail-Fast)**:
+  - `POST /api/projects/:id/hydrate`, `POST /api/projects/:id/scenes/:sceneId/hydrate`, `POST /api/projects/:id/render`
+  - Full hydration (`hydrate`) and rendering (`render`) **fail-fast** by default if any scene asset has `status: "degraded"` (missing `local-upload` file, failed `ai-image`, or empty `mermaid`). Pass `{ "allowDegraded": true }` only if you explicitly want to render fallback placeholder cards.
 
 For the compiled JSON Schema, read [references/show-motion-script.schema.json](./references/show-motion-script.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).

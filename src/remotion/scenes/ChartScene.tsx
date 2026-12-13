@@ -5,7 +5,10 @@ import type {
   BrandKitConfig,
   ChartContent,
   ChartDataItem,
+  ChartReferenceLineTone,
+  ChartScaleType,
   ChartSeries,
+  ChartValueFormat,
   VisualCue,
 } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
@@ -76,29 +79,122 @@ function getSlicePalette(theme: ThemeTokens): string[] {
   ];
 }
 
-function formatNumber(n: number, compact = false): string {
+function formatTrimmed(val: number, decimals = 1): string {
+  const rounded = Number(val.toFixed(decimals));
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+function formatNumber(
+  n: number,
+  compact = false,
+  valueFormat: ChartValueFormat = "auto",
+): string {
   if (!Number.isFinite(n)) return "0";
   const abs = Math.abs(n);
-  if (compact) {
-    if (abs >= 1_000_000) {
-      return `${Number((n / 1_000_000).toFixed(1))}M`;
+
+  if (valueFormat === "percent") {
+    const numStr = Number.isInteger(n)
+      ? n.toLocaleString("en-US")
+      : Number(n.toFixed(2)).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return `${numStr}%`;
+  }
+
+  if (valueFormat === "wan") {
+    if (abs >= 10_000) {
+      return `${formatTrimmed(n / 10_000, 2)}万`;
+    }
+  } else if (valueFormat === "yi") {
+    if (abs >= 100_000_000) {
+      return `${formatTrimmed(n / 100_000_000, 2)}亿`;
     }
     if (abs >= 10_000) {
-      return `${Number((n / 1_000).toFixed(1))}K`;
+      return `${formatTrimmed(n / 10_000, 1)}万`;
+    }
+  } else if (valueFormat === "compact" || (valueFormat === "auto" && compact)) {
+    if (valueFormat === "compact" && abs >= 1_000_000_000) {
+      return `${formatTrimmed(n / 1_000_000_000, 1)}B`;
+    }
+    if (abs >= 1_000_000) {
+      return `${formatTrimmed(n / 1_000_000, 1)}M`;
+    }
+    if (abs >= (valueFormat === "compact" ? 1_000 : 10_000)) {
+      return `${formatTrimmed(n / 1_000, 1)}K`;
     }
   }
+
   if (Number.isInteger(n)) return n.toLocaleString("en-US");
   const rounded = Number(n.toFixed(2));
   return rounded.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function formatValueWithUnit(
+  n: number,
+  content: ChartContent,
+  compact = false,
+): string {
+  const fmt = content.valueFormat ?? "auto";
+  const base = formatNumber(n, compact, fmt);
+  if (!content.unit) return base;
+  if (fmt === "percent" && content.unit.trim() === "%") return base;
+  return `${base}${content.unit}`;
+}
+
+function resolveReferenceLineColor(
+  tone: ChartReferenceLineTone | undefined,
+  theme: ThemeTokens,
+): string {
+  if (tone === "secondary") return theme.accentSecondary;
+  if (tone === "positive") return theme.accentPositive;
+  if (tone === "negative") return theme.accentNegative;
+  return theme.accentPrimary;
 }
 
 interface NiceScale {
   min: number;
   max: number;
   ticks: number[];
+  isLog: boolean;
+  valToRatio: (v: number) => number;
 }
 
-function computeNiceScale(values: number[], targetTickCount = 5): NiceScale {
+function computeChartScale(
+  values: number[],
+  scaleType: ChartScaleType = "linear",
+  targetTickCount = 5,
+): NiceScale {
+  if (scaleType === "log") {
+    const positives = values.filter((v) => Number.isFinite(v) && v > 0);
+    const minVal = positives.length > 0 ? Math.min(...positives) : 1;
+    const maxVal = positives.length > 0 ? Math.max(...positives) : 10;
+    const minExp = Math.floor(Math.log10(minVal));
+    let maxExp = Math.ceil(Math.log10(maxVal));
+    if (maxExp <= minExp) {
+      maxExp = minExp + 1;
+    }
+    const ticks: number[] = [];
+    const spanExp = maxExp - minExp;
+    for (let e = minExp; e <= maxExp; e++) {
+      ticks.push(Number(Math.pow(10, e).toPrecision(10)));
+      if (spanExp <= 2 && e < maxExp) {
+        const mid = Number((2 * Math.pow(10, e)).toPrecision(10));
+        const high = Number((5 * Math.pow(10, e)).toPrecision(10));
+        ticks.push(mid, high);
+      }
+    }
+    const min = Math.pow(10, minExp);
+    const max = Math.pow(10, maxExp);
+    return {
+      min,
+      max,
+      ticks,
+      isLog: true,
+      valToRatio: (v: number) => {
+        const clamped = Math.max(min, v);
+        return (Math.log10(clamped) - minExp) / Math.max(1e-6, maxExp - minExp);
+      },
+    };
+  }
+
   let rawMin = Math.min(0, ...values);
   let rawMax = Math.max(0, ...values);
   if (rawMin === rawMax) {
@@ -121,7 +217,14 @@ function computeNiceScale(values: number[], targetTickCount = 5): NiceScale {
     const val = Number((min + i * step).toFixed(6));
     ticks.push(val);
   }
-  return { min, max, ticks };
+  const span = Math.max(1e-6, max - min);
+  return {
+    min,
+    max,
+    ticks,
+    isLog: false,
+    valToRatio: (v: number) => (v - min) / span,
+  };
 }
 
 function describeDonutSlice(
@@ -256,11 +359,14 @@ const BarChartSvg: React.FC<CartesianRendererProps> = ({
   const plotW = vw - padL - padR;
   const plotH = vh - padT - padB;
 
-  const allValues = content.data.flatMap((d) => d.values);
-  const scale = computeNiceScale(allValues, 5);
-  const span = Math.max(1e-6, scale.max - scale.min);
-  const valToY = (v: number) => padT + ((scale.max - v) / span) * plotH;
-  const zeroY = valToY(0);
+  const allValues = [
+    ...content.data.flatMap((d) => d.values),
+    ...(content.referenceLine ? [content.referenceLine.value] : []),
+  ];
+  const scale = computeChartScale(allValues, content.scaleType ?? "linear", 5);
+  const valToY = (v: number) => padT + (1 - scale.valToRatio(v)) * plotH;
+  const zeroY = scale.isLog ? padT + plotH : valToY(0);
+  const valueFmt = content.valueFormat ?? "auto";
 
   const nData = content.data.length;
   const nSeries = content.series.length;
@@ -302,7 +408,7 @@ const BarChartSvg: React.FC<CartesianRendererProps> = ({
               fontFamily={theme.fontMono}
               fontSize={14}
             >
-              {formatNumber(tick, true)}
+              {formatNumber(tick, valueFmt === "auto", valueFmt)}
             </text>
           </g>
         );
@@ -376,8 +482,9 @@ const BarChartSvg: React.FC<CartesianRendererProps> = ({
                         extrapolateRight: "clamp",
                       })}
                     >
-                      {formatNumber(rawVal, nSeries > 1)}
-                      {nSeries === 1 && content.unit ? content.unit : ""}
+                      {nSeries === 1
+                        ? formatValueWithUnit(rawVal, content, false)
+                        : formatNumber(rawVal, true, valueFmt)}
                     </text>
                   )}
                 </g>
@@ -432,6 +539,51 @@ const BarChartSvg: React.FC<CartesianRendererProps> = ({
           </g>
         );
       })}
+
+      {/* Reference / Baseline Line */}
+      {content.referenceLine && (() => {
+        const ref = content.referenceLine;
+        const refY = valToY(ref.value);
+        const refColor = resolveReferenceLineColor(ref.tone, theme);
+        const labelText = ref.label
+          ? `${ref.label} (${formatValueWithUnit(ref.value, content, false)})`
+          : formatValueWithUnit(ref.value, content, false);
+        const pillW = Math.min(240, labelText.length * 10 + 20);
+        return (
+          <g>
+            <line
+              x1={padL}
+              y1={refY}
+              x2={vw - padR}
+              y2={refY}
+              stroke={refColor}
+              strokeWidth={2}
+              strokeDasharray="7 5"
+            />
+            <rect
+              x={vw - padR - pillW - 6}
+              y={Math.max(padT + 2, refY - 24)}
+              width={pillW}
+              height={20}
+              rx={10}
+              fill={theme.bgElevated}
+              stroke={refColor}
+              strokeWidth={1.2}
+            />
+            <text
+              x={vw - padR - pillW / 2 - 6}
+              y={Math.max(padT + 16, refY - 10)}
+              textAnchor="middle"
+              fill={refColor}
+              fontFamily={theme.fontMono}
+              fontSize={11.5}
+              fontWeight={700}
+            >
+              {labelText}
+            </text>
+          </g>
+        );
+      })()}
     </svg>
   );
 };
@@ -456,11 +608,16 @@ const LineChartSvg: React.FC<CartesianRendererProps> = ({
   const plotW = vw - padL - padR;
   const plotH = vh - padT - padB;
 
-  const allValues = content.data.flatMap((d) => d.values);
-  const scale = computeNiceScale(allValues, 5);
-  const span = Math.max(1e-6, scale.max - scale.min);
-  const valToY = (v: number) => padT + ((scale.max - v) / span) * plotH;
-  const baselineY = valToY(Math.max(scale.min, Math.min(scale.max, 0)));
+  const allValues = [
+    ...content.data.flatMap((d) => d.values),
+    ...(content.referenceLine ? [content.referenceLine.value] : []),
+  ];
+  const scale = computeChartScale(allValues, content.scaleType ?? "linear", 5);
+  const valToY = (v: number) => padT + (1 - scale.valToRatio(v)) * plotH;
+  const baselineY = scale.isLog
+    ? padT + plotH
+    : valToY(Math.max(scale.min, Math.min(scale.max, 0)));
+  const valueFmt = content.valueFormat ?? "auto";
 
   const nData = content.data.length;
   const xForIndex = (idx: number) =>
@@ -526,7 +683,7 @@ const LineChartSvg: React.FC<CartesianRendererProps> = ({
               fontFamily={theme.fontMono}
               fontSize={14}
             >
-              {formatNumber(tick, true)}
+              {formatNumber(tick, valueFmt === "auto", valueFmt)}
             </text>
           </g>
         );
@@ -567,6 +724,51 @@ const LineChartSvg: React.FC<CartesianRendererProps> = ({
           </g>
         );
       })}
+
+      {/* Reference / Baseline Line */}
+      {content.referenceLine && (() => {
+        const ref = content.referenceLine;
+        const refY = valToY(ref.value);
+        const refColor = resolveReferenceLineColor(ref.tone, theme);
+        const labelText = ref.label
+          ? `${ref.label} (${formatValueWithUnit(ref.value, content, false)})`
+          : formatValueWithUnit(ref.value, content, false);
+        const pillW = Math.min(240, labelText.length * 10 + 20);
+        return (
+          <g>
+            <line
+              x1={padL}
+              y1={refY}
+              x2={vw - padR}
+              y2={refY}
+              stroke={refColor}
+              strokeWidth={2}
+              strokeDasharray="7 5"
+            />
+            <rect
+              x={vw - padR - pillW - 6}
+              y={Math.max(padT + 2, refY - 24)}
+              width={pillW}
+              height={20}
+              rx={10}
+              fill={theme.bgElevated}
+              stroke={refColor}
+              strokeWidth={1.2}
+            />
+            <text
+              x={vw - padR - pillW / 2 - 6}
+              y={Math.max(padT + 16, refY - 10)}
+              textAnchor="middle"
+              fill={refColor}
+              fontFamily={theme.fontMono}
+              fontSize={11.5}
+              fontWeight={700}
+            >
+              {labelText}
+            </text>
+          </g>
+        );
+      })()}
 
       {/* Series Paths & Points */}
       {content.series.map((s, sIdx) => {
@@ -660,8 +862,9 @@ const LineChartSvg: React.FC<CartesianRendererProps> = ({
                       fontWeight={p.isEmphasized ? 700 : 600}
                       opacity={dotProg}
                     >
-                      {formatNumber(p.val, content.series.length > 1)}
-                      {content.series.length === 1 && content.unit ? content.unit : ""}
+                      {content.series.length === 1
+                        ? formatValueWithUnit(p.val, content, false)
+                        : formatNumber(p.val, true, valueFmt)}
                     </text>
                   )}
                   {sIdx === 0 &&
@@ -847,7 +1050,7 @@ const PieChartView: React.FC<{
           >
             {activeMarked
               ? `${(activeMarked.share * 100).toFixed(1)}%`
-              : `${formatNumber(total)}${content.unit ?? ""}`}
+              : formatValueWithUnit(total, content)}
           </text>
           {activeMarked && (
             <text
@@ -858,8 +1061,7 @@ const PieChartView: React.FC<{
               fontFamily={theme.fontMono}
               fontSize={14}
             >
-              {formatNumber(activeMarked.val)}
-              {content.unit ?? ""}
+              {formatValueWithUnit(activeMarked.val, content)}
             </text>
           )}
         </svg>
@@ -951,8 +1153,7 @@ const PieChartView: React.FC<{
                   {(sl.share * 100).toFixed(1)}%
                 </div>
                 <div style={{ fontSize: s(13), color: theme.textMuted }}>
-                  {formatNumber(sl.val)}
-                  {content.unit ?? ""}
+                  {formatValueWithUnit(sl.val, content)}
                 </div>
               </div>
             </div>
@@ -1068,8 +1269,7 @@ const FunnelChartSvg: React.FC<{
               fontSize={isPortrait ? 18 : 20}
               fontWeight={800}
             >
-              {formatNumber(val)}
-              {content.unit ?? ""}
+              {formatValueWithUnit(val, content)}
             </text>
 
             {/* Right Conversion Rate + Annotation */}

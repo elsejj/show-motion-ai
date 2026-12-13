@@ -219,6 +219,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -265,8 +272,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -394,6 +410,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -440,8 +463,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -577,6 +609,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -623,8 +662,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -806,6 +854,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -852,8 +907,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -1139,6 +1203,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -1185,8 +1256,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -1308,6 +1388,63 @@
                       "additionalProperties": false
                     }
                   },
+                  "points": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                        },
+                        "badge": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "emphasis": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                            },
+                            "mark": {
+                              "type": "string",
+                              "enum": [
+                                "highlight",
+                                "underline",
+                                "circle",
+                                "zoom"
+                              ]
+                            },
+                            "targetText": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "mark"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "footerNote": {
                     "type": "object",
                     "properties": {
@@ -1390,6 +1527,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -1436,8 +1580,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -1633,6 +1786,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -1679,8 +1839,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -1728,7 +1897,7 @@
                     "minLength": 1
                   },
                   "points": {
-                    "maxItems": 4,
+                    "maxItems": 6,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -1885,6 +2054,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -1931,8 +2107,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"
@@ -1964,6 +2149,49 @@
                       "pie",
                       "funnel"
                     ]
+                  },
+                  "scaleType": {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "log"
+                    ]
+                  },
+                  "valueFormat": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "raw",
+                      "compact",
+                      "percent",
+                      "wan",
+                      "yi"
+                    ]
+                  },
+                  "referenceLine": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "number"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tone": {
+                        "type": "string",
+                        "enum": [
+                          "primary",
+                          "secondary",
+                          "positive",
+                          "negative"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "additionalProperties": false
                   },
                   "unit": {
                     "type": "string",
@@ -2188,6 +2416,13 @@
                         "9:16"
                       ]
                     },
+                    "fit": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "contain"
+                      ]
+                    },
                     "uploadId": {
                       "type": "string",
                       "minLength": 1
@@ -2234,8 +2469,17 @@
                 }
               },
               "narration": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
+              },
+              "holdAfterMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15000
+              },
+              "minDurationMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 30000
               },
               "notes": {
                 "type": "string"

@@ -46,7 +46,7 @@ export interface MediaSceneProps {
   brandKit?: BrandKitConfig;
 }
 
-const POINT_BADGE_LETTERS = ["A", "B", "C", "D"];
+const POINT_BADGE_LETTERS = ["A", "B", "C", "D", "E", "F"];
 
 export interface RegionZoomCameraState {
   scale: number;
@@ -413,7 +413,7 @@ const AssetVisualFrame: React.FC<{
                     style={{
                       width: "100%",
                       height: "100%",
-                      objectFit: isMermaid ? "contain" : "cover",
+                      objectFit: isMermaid ? "contain" : (assetReq?.fit ?? "cover"),
                       borderRadius: isMermaid ? s(vf.mermaidRadius) : 0,
                     }}
                   />
@@ -627,13 +627,26 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
     />
   );
 
+  const useHeroGrid = isHero && !isPortrait && content.points.length >= 4;
+  const effectiveListGap =
+    content.points.length >= 5
+      ? Math.round(s(ptTheme.listGap) * 0.6)
+      : s(ptTheme.listGap);
+
   const pointsNode = (
     <div
       style={{
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        gap: s(ptTheme.listGap),
+        display: useHeroGrid ? "grid" : "flex",
+        ...(useHeroGrid
+          ? {
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: `${Math.round(s(ptTheme.listGap) * 0.7)}px ${s(24)}px`,
+            }
+          : {
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: effectiveListGap,
+            }),
       }}
     >
       {content.points.map((pt, idx) => {

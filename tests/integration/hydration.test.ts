@@ -17,6 +17,7 @@ import {
   hydrateProject,
   hydrateSingleScene,
 } from "../../src/server/services/scene-hydrator";
+import { RenderService } from "../../src/server/services/render-service";
 import { composeImagePrompt } from "../../src/server/services/asset-hydrator";
 import { generateDraftIR } from "../../src/server/services/script-generator";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
@@ -345,4 +346,80 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
     expect(res4.stats.sceneCacheHits).toBe(draft.scenes.length);
     expect(capturedPrompts).toHaveLength(2);
   }, 20_000);
+
+  test("hydrateProject and RenderService.renderRawVideo fail-fast on degraded assets unless allowDegraded is true", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-failfast-"));
+    const config = loadConfig({
+      WORKSPACE_DIR: dir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+    });
+    const workspace = new WorkspaceService(dir);
+    await workspace.ensureInitialized();
+    const db = openWorkspaceDatabase(dir);
+    cleanupQueue.push(async () => {
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    const deps = {
+      config,
+      workspace,
+      storage: new LocalStorageAdapter(workspace),
+      cacheRepo: new CacheRepository(db),
+      uploadRepo: new UploadRepository(db),
+      ttsProvider: new MockTTSProvider(),
+      aligner: null,
+      imageProvider: new MockImageProvider(),
+    };
+
+    const gen = await generateDraftIR({
+      outline: "# Fail-Fast Test",
+      llm: new MockLLMProvider(),
+    });
+    const draft = gen.draftIR;
+    if (draft.scenes[6]?.type === "media") {
+      draft.scenes[6].assets = [
+        {
+          id: "arch_diagram",
+          kind: "local-upload",
+          prompt: "missing image",
+          path: "assets/does-not-exist.png",
+        },
+      ];
+    }
+
+    const { meta } = await workspace.createProjectDir({
+      id: "proj_ff",
+      title: draft.meta.title,
+      sourceMarkdown: "# Fail-Fast",
+      draftIR: draft,
+      status: "ready_for_review",
+    });
+
+    await expect(
+      hydrateProject(deps, {
+        projectId: meta.id,
+        projectSlug: meta.slug,
+        draftIR: draft,
+      }),
+    ).rejects.toThrow("Asset hydration failed");
+
+    const allowed = await hydrateProject(deps, {
+      projectId: meta.id,
+      projectSlug: meta.slug,
+      draftIR: draft,
+      allowDegraded: true,
+    });
+    expect(allowed.stats.assetDegraded).toBe(1);
+
+    const renderService = new RenderService(config, workspace);
+    await expect(
+      renderService.renderRawVideo({
+        finalIR: allowed.finalIR,
+        rawMp4Path: path.join(dir, "out.mp4"),
+      }),
+    ).rejects.toThrow("Asset hydration failed (1 degraded)");
+  });
 });

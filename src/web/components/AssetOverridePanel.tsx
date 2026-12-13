@@ -10,6 +10,7 @@ import {
 import React, { useId, useRef, useState } from "react";
 import type {
   AssetAspectRatio,
+  AssetFitMode,
   AssetKind,
   AssetRequest,
   MediaDraftScene,
@@ -602,7 +603,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <div className="space-y-1">
           <Label htmlFor={`asset-kind-${scene.id}`} className="text-xs">
             资产类型
@@ -635,6 +636,23 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
             <option value="4:3">4:3</option>
             <option value="1:1">1:1</option>
             <option value="9:16">9:16</option>
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`asset-fit-${scene.id}`} className="text-xs">
+            缩放裁切 (fit)
+          </Label>
+          <select
+            id={`asset-fit-${scene.id}`}
+            value={asset.fit ?? "cover"}
+            onChange={(e) =>
+              patchAsset({ fit: e.target.value as AssetFitMode })
+            }
+            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+          >
+            <option value="cover">cover 铺满</option>
+            <option value="contain">contain 完整</option>
           </select>
         </div>
       </div>

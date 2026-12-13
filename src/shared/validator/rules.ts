@@ -124,6 +124,12 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
         const hostText = [hl.label, hl.description].filter(Boolean).join(" ");
         addMark(hl.emphasis, hostText, hlPath);
       });
+      scene.content.points?.forEach((pt, idx) => {
+        const ptPath = `${prefix}.content.points[${idx}]`;
+        addShow(pt.id, `${ptPath}.id`);
+        const hostText = [pt.title, pt.text].filter(Boolean).join(" ");
+        addMark(pt.emphasis, hostText, ptPath);
+      });
       break;
     }
     case "metrics": {
@@ -238,13 +244,23 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
   }
 
   const narrationLen = weightedLength(parsed.cleanText);
-  if (parsed.segments.length === 0 || narrationLen < 15 || narrationLen > 160) {
+  const hasExplicitTiming =
+    (scene.minDurationMs !== undefined && scene.minDurationMs >= 500) ||
+    (scene.holdAfterMs !== undefined && scene.holdAfterMs > 0) ||
+    parsed.leadingPauseMs >= 500 ||
+    parsed.totalPauseMs >= 500;
+  if (
+    narrationLen > 160 ||
+    (!hasExplicitTiming && (parsed.segments.length === 0 || narrationLen < 15))
+  ) {
     issues.push({
       code: "E_NARRATION_PACE",
       sceneIndex,
       sceneId,
       fieldPath: `${prefix}.narration`,
-      message: `Narration clean text weighted length (${narrationLen}) must be within [15, 160]`,
+      message: hasExplicitTiming
+        ? `Narration clean text weighted length (${narrationLen}) exceeds maximum (160)`
+        : `Narration clean text weighted length (${narrationLen}) must be within [15, 160] (or set minDurationMs / holdAfterMs / [pause:>=500ms] for short keynote pacing)`,
       currentValue: parsed.cleanText,
     });
   }
@@ -834,6 +850,48 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           `Code highlight ${idx + 1} description`,
         );
       });
+      if (scene.content.points && scene.content.points.length > 5) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.points`,
+          message: `Code points count (${scene.content.points.length}) exceeds maximum 5`,
+          currentValue: scene.content.points.length,
+        });
+      }
+      scene.content.points?.forEach((pt, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.points[${idx}].badge`,
+          pt.badge,
+          4,
+          `Code point ${idx + 1} badge`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.points[${idx}].title`,
+          pt.title,
+          18,
+          `Code point ${idx + 1} title`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.points[${idx}].text`,
+          pt.text,
+          36,
+          `Code point ${idx + 1} text`,
+        );
+      });
       break;
     }
     case "metrics": {
@@ -1025,13 +1083,13 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         24,
         "Media captionTag",
       );
-      if (scene.content.points.length > 4) {
+      if (scene.content.points.length > 6) {
         issues.push({
           code: "E_OVERFLOW_SLOTS",
           sceneIndex,
           sceneId,
           fieldPath: `${prefix}.content.points`,
-          message: `Media points count (${scene.content.points.length}) exceeds maximum 4`,
+          message: `Media points count (${scene.content.points.length}) exceeds maximum 6`,
           currentValue: scene.content.points.length,
         });
       }
@@ -1094,7 +1152,8 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       break;
     }
     case "chart": {
-      const { chartType, series, data, insights } = scene.content;
+      const { chartType, scaleType, referenceLine, series, data, insights } =
+        scene.content;
       checkMaxWeighted(
         issues,
         "E_OVERFLOW_TITLE",
@@ -1248,12 +1307,65 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
               message: `Chart type "${chartType}" requires non-negative values (got ${val})`,
               currentValue: val,
             });
+          } else if (scaleType === "log" && val <= 0) {
+            issues.push({
+              code: "E_SCHEMA",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${dp}.values[${vIdx}]`,
+              message: `Logarithmic chart scale requires positive values > 0 (got ${val})`,
+              currentValue: val,
+            });
           }
           if (chartType === "pie" && vIdx === 0 && typeof val === "number" && Number.isFinite(val)) {
             pieTotal += val;
           }
         });
       });
+
+      if (scaleType === "log" && chartType !== "bar" && chartType !== "line") {
+        issues.push({
+          code: "E_SCHEMA",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.scaleType`,
+          message: `Chart scaleType "log" is only supported for "bar" and "line" charts`,
+          currentValue: scaleType,
+        });
+      }
+
+      if (referenceLine) {
+        if (chartType !== "bar" && chartType !== "line") {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.referenceLine`,
+            message: `Chart referenceLine is only supported for "bar" and "line" charts`,
+            currentValue: referenceLine,
+          });
+        }
+        if (scaleType === "log" && referenceLine.value <= 0) {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.referenceLine.value`,
+            message: `Chart referenceLine value must be > 0 when scaleType is "log"`,
+            currentValue: referenceLine.value,
+          });
+        }
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.referenceLine.label`,
+          referenceLine.label,
+          18,
+          "Chart referenceLine label",
+        );
+      }
 
       if (chartType === "pie" && data.length >= 2 && pieTotal <= 0) {
         issues.push({

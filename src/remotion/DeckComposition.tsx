@@ -33,6 +33,8 @@ import {
 export type DeckCompositionProps = {
   ir: FinalIR;
   previewShowCaptions?: boolean;
+  sceneIndexOverride?: number;
+  totalScenesOverride?: number;
 };
 
 function mapPresentation(
@@ -214,6 +216,8 @@ const getSceneAudioDurationInFrames = (
 export const DeckComposition: React.FC<DeckCompositionProps> = ({
   ir,
   previewShowCaptions = false,
+  sceneIndexOverride,
+  totalScenesOverride,
 }) => {
   useRemotionFonts();
   const theme = getThemeTokens(ir.meta.theme, ir.meta.brandKit);
@@ -243,8 +247,8 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                   width={ir.meta.width}
                   height={ir.meta.height}
                   burnCaptions={showCaptions}
-                  sceneIndex={index}
-                  totalScenes={ir.scenes.length}
+                  sceneIndex={sceneIndexOverride ?? index}
+                  totalScenes={totalScenesOverride ?? ir.scenes.length}
                   deckTitle={ir.meta.title}
                   brandKit={ir.meta.brandKit}
                 />

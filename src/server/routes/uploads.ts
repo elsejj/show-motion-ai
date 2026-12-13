@@ -3,6 +3,30 @@ import path from "node:path";
 import type { AppContext } from "../app-context";
 import { probeMediaInfo } from "../services/ffmpeg-post";
 
+export async function handleListProjectUploads(
+  ctx: AppContext,
+  idOrSlug: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const uploads = ctx.uploadRepo.listByProject(project.id).map((u) => ({
+    uploadId: u.id,
+    originalName: u.original_name,
+    mimeType: u.mime_type,
+    width: u.width,
+    height: u.height,
+    durationSec: u.duration_sec ?? null,
+    sizeBytes: u.size_bytes,
+    url: ctx.storage.getPublicOrProxyUrl(u.file_path),
+    createdAt: u.created_at,
+  }));
+
+  return Response.json({ uploads });
+}
+
 export async function handleUploadAsset(
   ctx: AppContext,
   idOrSlug: string,

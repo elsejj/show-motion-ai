@@ -16,17 +16,28 @@ import {
   handleRetryProject,
   handleRewriteScene,
 } from "./pipeline";
+import { handlePreviewDraft, handlePreviewProjectScene } from "./preview";
 import {
   handleCreateProject,
+  handleCreateProjectScene,
   handleDeleteProject,
+  handleDeleteProjectScene,
   handleGetProject,
+  handleGetProjectAssets,
   handleGetProjectFiles,
+  handleGetProjectScene,
   handleListProjects,
   handlePatchProjectDraft,
+  handlePatchProjectMeta,
+  handlePatchProjectScene,
   handleValidateDraftIR,
 } from "./projects";
 import { serveSafeMediaRequest } from "./static-media";
-import { handleListBgm, handleUploadAsset } from "./uploads";
+import {
+  handleListBgm,
+  handleListProjectUploads,
+  handleUploadAsset,
+} from "./uploads";
 import {
   handleDeleteBrandKit,
   handleGetWorkspace,
@@ -129,9 +140,12 @@ export async function handleApiRequest(
       return await handleCancelJob(ctx, decodeURIComponent(match[1]!));
     }
 
-    // Schema validation
+    // Schema validation & stateless still preview
     if (method === "POST" && pathname === "/api/validate") {
       return await handleValidateDraftIR(req);
+    }
+    if (method === "POST" && pathname === "/api/preview") {
+      return await handlePreviewDraft(ctx, url, req);
     }
 
     // Projects collection
@@ -157,6 +171,20 @@ export async function handleApiRequest(
       );
     }
 
+    match = /^\/api\/projects\/([^/]+)\/meta$/.exec(pathname);
+    if (match && method === "PATCH") {
+      return await handlePatchProjectMeta(
+        ctx,
+        decodeURIComponent(match[1]!),
+        req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/assets$/.exec(pathname);
+    if (match && method === "GET") {
+      return await handleGetProjectAssets(ctx, decodeURIComponent(match[1]!));
+    }
+
     match = /^\/api\/projects\/([^/]+)\/generate$/.exec(pathname);
     if (match && method === "POST") {
       return await handleGenerateProject(
@@ -177,7 +205,7 @@ export async function handleApiRequest(
 
     match = /^\/api\/projects\/([^/]+)\/render$/.exec(pathname);
     if (match && method === "POST") {
-      return await handleRenderProject(ctx, decodeURIComponent(match[1]!));
+      return await handleRenderProject(ctx, decodeURIComponent(match[1]!), req);
     }
 
     match = /^\/api\/projects\/([^/]+)\/retry$/.exec(pathname);
@@ -186,8 +214,32 @@ export async function handleApiRequest(
     }
 
     match = /^\/api\/projects\/([^/]+)\/uploads$/.exec(pathname);
+    if (match) {
+      const idOrSlug = decodeURIComponent(match[1]!);
+      if (method === "GET") return await handleListProjectUploads(ctx, idOrSlug);
+      if (method === "POST") return await handleUploadAsset(ctx, idOrSlug, req);
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/scenes$/.exec(pathname);
     if (match && method === "POST") {
-      return await handleUploadAsset(ctx, decodeURIComponent(match[1]!), req);
+      return await handleCreateProjectScene(
+        ctx,
+        decodeURIComponent(match[1]!),
+        req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/scenes\/([^/]+)\/preview$/.exec(
+      pathname,
+    );
+    if (match && (method === "GET" || method === "POST")) {
+      return await handlePreviewProjectScene(
+        ctx,
+        decodeURIComponent(match[1]!),
+        decodeURIComponent(match[2]!),
+        url,
+        req,
+      );
     }
 
     match = /^\/api\/projects\/([^/]+)\/scenes\/([^/]+)\/rewrite$/.exec(
@@ -213,6 +265,15 @@ export async function handleApiRequest(
         url,
         req,
       );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/scenes\/([^/]+)$/.exec(pathname);
+    if (match) {
+      const idOrSlug = decodeURIComponent(match[1]!);
+      const sceneId = decodeURIComponent(match[2]!);
+      if (method === "GET") return await handleGetProjectScene(ctx, idOrSlug, sceneId);
+      if (method === "PATCH") return await handlePatchProjectScene(ctx, idOrSlug, sceneId, req);
+      if (method === "DELETE") return await handleDeleteProjectScene(ctx, idOrSlug, sceneId);
     }
 
     match = /^\/api\/projects\/([^/]+)$/.exec(pathname);

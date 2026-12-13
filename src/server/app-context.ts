@@ -239,6 +239,7 @@ export class AppContext {
     const payload = JSON.parse(ctx.job.payload_json) as {
       forceRefresh?: boolean;
       autoRender?: boolean;
+      allowDegraded?: boolean;
     };
 
     try {
@@ -276,6 +277,7 @@ export class AppContext {
           projectSlug: project.slug,
           draftIR: draftRead.draftIR,
           force: payload.forceRefresh,
+          allowDegraded: payload.allowDegraded,
           onProgress: (completed, total, stats) => {
             const pct = Math.max(5, Math.min(98, Math.round((completed / total) * 95)));
             ctx.reportProgress(
@@ -295,7 +297,9 @@ export class AppContext {
           batchId: ctx.job.batch_id,
           pool: "render",
           type: "render",
-          payload: {},
+          payload: {
+            allowDegraded: Boolean(payload.allowDegraded),
+          },
         });
       }
     } catch (err) {
@@ -355,6 +359,14 @@ export class AppContext {
     const project = this.projectRepo.findById(ctx.job.project_id);
     if (!project) throw new Error(`Project "${ctx.job.project_id}" not found`);
 
+    const payload = (() => {
+      try {
+        return JSON.parse(ctx.job.payload_json) as { allowDegraded?: boolean };
+      } catch {
+        return {};
+      }
+    })();
+
     try {
       await this.setProjectStatus(project, "rendering");
       ctx.reportProgress(1, "render:preparing");
@@ -383,6 +395,7 @@ export class AppContext {
             projectId: project.id,
             projectSlug: project.slug,
             draftIR: draftRead.draftIR,
+            allowDegraded: payload.allowDegraded,
             onProgress: (completed, total, stats) => {
               const pct = Math.max(
                 2,
@@ -414,6 +427,7 @@ export class AppContext {
         finalIR,
         projectTitle: project.title,
         version: nextVersion,
+        allowDegraded: payload.allowDegraded,
         onProgress: (progress, stageMessage) => {
           const mapped = didHydrate
             ? Math.min(100, Math.round(20 + progress * 0.8))
@@ -477,6 +491,9 @@ export class AppContext {
   }
 
   async dispose(): Promise<void> {
+    if (this.renderService) {
+      await this.renderService.dispose();
+    }
     if (this.queue) {
       await this.queue.stop();
     }

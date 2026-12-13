@@ -88,6 +88,7 @@ const StepCard: React.FC<{
 
     if (isHorizontal) {
       const ht = st.horizontal;
+      const denseFive = isDenseLandscape;
       return (
         <RevealSlot id={step.id} cues={cues} style={{ height: "100%" }}>
           <EmphasisWrapper
@@ -99,7 +100,7 @@ const StepCard: React.FC<{
               backgroundColor: isHighlighted ? theme.bgElevated : theme.bgSurface,
               border: `1px solid ${isHighlighted ? theme.borderStrong : theme.borderSubtle}`,
               borderRadius: s(ht.cardRadius),
-              padding: s(ht.cardPadding),
+              padding: denseFive ? Math.round(s(ht.cardPadding) * 0.82) : s(ht.cardPadding),
               boxShadow: isHighlighted
                 ? `0 0 ${s(ht.cardHighlightGlowBlur)}px ${theme.glowPrimary}`
                 : undefined,
@@ -388,10 +389,10 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
 
   const isHorizontal =
     !isPortrait &&
-    (content.layout ?? "horizontal") === "horizontal" &&
-    content.steps.length <= 4;
-  const isDenseLandscape =
-    !isPortrait && !isHorizontal && content.steps.length >= 5;
+    (content.layout === "horizontal"
+      ? content.steps.length <= 5
+      : content.layout === undefined && content.steps.length <= 4);
+  const isDenseLandscape = !isPortrait && content.steps.length >= 5;
 
   const hasExplicitHighlight = content.steps.some((step) => Boolean(step.highlighted));
 
@@ -482,7 +483,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
               width: "100%",
               display: "grid",
               gridTemplateColumns: `repeat(${content.steps.length}, minmax(0, 1fr))`,
-              gap: s(ht.gridGap),
+              gap: isDenseLandscape ? Math.round(s(ht.gridGap) * 0.7) : s(ht.gridGap),
               alignItems: "stretch",
             }}
           >

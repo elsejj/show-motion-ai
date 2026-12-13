@@ -32,6 +32,8 @@ export type AssetKind = "ai-image" | "mermaid" | "local-upload";
 
 export type AssetAspectRatio = "16:9" | "4:3" | "1:1" | "9:16";
 
+export type AssetFitMode = "cover" | "contain";
+
 export type AlignmentSource =
   | "tts-native"
   | "forced-aligner"
@@ -195,6 +197,14 @@ export interface CodeFooterNote {
   value: string;
 }
 
+export interface CodePoint {
+  id: string;
+  badge?: string;
+  title?: string;
+  text: string;
+  emphasis?: EmphasisMark;
+}
+
 export interface CodeContent {
   badge?: string;
   title: string;
@@ -203,6 +213,7 @@ export interface CodeContent {
   filename?: string;
   code: string;
   highlights: CodeHighlight[];
+  points?: CodePoint[];
   footerNote?: CodeFooterNote;
 }
 
@@ -288,11 +299,32 @@ export interface ChartInsight {
   emphasis?: EmphasisMark;
 }
 
+export type ChartScaleType = "linear" | "log";
+
+export type ChartValueFormat =
+  | "auto"
+  | "raw"
+  | "compact"
+  | "percent"
+  | "wan"
+  | "yi";
+
+export type ChartReferenceLineTone = "primary" | "secondary" | "positive" | "negative";
+
+export interface ChartReferenceLine {
+  value: number;
+  label?: string;
+  tone?: ChartReferenceLineTone;
+}
+
 export interface ChartContent {
   badge?: string;
   title: string;
   subtitle?: string;
   chartType: ChartType;
+  scaleType?: ChartScaleType;
+  valueFormat?: ChartValueFormat;
+  referenceLine?: ChartReferenceLine;
   unit?: string;
   sourceNote?: string;
   series: ChartSeries[];
@@ -355,6 +387,7 @@ export interface AssetRequest {
   kind: AssetKind;
   prompt: string;
   aspectRatio?: AssetAspectRatio;
+  fit?: AssetFitMode;
   uploadId?: string;
   path?: string;
   fallbackText?: string;
@@ -370,6 +403,8 @@ export interface DraftSceneBase {
   transition: TransitionType;
   assets?: AssetRequest[];
   narration: string;
+  holdAfterMs?: number;
+  minDurationMs?: number;
   notes?: string;
 }
 

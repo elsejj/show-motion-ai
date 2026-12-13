@@ -241,6 +241,15 @@ export class WorkspaceService {
     }
   }
 
+  async hasProjectDir(slug: string): Promise<boolean> {
+    try {
+      await lstat(this.getProjectDir(slug));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async createProjectDir(input: {
     id: string;
     title: string;
@@ -250,6 +259,9 @@ export class WorkspaceService {
     status?: WorkspaceProjectStatus;
   }): Promise<{ meta: ProjectFileMeta; draftMtimeMs: number | null }> {
     await this.ensureInitialized();
+    if (input.slug && (await this.hasProjectDir(input.slug))) {
+      throw new Error(`Project directory for slug "${input.slug}" already exists`);
+    }
     const slug = input.slug ?? (await this.generateUniqueSlug(input.title));
     const paths = this.getProjectSubPaths(slug);
 

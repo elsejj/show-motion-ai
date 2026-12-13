@@ -58,16 +58,33 @@ export function computeTailPaddingFrames(
   );
 }
 
+export interface SceneTimingConstraints {
+  holdAfterMs?: number;
+  minDurationMs?: number;
+}
+
 export function computeSceneFrameMetrics(
   durationMs: number,
   transition: TransitionType,
   isLastScene: boolean,
   fps: number,
+  timing?: SceneTimingConstraints,
 ): SceneFrameMetrics {
   const leadInFrames = computeLeadInFrames(fps);
   const audioFrames = Math.max(1, Math.ceil((Math.max(0, durationMs) / 1000) * fps));
   const transitionDurationFrames = computeTransitionFrames(transition, isLastScene, fps);
-  const tailPaddingFrames = computeTailPaddingFrames(transitionDurationFrames, fps);
+  const baseTailPaddingFrames = computeTailPaddingFrames(transitionDurationFrames, fps);
+  const holdAfterFrames =
+    timing?.holdAfterMs !== undefined && timing.holdAfterMs > 0
+      ? Math.round((timing.holdAfterMs / 1000) * fps)
+      : 0;
+  const minTotalFrames =
+    timing?.minDurationMs !== undefined && timing.minDurationMs > 0
+      ? Math.ceil((timing.minDurationMs / 1000) * fps)
+      : 0;
+  const rawTotal = leadInFrames + audioFrames + holdAfterFrames + baseTailPaddingFrames;
+  const extraMinFrames = Math.max(0, minTotalFrames - rawTotal);
+  const tailPaddingFrames = baseTailPaddingFrames + holdAfterFrames + extraMinFrames;
   const durationInFrames = leadInFrames + audioFrames + tailPaddingFrames;
 
   return {
@@ -150,6 +167,9 @@ export function resolveMarkStyleForTarget(
       for (const hl of scene.content.highlights) {
         if (hl.id === targetId) return "highlight";
         if (hl.emphasis?.id === targetId) return hl.emphasis.mark;
+      }
+      for (const pt of scene.content.points ?? []) {
+        if (pt.emphasis?.id === targetId) return pt.emphasis.mark;
       }
       return "highlight";
     case "metrics":
@@ -358,6 +378,10 @@ export function computeDeckTimeline(
       scene.transition,
       isLast,
       fps,
+      {
+        holdAfterMs: scene.holdAfterMs,
+        minDurationMs: scene.minDurationMs,
+      },
     );
 
     const updated: FinalScene = {

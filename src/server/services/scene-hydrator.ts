@@ -9,8 +9,11 @@ import type { CacheRepository, UploadRepository } from "../db/repositories";
 import type { ForcedAligner } from "../providers/aligner";
 import type { ImageProvider } from "../providers/image";
 import type { TTSProvider } from "../providers/tts";
+import { NonRetryableError } from "../utils/errors";
+import { probeImageDimensions } from "../utils/image-probe";
 import { hydrateSceneAssets } from "./asset-hydrator";
 import { hydrateSceneAudio } from "./audio-hydrator";
+import { probeMediaInfo } from "./ffmpeg-post";
 import type { WorkspaceService } from "./workspace-service";
 
 export interface SceneHydrationDeps {
@@ -79,8 +82,15 @@ async function hydrateSceneCore(
   const isLastScene = sceneIndex === draftIR.scenes.length - 1;
   const contentHash = await computeSceneContentHash(draftIR.meta, draftScene);
 
+  const cacheHasDegraded = existingCache
+    ? Object.values(existingCache.resolvedAssets).some(
+        (a) => a.status === "degraded",
+      )
+    : false;
+
   if (
     !force &&
+    !cacheHasDegraded &&
     existingCache &&
     existingCache.hydrationState === "real" &&
     existingCache.contentHash === contentHash
@@ -132,6 +142,41 @@ async function hydrateSceneCore(
   };
 }
 
+export interface DegradedAssetDetail {
+  sceneId: string;
+  assetId: string;
+  kind: string;
+  errorMessage: string;
+}
+
+export function collectDegradedAssets(
+  scenes: FinalScene[],
+): DegradedAssetDetail[] {
+  const degraded: DegradedAssetDetail[] = [];
+  for (const scene of scenes) {
+    for (const asset of Object.values(scene.resolvedAssets)) {
+      if (asset.status === "degraded") {
+        degraded.push({
+          sceneId: scene.id,
+          assetId: asset.id,
+          kind: asset.kind,
+          errorMessage: asset.errorMessage ?? "Asset hydration degraded",
+        });
+      }
+    }
+  }
+  return degraded;
+}
+
+export function formatDegradedAssetError(details: DegradedAssetDetail[]): string {
+  const summary = details
+    .slice(0, 5)
+    .map((d) => `[${d.sceneId}.${d.assetId}] ${d.errorMessage}`)
+    .join("; ");
+  const more = details.length > 5 ? ` (+${details.length - 5} more)` : "";
+  return `Asset hydration failed (${details.length} degraded): ${summary}${more}`;
+}
+
 export async function hydrateSingleScene(
   deps: SceneHydrationDeps,
   input: {
@@ -144,6 +189,7 @@ export async function hydrateSingleScene(
 ): Promise<{
   scene: FinalScene;
   hydratedScenes: Record<string, FinalScene>;
+  degradedAssets: DegradedAssetDetail[];
 }> {
   const existingMap = await deps.workspace.readHydratedScenes(input.projectSlug);
   const target = input.draftIR.scenes[input.sceneIndex];
@@ -165,11 +211,12 @@ export async function hydrateSingleScene(
   return {
     scene: res.scene,
     hydratedScenes: updatedMap,
+    degradedAssets: collectDegradedAssets([res.scene]),
   };
 }
 
-async function resolveBrandKitLogoForMeta(
-  deps: SceneHydrationDeps,
+export async function resolveBrandKitLogoForMeta(
+  deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
   projectSlug: string,
   meta: ProjectMeta,
 ): Promise<ProjectMeta> {
@@ -217,6 +264,155 @@ async function resolveBrandKitLogoForMeta(
   return meta;
 }
 
+export async function resolveLocalAssetsForPreview(
+  deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
+  projectSlug: string,
+  finalIR: FinalIR,
+): Promise<FinalIR> {
+  const resolvedMeta = await resolveBrandKitLogoForMeta(
+    deps,
+    projectSlug,
+    finalIR.meta,
+  );
+
+  const scenes = await Promise.all(
+    finalIR.scenes.map(async (scene) => {
+      const assets = scene.assets ?? [];
+      if (assets.length === 0) return scene;
+
+      const nextResolved = { ...scene.resolvedAssets };
+      for (const asset of assets) {
+        if (asset.kind !== "local-upload") continue;
+        if (nextResolved[asset.id]?.status === "ready") continue;
+
+        if (asset.uploadId) {
+          const upload = deps.uploadRepo.findById(asset.uploadId);
+          if (upload) {
+            const absUpload = path.resolve(
+              deps.workspace.workspaceDir,
+              upload.file_path,
+            );
+            if (await Bun.file(absUpload).exists()) {
+              const isVideo = upload.mime_type?.startsWith("video/");
+              nextResolved[asset.id] = {
+                id: asset.id,
+                kind: asset.kind,
+                assetHash:
+                  nextResolved[asset.id]?.assetHash ?? `preview:${asset.uploadId}`,
+                status: "ready",
+                url: deps.storage.getPublicOrProxyUrl(upload.file_path),
+                width: upload.width ?? undefined,
+                height: upload.height ?? undefined,
+                mediaType: isVideo ? "video" : "image",
+                durationSec: upload.duration_sec ?? undefined,
+              };
+              continue;
+            }
+          }
+          nextResolved[asset.id] = {
+            id: asset.id,
+            kind: asset.kind,
+            assetHash: nextResolved[asset.id]?.assetHash ?? "preview:missing",
+            status: "degraded",
+            url: null,
+            errorMessage: `Upload "${asset.uploadId}" not found`,
+          };
+          continue;
+        }
+
+        if (asset.path) {
+          const normalized = normalizeRelativeAssetPath(asset.path);
+          if (!normalized) {
+            nextResolved[asset.id] = {
+              id: asset.id,
+              kind: asset.kind,
+              assetHash: nextResolved[asset.id]?.assetHash ?? "preview:invalid",
+              status: "degraded",
+              url: null,
+              errorMessage: `Invalid relative asset path "${asset.path}"`,
+            };
+            continue;
+          }
+
+          const workspaceRel = `projects/${projectSlug}/${normalized}`;
+          try {
+            const absAsset =
+              await deps.workspace.resolveSafeWorkspacePath(workspaceRel);
+            const file = Bun.file(absAsset);
+            if (await file.exists()) {
+              const ext = path.extname(absAsset).toLowerCase();
+              const isVideo = ext === ".mp4" || ext === ".webm" || ext === ".mov";
+              if (isVideo) {
+                const info = await probeMediaInfo(absAsset).catch(() => null);
+                nextResolved[asset.id] = {
+                  id: asset.id,
+                  kind: asset.kind,
+                  assetHash:
+                    nextResolved[asset.id]?.assetHash ?? `preview:${normalized}`,
+                  status: "ready",
+                  url: deps.storage.getPublicOrProxyUrl(workspaceRel),
+                  width: info?.width,
+                  height: info?.height,
+                  mediaType: "video",
+                  durationSec: info?.durationSec,
+                };
+              } else {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                const mime =
+                  ext === ".jpg" || ext === ".jpeg"
+                    ? "image/jpeg"
+                    : ext === ".webp"
+                      ? "image/webp"
+                      : ext === ".png"
+                        ? "image/png"
+                        : undefined;
+                const dims = mime ? probeImageDimensions(bytes, mime) : {};
+                nextResolved[asset.id] = {
+                  id: asset.id,
+                  kind: asset.kind,
+                  assetHash:
+                    nextResolved[asset.id]?.assetHash ?? `preview:${normalized}`,
+                  status: "ready",
+                  url: deps.storage.getPublicOrProxyUrl(workspaceRel),
+                  width: dims.width,
+                  height: dims.height,
+                  mediaType: "image",
+                };
+              }
+              continue;
+            }
+          } catch {
+            // fall through to degraded
+          }
+
+          nextResolved[asset.id] = {
+            id: asset.id,
+            kind: asset.kind,
+            assetHash: nextResolved[asset.id]?.assetHash ?? "preview:missing",
+            status: "degraded",
+            url: null,
+            errorMessage: `Local asset file missing at ${normalized}`,
+          };
+        }
+      }
+
+      return {
+        ...scene,
+        resolvedAssets: nextResolved,
+      };
+    }),
+  );
+
+  return {
+    ...finalIR,
+    meta: {
+      ...finalIR.meta,
+      ...resolvedMeta,
+    },
+    scenes,
+  };
+}
+
 export async function hydrateProject(
   deps: SceneHydrationDeps,
   input: {
@@ -224,6 +420,7 @@ export async function hydrateProject(
     projectSlug: string;
     draftIR: DraftIR;
     force?: boolean;
+    allowDegraded?: boolean;
     onProgress?: (completed: number, total: number, stats: HydrationStats) => void;
   },
 ): Promise<{ finalIR: FinalIR; stats: HydrationStats }> {
@@ -288,6 +485,13 @@ export async function hydrateProject(
     deps.workspace.writeHydratedScenes(input.projectSlug, nextHydratedMap),
     deps.workspace.writeFinalIR(input.projectSlug, finalIR),
   ]);
+
+  if (!input.allowDegraded) {
+    const degraded = collectDegradedAssets(finalIR.scenes);
+    if (degraded.length > 0) {
+      throw new NonRetryableError(formatDegradedAssetError(degraded));
+    }
+  }
 
   return { finalIR, stats };
 }

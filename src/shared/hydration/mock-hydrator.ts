@@ -95,13 +95,17 @@ function mockHydrateScene(
     (sum, s) => sum + s.durationMs + s.pauseAfterMs,
     0,
   );
-  const durationMs = Math.max(600, parsed.leadingPauseMs + speechDurationMs);
+  const durationMs = Math.max(400, parsed.leadingPauseMs + speechDurationMs);
 
   const metrics = computeSceneFrameMetrics(
     durationMs,
     scene.transition,
     isLastScene,
     meta.fps,
+    {
+      holdAfterMs: scene.holdAfterMs,
+      minDurationMs: scene.minDurationMs,
+    },
   );
 
   const cues = mapAnchorsToVisualCues(

@@ -874,4 +874,82 @@ describe("validator gate error rules", () => {
       ),
     ).toBe(true);
   });
+
+  test("supports keynote timing bypass, chart log/format/referenceLine, code.points, media 6 points, and asset.fit", () => {
+    // 1. Short / silent keynote narration with explicit timing
+    const shortKeynote = createDefaultScene("statement", "s_short_1");
+    shortKeynote.narration = "零点八二秒。";
+    expect(validateScene(shortKeynote).issues.some((i) => i.code === "E_NARRATION_PACE")).toBe(true);
+
+    shortKeynote.minDurationMs = 2500;
+    expect(validateScene(shortKeynote)).toEqual({ valid: true, issues: [] });
+
+    const silentPauseScene = createDefaultScene("statement", "s_silent_1");
+    silentPauseScene.narration = "[show:stmt_main][pause:1800ms]";
+    expect(validateScene(silentPauseScene)).toEqual({ valid: true, issues: [] });
+
+    const holdAfterScene = createDefaultScene("statement", "s_hold_1");
+    holdAfterScene.narration = "快了三十倍。";
+    holdAfterScene.holdAfterMs = 1500;
+    expect(validateScene(holdAfterScene)).toEqual({ valid: true, issues: [] });
+
+    // 2. Chart log scale, valueFormat, and referenceLine
+    const logChart = createDefaultScene("chart", "s_log_chart");
+    if (logChart.type === "chart") {
+      logChart.content.chartType = "bar";
+      logChart.content.scaleType = "log";
+      logChart.content.valueFormat = "wan";
+      logChart.content.referenceLine = {
+        value: 1000,
+        label: "SLA 目标",
+        tone: "positive",
+      };
+      logChart.content.series = [{ id: "ser_1", name: "延迟", tone: "primary" }];
+      logChart.content.data = [
+        { id: "d1", label: "MSD", values: [0.82] },
+        { id: "d2", label: "Legacy", values: [42.5] },
+      ];
+      logChart.narration =
+        "[show:d1][show:d2]对数坐标轴下即使跨越两个数量级，两根柱子依然清晰可见。";
+    }
+    expect(validateScene(logChart)).toEqual({ valid: true, issues: [] });
+
+    const badLogChart = structuredClone(logChart);
+    if (badLogChart.type === "chart") {
+      badLogChart.content.data[0]!.values = [0];
+    }
+    expect(validateScene(badLogChart).issues.some((i) => i.code === "E_SCHEMA")).toBe(true);
+
+    // 3. Code points without line bounds + narration cue tags
+    const codeWithPoints = createDefaultScene("code", "s_code_pts");
+    if (codeWithPoints.type === "code") {
+      codeWithPoints.content.highlights = [];
+      codeWithPoints.content.points = [
+        {
+          id: "cp_1",
+          badge: "01",
+          title: "零拷贝挂载",
+          text: "直接通过只读内存映射降低冷启动开销。",
+          emphasis: { id: "cp_mark_1", mark: "underline", targetText: "只读内存映射" },
+        },
+      ];
+      codeWithPoints.narration =
+        "这段实现的关键在于两点：[show:cp_1]通过[mark:cp_mark_1]只读内存映射消除解析开销。";
+    }
+    expect(validateScene(codeWithPoints)).toEqual({ valid: true, issues: [] });
+
+    // 4. Media scene with 6 points + asset.fit = "contain"
+    const mediaSix = createDefaultScene("media", "s_media_6");
+    if (mediaSix.type === "media") {
+      mediaSix.assets![0]!.fit = "contain";
+      mediaSix.content.points = [1, 2, 3, 4, 5, 6].map((n) => ({
+        id: `pt_${n}`,
+        badge: String.fromCharCode(64 + n),
+        text: `第 ${n} 条架构要点说明`,
+      }));
+      mediaSix.narration =
+        "[show:pt_1][show:pt_2][show:pt_3][show:pt_4][show:pt_5][show:pt_6]下面将六条核心架构要点依次展开说明并对照分析。";
+    }
+    expect(validateScene(mediaSix)).toEqual({ valid: true, issues: [] });
+  });
 });

@@ -32,6 +32,7 @@ import { synthesizeWithRetry, type TTSProvider } from "../providers/tts";
 import {
   computePcm16DurationMs,
   concatPcmWithPauses,
+  createSilencePcm16,
   decodeWavToPcm16,
   encodePcm16ToWav,
 } from "../utils/wav";
@@ -118,6 +119,10 @@ export async function hydrateSceneAudio(
       scene.transition,
       isLastScene,
       meta.fps,
+      {
+        holdAfterMs: scene.holdAfterMs,
+        minDurationMs: scene.minDurationMs,
+      },
     );
 
     const cues = mapAnchorsToVisualCues(
@@ -268,7 +273,7 @@ export async function hydrateSceneAudio(
   }
 
   // 3. Stitch PCM + pauses and write WAV to global cache + hardlink to project
-  const { pcmBytes: mergedPcm, durationMs: rawDurationMs } = concatPcmWithPauses({
+  const { pcmBytes: stitchedPcm, durationMs: rawDurationMs } = concatPcmWithPauses({
     leadingPauseMs: parsed.leadingPauseMs,
     segments: pcmSegments,
     sampleRate,
@@ -276,6 +281,10 @@ export async function hydrateSceneAudio(
   });
 
   const durationMs = Math.max(400, rawDurationMs);
+  const mergedPcm =
+    stitchedPcm.byteLength > 0
+      ? stitchedPcm
+      : createSilencePcm16(durationMs, sampleRate, 1);
   const wavBytes = encodePcm16ToWav(mergedPcm, sampleRate, 1);
   await workspace.atomicWriteBytes(cacheAbsPath, wavBytes);
 
@@ -307,6 +316,10 @@ export async function hydrateSceneAudio(
     scene.transition,
     isLastScene,
     meta.fps,
+    {
+      holdAfterMs: scene.holdAfterMs,
+      minDurationMs: scene.minDurationMs,
+    },
   );
 
   const cues = mapAnchorsToVisualCues(

@@ -143,4 +143,21 @@ describe("timeline math & anti-bleed invariants", () => {
     ]);
     expect(cues[0]!.style).toBe("highlight");
   });
+
+  test("computeSceneFrameMetrics honors holdAfterMs and minDurationMs", () => {
+    const base = computeSceneFrameMetrics(1000, "fade", false, 30);
+    // leadIn(6) + audio(30) + tail(21) = 57 frames (1900ms)
+    expect(base.durationInFrames).toBe(57);
+
+    const withHold = computeSceneFrameMetrics(1000, "fade", false, 30, {
+      holdAfterMs: 1500,
+    });
+    expect(withHold.tailPaddingFrames).toBe(base.tailPaddingFrames + 45);
+    expect(withHold.durationInFrames).toBe(base.durationInFrames + 45);
+
+    const withMin = computeSceneFrameMetrics(1000, "fade", false, 30, {
+      minDurationMs: 4000,
+    });
+    expect(withMin.durationInFrames).toBe(120);
+  });
 });

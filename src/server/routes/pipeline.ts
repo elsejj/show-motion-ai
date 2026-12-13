@@ -225,6 +225,7 @@ export async function handleHydrateProject(
   const body = (await req.json().catch(() => ({}))) as {
     forceRefresh?: boolean;
     autoRender?: boolean;
+    allowDegraded?: boolean;
   };
 
   const job = await ctx.queue.enqueue({
@@ -234,6 +235,7 @@ export async function handleHydrateProject(
     payload: {
       forceRefresh: body.forceRefresh ?? false,
       autoRender: body.autoRender ?? false,
+      allowDegraded: body.allowDegraded ?? false,
     },
   });
 
@@ -243,17 +245,24 @@ export async function handleHydrateProject(
 export async function handleRenderProject(
   ctx: AppContext,
   idOrSlug: string,
+  req?: Request,
 ): Promise<Response> {
   const project = ctx.resolveProject(idOrSlug);
   if (!project) {
     return Response.json({ error: "Project not found" }, { status: 404 });
   }
 
+  const body = req
+    ? ((await req.json().catch(() => ({}))) as { allowDegraded?: boolean })
+    : {};
+
   const job = await ctx.queue.enqueue({
     projectId: project.id,
     pool: "render",
     type: "render",
-    payload: {},
+    payload: {
+      allowDegraded: Boolean(body.allowDegraded),
+    },
   });
 
   return Response.json({ jobId: job.id }, { status: 202 });

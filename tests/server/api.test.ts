@@ -9,9 +9,14 @@ import {
   loadConfig,
 } from "../../src/server/config";
 import { startServer } from "../../src/server/server";
-import { createSolidPng } from "../../src/server/utils/image-probe";
+import { createSolidPng, probeImageDimensions } from "../../src/server/utils/image-probe";
 import { createZipArchive } from "../../src/server/utils/zip";
-import { createSampleDeckDraftIR } from "../../src/shared/ir";
+import {
+  createDefaultMeta,
+  createDefaultScene,
+  createSampleDeckDraftIR,
+} from "../../src/shared/ir";
+import type { DraftIR } from "../../src/shared/ir/types";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -1057,4 +1062,219 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     );
     expect(snapshotLogoRes.status).toBe(200);
   });
+
+  test("explicit slug conflict returns 409, project/scene/meta modify & preview APIs work, and hydrate/render fail-fast on degraded assets", async () => {
+    const { dir, srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    // 1. Explicit slug conflict returns 409 without overwriting existing project
+    const s1 = createDefaultScene("cover", "s1_cover");
+    const s2 = createDefaultScene("media", "s2_media");
+    if (s2.type === "media") {
+      s2.assets = [
+        {
+          id: "hero_pic",
+          kind: "local-upload",
+          prompt: "Missing local image",
+          path: "assets/missing.png",
+          fit: "contain",
+          fallbackText: "Should fail-fast instead of rendering fallback",
+        },
+      ];
+      s2.content.assetId = "hero_pic";
+    }
+
+    const initialDraft: DraftIR = {
+      schemaVersion: "1.0",
+      meta: createDefaultMeta({ title: "Slug Guard Deck" }),
+      scenes: [s1, s2],
+    };
+
+    const firstRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        slug: "fixed-slug-deck",
+        draftIR: initialDraft,
+      }),
+    });
+    expect(firstRes.status).toBe(201);
+    const firstData = (await firstRes.json()) as {
+      project: { id: string; slug: string };
+      assetWarnings?: Array<{ sceneId: string; assetId: string; message: string }>;
+    };
+    expect(firstData.project.slug).toBe("fixed-slug-deck");
+    expect(firstData.assetWarnings).toHaveLength(1);
+    expect(firstData.assetWarnings?.[0]?.assetId).toBe("hero_pic");
+
+    const conflictRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        slug: "fixed-slug-deck",
+        title: "Should Not Overwrite",
+        draftIR: initialDraft,
+      }),
+    });
+    expect(conflictRes.status).toBe(409);
+    const conflictJson = (await conflictRes.json()) as { code?: string };
+    expect(conflictJson.code).toBe("E_SLUG_CONFLICT");
+
+    // Verify original project title wasn't clobbered on disk/DB
+    const origCheck = (await fetch(`${base}/api/projects/fixed-slug-deck`).then((r) =>
+      r.json(),
+    )) as { project: { title: string } };
+    expect(origCheck.project.title).toBe("Slug Guard Deck");
+
+    // 2. Fail-fast on full hydrate when local-upload file is missing
+    const hydFailRes = await fetch(`${base}/api/projects/fixed-slug-deck/hydrate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(hydFailRes.status).toBe(202);
+    const { jobId: hydFailJobId } = (await hydFailRes.json()) as { jobId: string };
+    let hydJob: { status: string; error_message: string | null } | null = null;
+    for (let i = 0; i < 60; i++) {
+      hydJob = (await fetch(`${base}/api/jobs/${hydFailJobId}`).then((r) =>
+        r.json(),
+      )) as { status: string; error_message: string | null };
+      if (hydJob.status === "failed" || hydJob.status === "succeeded") break;
+      await Bun.sleep(40);
+    }
+    expect(hydJob?.status).toBe("failed");
+    expect(hydJob?.error_message).toContain("Asset hydration failed");
+
+    // 3. Upload valid image + patch scene + patch meta + insert/delete scene + inspect assets/uploads
+    const pngBytes = createSolidPng(320, 180, [14, 165, 233, 255]);
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array(pngBytes)], "hero.png", { type: "image/png" }),
+    );
+    const upRes = await fetch(`${base}/api/projects/fixed-slug-deck/uploads`, {
+      method: "POST",
+      body: form,
+    });
+    expect(upRes.status).toBe(201);
+    const upData = (await upRes.json()) as { uploadId: string };
+
+    const listUp = (await fetch(`${base}/api/projects/fixed-slug-deck/uploads`).then(
+      (r) => r.json(),
+    )) as { uploads: Array<{ uploadId: string }> };
+    expect(listUp.uploads.some((u) => u.uploadId === upData.uploadId)).toBe(true);
+
+    const patchSceneRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s2_media`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          holdAfterMs: 1200,
+          assets: [
+            {
+              id: "hero_pic",
+              kind: "local-upload",
+              prompt: "Valid local upload",
+              uploadId: upData.uploadId,
+              fit: "contain",
+            },
+          ],
+        }),
+      },
+    );
+    expect(patchSceneRes.status).toBe(200);
+    const patchSceneJson = (await patchSceneRes.json()) as {
+      valid: boolean;
+      assetWarnings?: unknown[];
+    };
+    expect(patchSceneJson.valid).toBe(true);
+    expect(patchSceneJson.assetWarnings).toBeUndefined();
+
+    const getSceneRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s2_media`,
+    );
+    expect(getSceneRes.status).toBe(200);
+    const getSceneJson = (await getSceneRes.json()) as {
+      scene: { holdAfterMs?: number };
+    };
+    expect(getSceneJson.scene.holdAfterMs).toBe(1200);
+
+    // Insert & delete a scene
+    const addSceneRes = await fetch(`${base}/api/projects/fixed-slug-deck/scenes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scene: createDefaultScene("statement", "s3_extra"),
+      }),
+    });
+    expect(addSceneRes.status).toBe(201);
+
+    const delSceneRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s3_extra`,
+      { method: "DELETE" },
+    );
+    expect(delSceneRes.status).toBe(200);
+
+    // Patch meta
+    const patchMetaRes = await fetch(`${base}/api/projects/fixed-slug-deck/meta`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: "clean-light", sfxEnabled: false }),
+    });
+    expect(patchMetaRes.status).toBe(200);
+
+    const assetsSummary = (await fetch(
+      `${base}/api/projects/fixed-slug-deck/assets`,
+    ).then((r) => r.json())) as {
+      assets: Array<{ sceneId: string; warning: string | null }>;
+      uploads: Array<{ uploadId: string }>;
+    };
+    expect(assetsSummary.assets).toHaveLength(1);
+    expect(assetsSummary.assets[0]?.warning).toBeNull();
+
+    // 4. Still-frame preview APIs (stateless POST /api/preview & project GET/POST preview)
+    const statelessPngRes = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        draftIR: {
+          schemaVersion: "1.0",
+          meta: createDefaultMeta({ title: "Preview Smoke", width: 1280, height: 720 }),
+          scenes: [createDefaultScene("cover", "p1_cover")],
+        },
+        frameMode: "end",
+      }),
+    });
+    expect(statelessPngRes.status).toBe(200);
+    expect(statelessPngRes.headers.get("Content-Type")).toBe("image/png");
+    expect(statelessPngRes.headers.get("X-Scene-Id")).toBe("p1_cover");
+    const statelessBytes = new Uint8Array(await statelessPngRes.arrayBuffer());
+    const statelessDims = probeImageDimensions(statelessBytes, "image/png");
+    expect(statelessDims.width).toBe(1280);
+    expect(statelessDims.height).toBe(720);
+
+    const projectJsonPreviewRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s2_media/preview?format=json&frameMode=mid`,
+    );
+    expect(projectJsonPreviewRes.status).toBe(200);
+    const projectPreview = (await projectJsonPreviewRes.json()) as {
+      mimeType: string;
+      imageBase64: string;
+      sceneId: string;
+      width: number;
+      height: number;
+    };
+    expect(projectPreview.mimeType).toBe("image/png");
+    expect(projectPreview.sceneId).toBe("s2_media");
+    expect(projectPreview.width).toBe(1920);
+    expect(projectPreview.height).toBe(1080);
+    const decodedProjectPng = new Uint8Array(
+      Buffer.from(projectPreview.imageBase64, "base64"),
+    );
+    expect(decodedProjectPng.byteLength).toBeGreaterThan(5_000);
+
+    // Ensure temp workspace still exists cleanly
+    expect(dir.length).toBeGreaterThan(0);
+  }, 120_000);
 });

@@ -5,8 +5,11 @@ import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
 import { FitText } from "../primitives/FitText";
+import { RevealSlot } from "../primitives/RevealSlot";
 import { highlightCodeLines } from "../shiki-highlighter";
 import { SceneContainer, SceneHeader } from "./SceneContainer";
+
+const CODE_POINT_BADGES = ["A", "B", "C", "D", "E"];
 
 export interface CodeSceneProps {
   content: CodeContent;
@@ -88,7 +91,9 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
     [content.code],
   );
 
-  const hasSideCallouts = !isPortrait && content.highlights.length > 0;
+  const codePoints = content.points ?? [];
+  const hasSideCallouts =
+    !isPortrait && (content.highlights.length > 0 || codePoints.length > 0);
   const fs = st.codeWindow.fontSize;
   const codeFontSize = s(
     isPortrait
@@ -424,6 +429,80 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                   </div>
                 );
               })}
+
+              {codePoints.map((pt, idx) => {
+                const badgeChar =
+                  pt.badge ?? CODE_POINT_BADGES[idx % CODE_POINT_BADGES.length]!;
+                return (
+                  <RevealSlot key={pt.id} id={pt.id} cues={cues}>
+                    <EmphasisWrapper
+                      emphasis={pt.emphasis}
+                      cues={cues}
+                      theme={theme}
+                      style={{
+                        backgroundColor: theme.bgSurface,
+                        border: `1px solid ${theme.borderSubtle}`,
+                        borderRadius: s(cp.cardRadius),
+                        padding: `${s(cp.cardPaddingY)}px ${s(cp.cardPaddingX)}px`,
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: s(12),
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: s(26),
+                          height: s(26),
+                          borderRadius: s(7),
+                          backgroundColor: theme.highlightFill,
+                          border: `1px solid ${theme.borderStrong}`,
+                          color: theme.accentPrimaryLight,
+                          fontFamily: theme.fontMono,
+                          fontSize: s(15),
+                          fontWeight: 700,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                          marginTop: s(2),
+                        }}
+                      >
+                        {badgeChar}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        {pt.title && (
+                          <FitText
+                            text={pt.title}
+                            baseFontSize={s(cp.labelFontSize)}
+                            maxWeightedLength={18}
+                            maxLines={1}
+                            fontWeight={700}
+                            fontFamily={theme.fontDisplay}
+                            color={theme.textHeading}
+                            emphasis={pt.emphasis}
+                            cues={cues}
+                            theme={theme}
+                          />
+                        )}
+                        <FitText
+                          text={pt.text}
+                          baseFontSize={s(cp.descriptionFontSize)}
+                          maxWeightedLength={36}
+                          maxLines={3}
+                          lineHeight={cp.descriptionLineHeight}
+                          color={theme.textSecondary}
+                          emphasis={pt.emphasis}
+                          cues={cues}
+                          theme={theme}
+                          style={
+                            pt.title ? { marginTop: s(4) } : undefined
+                          }
+                        />
+                      </div>
+                    </EmphasisWrapper>
+                  </RevealSlot>
+                );
+              })}
             </div>
 
             {content.footerNote && (
@@ -518,6 +597,51 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                 theme={theme}
               />
             </EmphasisWrapper>
+          )}
+
+          {codePoints.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: s(8), flexShrink: 0 }}>
+              {codePoints.map((pt, idx) => (
+                <RevealSlot key={pt.id} id={pt.id} cues={cues}>
+                  <EmphasisWrapper
+                    emphasis={pt.emphasis}
+                    cues={cues}
+                    theme={theme}
+                    style={{
+                      backgroundColor: theme.bgSurface,
+                      border: `1px solid ${theme.borderSubtle}`,
+                      borderRadius: s(10),
+                      padding: `${s(10)}px ${s(14)}px`,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: s(10),
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontFamily: theme.fontMono,
+                        fontSize: s(14),
+                        fontWeight: 700,
+                        color: theme.accentPrimaryLight,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {pt.badge ?? CODE_POINT_BADGES[idx % CODE_POINT_BADGES.length]!}
+                    </span>
+                    <FitText
+                      text={pt.title ? `${pt.title}: ${pt.text}` : pt.text}
+                      baseFontSize={s(20)}
+                      maxWeightedLength={36}
+                      maxLines={2}
+                      color={theme.textPrimary}
+                      emphasis={pt.emphasis}
+                      cues={cues}
+                      theme={theme}
+                    />
+                  </EmphasisWrapper>
+                </RevealSlot>
+              ))}
+            </div>
           )}
         </div>
       )}

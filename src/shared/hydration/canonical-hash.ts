@@ -191,6 +191,7 @@ function buildAssetPayload(
     kind: asset.kind,
     prompt: asset.prompt,
     aspectRatio: asset.aspectRatio ?? "16:9",
+    ...(asset.fit ? { fit: asset.fit } : {}),
     theme: asset.kind === "mermaid" ? meta.theme : "na",
     uploadId: asset.kind === "local-upload" ? (asset.uploadId ?? "na") : "na",
     ...(asset.kind === "local-upload" && asset.path ? { path: asset.path } : {}),
@@ -221,6 +222,8 @@ export function extractPureDraftScene(scene: DraftScene): DraftScene {
     id: scene.id,
     transition: scene.transition,
     narration: scene.narration,
+    ...(scene.holdAfterMs !== undefined ? { holdAfterMs: scene.holdAfterMs } : {}),
+    ...(scene.minDurationMs !== undefined ? { minDurationMs: scene.minDurationMs } : {}),
     ...(scene.assets !== undefined ? { assets: scene.assets } : {}),
     ...(scene.notes !== undefined ? { notes: scene.notes } : {}),
   };

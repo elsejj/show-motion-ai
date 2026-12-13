@@ -6,6 +6,7 @@ import type {
   ChartContent,
   ChartDataItem,
   ChartInsight,
+  ChartReferenceLine,
   ChartSeries,
   CodeContent,
   CompareContent,
@@ -66,6 +67,8 @@ export const codeLanguageSchema = z.enum([
 export const assetKindSchema = z.enum(["ai-image", "mermaid", "local-upload"]);
 
 export const assetAspectRatioSchema = z.enum(["16:9", "4:3", "1:1", "9:16"]);
+
+export const assetFitModeSchema = z.enum(["cover", "contain"]);
 
 export const alignmentSourceSchema = z.enum([
   "tts-native",
@@ -246,6 +249,14 @@ export const compareContentSchema: z.ZodType<CompareContent> = z.strictObject({
   }),
 });
 
+export const codePointSchema = z.strictObject({
+  id: idSchema,
+  badge: z.string().min(1).optional(),
+  title: z.string().min(1).optional(),
+  text: z.string().min(1),
+  emphasis: emphasisMarkSchema.optional(),
+});
+
 export const codeContentSchema: z.ZodType<CodeContent> = z.strictObject({
   badge: z.string().min(1).optional(),
   title: z.string().min(1),
@@ -264,6 +275,7 @@ export const codeContentSchema: z.ZodType<CodeContent> = z.strictObject({
       emphasis: emphasisMarkSchema.optional(),
     }),
   ),
+  points: z.array(codePointSchema).max(5).optional(),
   footerNote: z
     .strictObject({
       label: z.string().min(1),
@@ -325,10 +337,34 @@ export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
         regionZoom: regionZoomSchema.optional(),
       }),
     )
-    .max(4),
+    .max(6),
 });
 
 export const chartTypeSchema = z.enum(["bar", "line", "pie", "funnel"]);
+
+export const chartScaleTypeSchema = z.enum(["linear", "log"]);
+
+export const chartValueFormatSchema = z.enum([
+  "auto",
+  "raw",
+  "compact",
+  "percent",
+  "wan",
+  "yi",
+]);
+
+export const chartReferenceLineToneSchema = z.enum([
+  "primary",
+  "secondary",
+  "positive",
+  "negative",
+]);
+
+export const chartReferenceLineSchema: z.ZodType<ChartReferenceLine> = z.strictObject({
+  value: z.number().finite(),
+  label: z.string().min(1).optional(),
+  tone: chartReferenceLineToneSchema.optional(),
+});
 
 export const chartSeriesToneSchema = z.enum(["primary", "secondary", "positive"]);
 
@@ -359,6 +395,9 @@ export const chartContentSchema: z.ZodType<ChartContent> = z.strictObject({
   title: z.string().min(1),
   subtitle: z.string().min(1).optional(),
   chartType: chartTypeSchema,
+  scaleType: chartScaleTypeSchema.optional(),
+  valueFormat: chartValueFormatSchema.optional(),
+  referenceLine: chartReferenceLineSchema.optional(),
   unit: z.string().min(1).optional(),
   sourceNote: z.string().min(1).optional(),
   series: z.array(chartSeriesSchema).min(1).max(3),
@@ -410,6 +449,7 @@ export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
   kind: assetKindSchema,
   prompt: z.string(),
   aspectRatio: assetAspectRatioSchema.optional(),
+  fit: assetFitModeSchema.optional(),
   uploadId: z.string().min(1).optional(),
   path: z.string().min(1).optional(),
   fallbackText: z.string().optional(),
@@ -424,7 +464,9 @@ const draftSceneBaseShape = {
   id: idSchema,
   transition: transitionTypeSchema,
   assets: z.array(assetRequestSchema).optional(),
-  narration: z.string().min(1),
+  narration: z.string(),
+  holdAfterMs: z.number().int().min(0).max(15000).optional(),
+  minDurationMs: z.number().int().min(500).max(30000).optional(),
   notes: z.string().optional(),
 };
 

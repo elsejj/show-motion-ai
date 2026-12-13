@@ -1,8 +1,11 @@
 import { AlertCircle, Plus, Trash2, Wand2 } from "lucide-react";
 import React, { useMemo, useRef, useState } from "react";
 import type {
+  ChartReferenceLineTone,
+  ChartScaleType,
   ChartSeriesTone,
   ChartType,
+  ChartValueFormat,
   CodeLanguage,
   DraftScene,
   EmphasisMark,
@@ -148,8 +151,15 @@ export const SceneEditorForm: React.FC = () => {
 
   const parsedNarration = parseNarration(scene.narration);
   const narrationWeightedLen = weightedLength(parsedNarration.cleanText);
+  const hasExplicitTiming =
+    (scene.minDurationMs !== undefined && scene.minDurationMs >= 500) ||
+    (scene.holdAfterMs !== undefined && scene.holdAfterMs > 0) ||
+    parsedNarration.leadingPauseMs >= 500 ||
+    parsedNarration.totalPauseMs >= 500;
   const narrationOutOfRange =
-    narrationWeightedLen < 15 || narrationWeightedLen > 160;
+    narrationWeightedLen > 160 ||
+    (!hasExplicitTiming &&
+      (parsedNarration.segments.length === 0 || narrationWeightedLen < 15));
 
   const insertNarrationTag = (tag: string) => {
     const el = narrationRef.current;
@@ -215,27 +225,75 @@ export const SceneEditorForm: React.FC = () => {
           </div>
         )}
 
-        {/* Transition selector */}
-        <div className="space-y-1">
-          <Label htmlFor={`trans-${scene.id}`} className="text-xs">
-            转场效果 (transition)
-          </Label>
-          <select
-            id={`trans-${scene.id}`}
-            value={scene.transition}
-            onChange={(e) =>
-              updateScene(scene.id, (prev) => ({
-                ...prev,
-                transition: e.target.value as TransitionType,
-              }))
-            }
-            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-          >
-            <option value="fade">fade 淡入淡出</option>
-            <option value="slide-left">slide-left 左滑切换</option>
-            <option value="wipe">wipe 擦除切换</option>
-            <option value="none">none 无转场</option>
-          </select>
+        {/* Transition & Keynote timing controls */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="space-y-1">
+            <Label htmlFor={`trans-${scene.id}`} className="text-xs">
+              转场效果
+            </Label>
+            <select
+              id={`trans-${scene.id}`}
+              value={scene.transition}
+              onChange={(e) =>
+                updateScene(scene.id, (prev) => ({
+                  ...prev,
+                  transition: e.target.value as TransitionType,
+                }))
+              }
+              className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+            >
+              <option value="fade">fade 淡入</option>
+              <option value="slide-left">slide-left 左滑</option>
+              <option value="wipe">wipe 擦除</option>
+              <option value="none">none 无转场</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`hold-${scene.id}`} className="text-xs">
+              句后留白 (ms)
+            </Label>
+            <Input
+              id={`hold-${scene.id}`}
+              type="number"
+              min={0}
+              max={15000}
+              step={100}
+              value={scene.holdAfterMs ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const val = raw === "" ? undefined : Math.max(0, Math.min(15000, Number.parseInt(raw, 10) || 0));
+                updateScene(scene.id, (prev) => ({
+                  ...prev,
+                  holdAfterMs: val,
+                }));
+              }}
+              placeholder="0..15000"
+              className="h-8 font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`mindur-${scene.id}`} className="text-xs">
+              最小时长 (ms)
+            </Label>
+            <Input
+              id={`mindur-${scene.id}`}
+              type="number"
+              min={500}
+              max={30000}
+              step={100}
+              value={scene.minDurationMs ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const val = raw === "" ? undefined : Math.max(500, Math.min(30000, Number.parseInt(raw, 10) || 500));
+                updateScene(scene.id, (prev) => ({
+                  ...prev,
+                  minDurationMs: val,
+                }));
+              }}
+              placeholder="500..30000"
+              className="h-8 font-mono text-xs"
+            />
+          </div>
         </div>
 
         {/* Scene-type-specific strongly typed form */}
@@ -2579,13 +2637,13 @@ export const SceneEditorForm: React.FC = () => {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-semibold">
-                  解说要点 ({scene.content.points.length}/4)
+                  解说要点 ({scene.content.points.length}/6)
                 </span>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={scene.content.points.length >= 4}
+                  disabled={scene.content.points.length >= 6}
                   onClick={() =>
                     updateScene(scene.id, (p) =>
                       p.type === "media"
@@ -2887,6 +2945,167 @@ export const SceneEditorForm: React.FC = () => {
                 />
               </div>
             </div>
+
+            {(scene.content.chartType === "bar" ||
+              scene.content.chartType === "line") && (
+              <div className="grid grid-cols-2 gap-2 rounded-md border border-border/70 bg-background/40 p-2.5">
+                <div className="space-y-1">
+                  <Label htmlFor="chart-scale" className="text-xs">
+                    坐标轴尺度 (scaleType)
+                  </Label>
+                  <select
+                    id="chart-scale"
+                    value={scene.content.scaleType ?? "linear"}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) =>
+                        p.type === "chart"
+                          ? {
+                              ...p,
+                              content: {
+                                ...p.content,
+                                scaleType: e.target.value as ChartScaleType,
+                              },
+                            }
+                          : p,
+                      )
+                    }
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="linear">linear 线性轴</option>
+                    <option value="log">log 对数轴</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="chart-format" className="text-xs">
+                    数值格式 (valueFormat)
+                  </Label>
+                  <select
+                    id="chart-format"
+                    value={scene.content.valueFormat ?? "auto"}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) =>
+                        p.type === "chart"
+                          ? {
+                              ...p,
+                              content: {
+                                ...p.content,
+                                valueFormat: e.target.value as ChartValueFormat,
+                              },
+                            }
+                          : p,
+                      )
+                    }
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="auto">auto 自动</option>
+                    <option value="raw">raw 原值</option>
+                    <option value="compact">compact (K/M/B)</option>
+                    <option value="percent">percent (%)</option>
+                    <option value="wan">wan (万)</option>
+                    <option value="yi">yi (亿/万)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="chart-ref-val" className="text-xs">
+                    基准线数值 (可选)
+                  </Label>
+                  <Input
+                    id="chart-ref-val"
+                    type="number"
+                    step="any"
+                    value={scene.content.referenceLine?.value ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "chart") return p;
+                        if (raw === "") {
+                          return {
+                            ...p,
+                            content: { ...p.content, referenceLine: undefined },
+                          };
+                        }
+                        const num = Number(raw);
+                        if (!Number.isFinite(num)) return p;
+                        return {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            referenceLine: {
+                              ...(p.content.referenceLine ?? { tone: "positive" }),
+                              value: num,
+                            },
+                          },
+                        };
+                      });
+                    }}
+                    placeholder="如 100"
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="chart-ref-label" className="text-xs">
+                      基准线标签
+                    </Label>
+                    <Input
+                      id="chart-ref-label"
+                      disabled={!scene.content.referenceLine}
+                      value={scene.content.referenceLine?.label ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "chart" && p.content.referenceLine
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  referenceLine: {
+                                    ...p.content.referenceLine,
+                                    label: e.target.value || undefined,
+                                  },
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      placeholder="SLA 阈值"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="chart-ref-tone" className="text-xs">
+                      颜色
+                    </Label>
+                    <select
+                      id="chart-ref-tone"
+                      disabled={!scene.content.referenceLine}
+                      value={scene.content.referenceLine?.tone ?? "primary"}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "chart" && p.content.referenceLine
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  referenceLine: {
+                                    ...p.content.referenceLine,
+                                    tone: e.target.value as ChartReferenceLineTone,
+                                  },
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      className="h-8 w-full rounded-md border border-input bg-background px-1.5 text-xs"
+                    >
+                      <option value="primary">primary</option>
+                      <option value="positive">positive</option>
+                      <option value="secondary">secondary</option>
+                      <option value="negative">negative</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Series Editor */}
             <div className="space-y-2">
@@ -3991,7 +4210,8 @@ export const SceneEditorForm: React.FC = () => {
                   : "text-muted-foreground"
               }`}
             >
-              纯文本 {narrationWeightedLen} / 15..160
+              纯文本 {narrationWeightedLen} /{" "}
+              {hasExplicitTiming ? "0..160 (已设留白/时长)" : "15..160"}
             </span>
           </div>
 
