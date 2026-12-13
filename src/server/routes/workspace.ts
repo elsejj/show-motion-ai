@@ -1,4 +1,5 @@
 import path from "node:path";
+import pkg from "../../../package.json";
 import type { AppContext } from "../app-context";
 import { checkFfmpegAvailable } from "../services/ffmpeg-post";
 
@@ -6,6 +7,7 @@ export async function handleHealth(ctx: AppContext): Promise<Response> {
   const ffmpeg = await checkFfmpegAvailable();
   return Response.json({
     ok: true,
+    name: `show-motion, v${pkg.version}`,
     ffmpeg: ffmpeg.available,
     ffmpegVersion: ffmpeg.version ?? null,
     workspaceDir: ctx.workspace.workspaceDir,

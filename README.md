@@ -22,12 +22,12 @@ bun install
 cp .env.example .env
 ```
 
-3. 启动 Web 三栏预检控制台与后台双池队列（默认监听 `http://localhost:3000`）：
+3. 启动 Web 三栏预检控制台与后台双池队列（默认监听 `http://localhost:23230`，若端口被占用则依次尝试至 `23240`）：
 
 ```bash
 bun dev
 # 或指定主工作目录与端口
-bun run src/index.ts --workspace ./workspace --port 3000
+bun run src/index.ts --workspace ./workspace --port 23230
 ```
 
 ## CLI 批量命令行

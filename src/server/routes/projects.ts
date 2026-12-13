@@ -33,21 +33,75 @@ export async function handleListProjects(
   });
 }
 
+export async function handleValidateDraftIR(req: Request): Promise<Response> {
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const payload =
+    rawBody &&
+    typeof rawBody === "object" &&
+    !Array.isArray(rawBody) &&
+    "draftIR" in rawBody &&
+    !("schemaVersion" in rawBody) &&
+    !("meta" in rawBody) &&
+    !("scenes" in rawBody)
+      ? (rawBody as { draftIR: unknown }).draftIR
+      : rawBody;
+
+  const result = validateDraftIR(payload);
+  return Response.json(result);
+}
+
 export async function handleCreateProject(
   ctx: AppContext,
   req: Request,
 ): Promise<Response> {
-  const body = (await req.json().catch(() => ({}))) as {
-    title?: string;
-    slug?: string;
-    sourceInput?: string;
-    meta?: Partial<ProjectMeta>;
-    draftIR?: DraftIR;
-  };
+  const rawBody = (await req.json().catch(() => null)) as
+    | Record<string, unknown>
+    | null;
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-  const title = body.title?.trim();
+  const isRawDraftIR =
+    !("draftIR" in rawBody) &&
+    ("schemaVersion" in rawBody || "scenes" in rawBody);
+
+  const body = isRawDraftIR
+    ? ({ draftIR: rawBody as unknown as DraftIR } as {
+        title?: string;
+        slug?: string;
+        sourceInput?: string;
+        meta?: Partial<ProjectMeta>;
+        draftIR?: DraftIR;
+      })
+    : (rawBody as {
+        title?: string;
+        slug?: string;
+        sourceInput?: string;
+        meta?: Partial<ProjectMeta>;
+        draftIR?: DraftIR;
+      });
+
+  const draftMetaTitle =
+    body.draftIR &&
+    typeof body.draftIR === "object" &&
+    body.draftIR.meta &&
+    typeof body.draftIR.meta === "object" &&
+    typeof body.draftIR.meta.title === "string"
+      ? body.draftIR.meta.title.trim()
+      : "";
+
+  const title = body.title?.trim() || draftMetaTitle;
   if (!title) {
-    return Response.json({ error: "title is required" }, { status: 400 });
+    return Response.json(
+      { error: "title is required (or provide draftIR.meta.title)" },
+      { status: 400 },
+    );
   }
 
   const sourceMarkdown = body.sourceInput ?? `# ${title}\n`;

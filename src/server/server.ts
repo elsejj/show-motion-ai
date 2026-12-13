@@ -1,15 +1,29 @@
 import { serve } from "bun";
 import { AppContext } from "./app-context";
-import { type AppConfig, loadConfig } from "./config";
+import {
+  type AppConfig,
+  DEFAULT_PORT,
+  DEFAULT_PORT_MAX,
+  loadConfig,
+} from "./config";
 import { handleApiRequest } from "./routes/router";
+import { logger } from "./utils/logger";
 
 export interface StartServerOptions {
   config?: AppConfig;
   port?: number;
+  maxPort?: number;
   hostname?: string;
   idleTimeout?: number;
   htmlIndex?: unknown;
   startQueue?: boolean;
+}
+
+function isAddrInUseError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err ? String(err.code) : "";
+  const message = "message" in err ? String(err.message) : "";
+  return code === "EADDRINUSE" || /in use|EADDRINUSE/i.test(message);
 }
 
 export async function startServer(options: StartServerOptions = {}) {
@@ -19,7 +33,15 @@ export async function startServer(options: StartServerOptions = {}) {
   });
   await ctx.init();
 
-  const port = options.port ?? config.port;
+  const startPort = options.port ?? config.port;
+  const endPort =
+    startPort === 0
+      ? 0
+      : options.maxPort !== undefined
+        ? Math.max(startPort, options.maxPort)
+        : startPort >= DEFAULT_PORT && startPort <= DEFAULT_PORT_MAX
+          ? DEFAULT_PORT_MAX
+          : startPort;
   const hostname = options.hostname ?? "127.0.0.1";
 
   const routes: Record<string, any> = {
@@ -31,24 +53,61 @@ export async function startServer(options: StartServerOptions = {}) {
     routes["/*"] = options.htmlIndex;
   }
 
-  const server = serve({
-    port,
-    hostname,
-    idleTimeout: options.idleTimeout ?? 255,
-    routes,
-    fetch: (req, srv) => {
-      const url = new URL(req.url);
-      if (url.pathname.startsWith("/api/")) {
-        return handleApiRequest(ctx, req, srv);
+  let server: ReturnType<typeof serve> | undefined;
+  let lastError: unknown;
+
+  try {
+    for (let candidatePort = startPort; candidatePort <= endPort; candidatePort++) {
+      try {
+        server = serve({
+          port: candidatePort,
+          hostname,
+          idleTimeout: options.idleTimeout ?? 255,
+          routes,
+          fetch: (req, srv) => {
+            const url = new URL(req.url);
+            if (url.pathname.startsWith("/api/")) {
+              return handleApiRequest(ctx, req, srv);
+            }
+            return new Response("Not found", { status: 404 });
+          },
+          development: process.env.NODE_ENV !== "production" &&
+            Boolean(options.htmlIndex) && {
+              hmr: true,
+              console: true,
+            },
+        });
+        if (startPort > 0 && candidatePort !== startPort) {
+          logger.warn(
+            `Port ${startPort} is occupied; listening on fallback port ${candidatePort}`,
+            {
+              stage: "server-start",
+              requestedPort: startPort,
+              boundPort: candidatePort,
+            },
+          );
+        }
+        break;
+      } catch (err) {
+        if (candidatePort < endPort && isAddrInUseError(err)) {
+          lastError = err;
+          continue;
+        }
+        throw err;
       }
-      return new Response("Not found", { status: 404 });
-    },
-    development: process.env.NODE_ENV !== "production" &&
-      Boolean(options.htmlIndex) && {
-        hmr: true,
-        console: true,
-      },
-  });
+    }
+  } catch (err) {
+    await ctx.dispose();
+    throw err;
+  }
+
+  if (!server) {
+    await ctx.dispose();
+    throw (
+      lastError ??
+      new Error(`Failed to bind any port in range ${startPort}-${endPort}`)
+    );
+  }
 
   const stop = async () => {
     server.stop(true);

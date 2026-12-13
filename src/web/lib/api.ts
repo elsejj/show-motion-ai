@@ -146,7 +146,9 @@ export const api = {
   getHealth: () =>
     apiJson<{
       ok: boolean;
+      name: string;
       ffmpeg: boolean;
+      ffmpegVersion: string | null;
       workspaceDir: string;
       providers: Record<string, string>;
     }>("/api/health"),

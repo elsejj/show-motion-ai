@@ -1,5 +1,8 @@
 import path from "node:path";
 
+export const DEFAULT_PORT = 23230;
+export const DEFAULT_PORT_MAX = 23240;
+
 export type LLMProviderName = "openai-compatible" | "mock";
 export type TTSProviderName = "volcengine" | "gemini" | "cosyvoice" | "mock";
 export type AlignerProviderName = "none" | "gemini-transcribe" | "whisperx";
@@ -71,7 +74,7 @@ export function loadConfig(
   env: Record<string, string | undefined> = process.env,
 ): AppConfig {
   return {
-    port: parseIntWithDefault(env.PORT, 3000),
+    port: parseIntWithDefault(env.PORT, DEFAULT_PORT),
     workspaceDir: path.resolve(env.WORKSPACE_DIR?.trim() || "./workspace"),
     apiAuthToken: env.API_AUTH_TOKEN?.trim() || "",
 

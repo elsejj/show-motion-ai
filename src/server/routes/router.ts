@@ -23,6 +23,7 @@ import {
   handleGetProjectFiles,
   handleListProjects,
   handlePatchProjectDraft,
+  handleValidateDraftIR,
 } from "./projects";
 import { serveSafeMediaRequest } from "./static-media";
 import { handleListBgm, handleUploadAsset } from "./uploads";
@@ -108,6 +109,11 @@ export async function handleApiRequest(
     match = /^\/api\/jobs\/([^/]+)\/cancel$/.exec(pathname);
     if (match && method === "POST") {
       return await handleCancelJob(ctx, decodeURIComponent(match[1]!));
+    }
+
+    // Schema validation
+    if (method === "POST" && pathname === "/api/validate") {
+      return await handleValidateDraftIR(req);
     }
 
     // Projects collection

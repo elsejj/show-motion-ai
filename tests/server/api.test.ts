@@ -2,7 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadConfig } from "../../src/server/config";
+import pkg from "../../package.json";
+import {
+  DEFAULT_PORT,
+  DEFAULT_PORT_MAX,
+  loadConfig,
+} from "../../src/server/config";
 import { startServer } from "../../src/server/server";
 import { createSolidPng } from "../../src/server/utils/image-probe";
 import { createSampleDeckDraftIR } from "../../src/shared/ir";
@@ -49,6 +54,7 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     // 1. Health & Workspace & BGM
     const health = await fetch(`${base}/api/health`).then((r) => r.json());
     expect(health.ok).toBe(true);
+    expect(health.name).toBe(`show-motion, v${pkg.version}`);
     expect(health.ffmpeg).toBe(true);
     expect(health.providers.llm).toBe("mock");
 
@@ -495,5 +501,143 @@ describe("HTTP REST / SSE API & media proxy security", () => {
       await Bun.sleep(50);
     }
     expect(status).toBe("ready_for_review");
+  });
+
+  test("validates show motion schema via POST /api/validate and creates projects directly from schema", async () => {
+    const { srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    const sampleDraft = createSampleDeckDraftIR({ title: "Schema API Deck" });
+
+    // 1. Raw DraftIR validation -> valid
+    const rawValRes = await fetch(`${base}/api/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sampleDraft),
+    });
+    expect(rawValRes.status).toBe(200);
+    const rawVal = (await rawValRes.json()) as { valid: boolean; issues: unknown[] };
+    expect(rawVal.valid).toBe(true);
+    expect(rawVal.issues).toEqual([]);
+
+    // 2. Wrapped { draftIR } validation -> valid
+    const wrappedValRes = await fetch(`${base}/api/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIR: sampleDraft }),
+    });
+    expect(wrappedValRes.status).toBe(200);
+    expect((await wrappedValRes.json()).valid).toBe(true);
+
+    // 3. Invalid schema -> 200 with valid: false & issues
+    const invalidRes = await fetch(`${base}/api/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...sampleDraft,
+        extraProp: true,
+      }),
+    });
+    expect(invalidRes.status).toBe(200);
+    const invalid = (await invalidRes.json()) as {
+      valid: boolean;
+      issues: Array<{ code: string }>;
+    };
+    expect(invalid.valid).toBe(false);
+    expect(invalid.issues.length).toBeGreaterThan(0);
+
+    // 4. Malformed JSON -> 400
+    const badJsonRes = await fetch(`${base}/api/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{not json",
+    });
+    expect(badJsonRes.status).toBe(400);
+
+    // 5. Create project with { draftIR } omitting top-level title
+    const createWrappedRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIR: sampleDraft }),
+    });
+    expect(createWrappedRes.status).toBe(201);
+    const createdWrapped = (await createWrappedRes.json()) as {
+      project: { title: string; status: string };
+      validation: { valid: boolean };
+    };
+    expect(createdWrapped.project.title).toBe("Schema API Deck");
+    expect(createdWrapped.project.status).toBe("ready_for_review");
+    expect(createdWrapped.validation.valid).toBe(true);
+
+    // 6. Create project directly with raw DraftIR
+    const rawDraft = createSampleDeckDraftIR({ title: "Raw Schema Direct Deck" });
+    const createRawRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(rawDraft),
+    });
+    expect(createRawRes.status).toBe(201);
+    const createdRaw = (await createRawRes.json()) as {
+      project: { title: string; status: string };
+      validation: { valid: boolean };
+    };
+    expect(createdRaw.project.title).toBe("Raw Schema Direct Deck");
+    expect(createdRaw.project.status).toBe("ready_for_review");
+    expect(createdRaw.validation.valid).toBe(true);
+  });
+
+  test("uses default port 23230 and falls back sequentially when port is occupied", async () => {
+    expect(DEFAULT_PORT).toBe(23230);
+    expect(DEFAULT_PORT_MAX).toBe(23240);
+    expect(loadConfig({}).port).toBe(23230);
+
+    const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-port-"));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+
+    // Bind an ephemeral port to simulate port occupancy
+    const blocker = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("occupied"),
+    });
+    cleanups.push(async () => {
+      blocker.stop(true);
+    });
+    const occupiedPort = blocker.port!;
+
+    const config = loadConfig({
+      WORKSPACE_DIR: dir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+    });
+
+    // Fallback succeeds on a higher port within [occupiedPort, occupiedPort + 5]
+    const srv = await startServer({
+      config,
+      port: occupiedPort,
+      maxPort: occupiedPort + 5,
+      hostname: "127.0.0.1",
+      startQueue: false,
+    });
+    cleanups.push(() => srv.stop());
+
+    expect(srv.server.port).toBeGreaterThan(occupiedPort);
+    expect(srv.server.port).toBeLessThanOrEqual(occupiedPort + 5);
+    const health = await fetch(`${srv.url.replace(/\/+$/, "")}/api/health`).then((r) =>
+      r.json(),
+    );
+    expect(health.name).toBe(`show-motion, v${pkg.version}`);
+
+    // Exhausted port range throws and disposes cleanly
+    await expect(
+      startServer({
+        config,
+        port: occupiedPort,
+        maxPort: occupiedPort,
+        hostname: "127.0.0.1",
+        startQueue: false,
+      }),
+    ).rejects.toThrow();
   });
 });

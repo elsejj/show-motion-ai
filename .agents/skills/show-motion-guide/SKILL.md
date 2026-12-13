@@ -1,15 +1,16 @@
 ---
 name: show-motion-guide
 description: >-
-  Author and validate show motion script (演动脚本) v1.0 JSON files for show-motion-ai (演动AI)
+  Author, validate, and import show motion script (演动脚本) v1.0 JSON files for show-motion-ai (演动AI)
   so any AI assistant or external app can compile outlines, docs, or code directly into
   importable show motion script files covering all 7 scene templates, narration sync tags,
-  length budgets, and Doubao 3.0 voices.
+  length budgets, Doubao 3.0 voices, local service discovery (ports 23230-23240), schema
+  validation API, and direct project creation API.
 ---
 
 # show motion script (演动脚本) v1.0 Authoring Guide
 
-Use this skill whenever generating, converting, or validating a **show motion script (演动脚本)** JSON file (`*.show-motion.json` / `*.script.json`) for **show-motion-ai (演动AI)** — including from external AI apps, CLI pipelines, or agent workflows before importing into show-motion-ai (演动AI)'s "新建演示视频项目" import flow.
+Use this skill whenever generating, converting, validating, or directly creating projects from a **show motion script (演动脚本)** JSON file (`*.show-motion.json` / `*.script.json`) for **show-motion-ai (演动AI)** — including from external AI apps, CLI pipelines, or agent workflows via HTTP API or the "新建演示视频项目" import flow.
 
 ## 1. Top-Level Structure (Strict Schema)
 
@@ -119,6 +120,83 @@ Every scene shares common top-level fields:
    - No extra properties outside the schema.
    - All `emphasis.targetText` values appear verbatim in their host text.
    - All `media` scenes declare matching `assets[].id === content.assetId`.
-   - Output raw JSON (or save as `.show-motion.json`) so the user can import it directly into show-motion-ai (演动AI).
+   - When a local show-motion-ai service is running, validate via `POST /api/validate` and create the project directly via `POST /api/projects` (or output raw JSON / save as `.show-motion.json` for manual import).
+
+## 7. Local Service Discovery & HTTP API
+
+External tools and AI assistants can discover a running **show-motion-ai (演动AI)** server, validate scripts against the authoritative schema + semantic rules, and create projects directly over HTTP.
+
+### 7.1 Service Address & Discovery (`23230`–`23240`)
+
+- **Default listen address**: `http://127.0.0.1:23230` (`localhost:23230`).
+- **Port fallback**: If `23230` is already occupied on startup, the server automatically tries ports sequentially up to `23240` (`23230`, `23231`, …, `23240`).
+- **Health check discovery**: Probe `GET http://127.0.0.1:<port>/api/health` across `23230..23240` (no authentication required):
+
+```json
+{
+  "ok": true,
+  "name": "show-motion, v0.1.0",
+  "ffmpeg": true,
+  "ffmpegVersion": "...",
+  "workspaceDir": "/abs/path/to/workspace",
+  "providers": {
+    "llm": "...",
+    "tts": "...",
+    "aligner": "...",
+    "image": "..."
+  }
+}
+```
+
+Identify the service by checking `ok === true` and `typeof name === "string" && name.startsWith("show-motion, v")`.
+If the server has `API_AUTH_TOKEN` configured, include `Authorization: Bearer <token>` on API calls other than `/api/health`.
+
+### 7.2 Validate Show Motion Schema (`POST /api/validate`)
+
+Validates a complete show motion script (`DraftIR`) against both strict JSON Schema (`E_SCHEMA`) and all semantic, weighted-length budget, narration tag, emphasis substring, and asset reference rules (`E_OVERFLOW_*`, `E_NARRATION_*`, `E_REF_INTEGRITY`, `E_EMPHASIS_TARGET`, `E_ASSET_REF`).
+
+- **Endpoint**: `POST /api/validate`
+- **Headers**: `Content-Type: application/json`
+- **Body**: Pass the raw show motion script JSON directly (`{ "schemaVersion": "1.0", "meta": { ... }, "scenes": [ ... ] }`), or wrapped as `{ "draftIR": <show-motion-script> }`.
+- **Response (`200 OK`)**:
+
+```json
+{
+  "valid": true,
+  "issues": []
+}
+```
+
+When `valid` is `false`, `issues` contains structured entries `{ code, sceneIndex?, sceneId?, fieldPath, message, currentValue?, limit?, actual? }`. Returns `400 Bad Request` only if the request body is not valid JSON.
+
+### 7.3 Create Project from Schema (`POST /api/projects`)
+
+Creates a project directly in the workspace from a show motion script (`DraftIR`), bypassing LLM script generation.
+
+- **Endpoint**: `POST /api/projects`
+- **Headers**: `Content-Type: application/json`
+- **Body** (either form is accepted):
+  - Wrapper object: `{ "title"?: string, "slug"?: string, "sourceInput"?: string, "draftIR": <show-motion-script> }` (`title` defaults to `draftIR.meta.title` when omitted)
+  - Raw script directly: `<show-motion-script>` (`meta.title` is used as the project title)
+- **Response (`201 Created`)**:
+
+```json
+{
+  "project": {
+    "id": "proj_...",
+    "slug": "...",
+    "title": "...",
+    "status": "ready_for_review"
+  },
+  "draftIR": { ... },
+  "validation": {
+    "valid": true,
+    "issues": []
+  }
+}
+```
+
+- `project.status` is `"ready_for_review"` when `validation.valid === true`, or `"validation_failed"` when issues exist (the project is still created so issues can be fixed in the workbench).
+- Recommended flow for external tools: call `POST /api/validate` to verify `valid === true` (fixing any reported `issues`), then call `POST /api/projects` to create the project.
 
 For the compiled JSON Schema, read [references/show-motion-script.schema.json](./references/show-motion-script.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).
