@@ -19,6 +19,7 @@ import { useRemotionFonts } from "./fonts";
 import { CaptionOverlay } from "./primitives/CaptionOverlay";
 import { SfxTrack } from "./primitives/SfxTrack";
 import {
+  ChartScene,
   CodeScene,
   CompareScene,
   CoverScene,
@@ -158,6 +159,18 @@ export const SceneRenderer: React.FC<{
           content={scene.content}
           assets={scene.assets}
           resolvedAssets={scene.resolvedAssets}
+          cues={scene.cues}
+          theme={theme}
+          width={width}
+          height={height}
+          burnCaptions={burnCaptions}
+          {...chromeProps}
+        />
+      );
+    case "chart":
+      return (
+        <ChartScene
+          content={scene.content}
           cues={scene.cues}
           theme={theme}
           width={width}

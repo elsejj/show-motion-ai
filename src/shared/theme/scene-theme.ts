@@ -587,6 +587,26 @@ export interface MediaSceneTheme {
   };
 }
 
+export interface ChartSceneTheme {
+  card: {
+    borderRadius: ResponsiveValue<number>;
+    padding: ResponsiveValue<number>;
+    gap: ResponsiveValue<number>;
+    shadow: string;
+  };
+  insightCard: {
+    width: ResponsiveValue<number>;
+    borderRadius: ResponsiveValue<number>;
+    padding: ResponsiveValue<number>;
+    labelFontSize: ResponsiveValue<number>;
+    valueFontSize: ResponsiveValue<number>;
+  };
+  axis: {
+    fontSize: number;
+    labelMaxLen: number;
+  };
+}
+
 export interface SceneTheme {
   // Shared scene config
   titleFontSize: ResponsiveValue<number>;
@@ -619,6 +639,7 @@ export interface SceneTheme {
   CodeScene: CodeSceneTheme;
   MetricsScene: MetricsSceneTheme;
   MediaScene: MediaSceneTheme;
+  ChartScene: ChartSceneTheme;
 }
 
 export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
@@ -764,6 +785,24 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
           height: fromHtmlPx(460),
           stopPercent: 70,
           tone: "primary",
+        },
+      ],
+      chart: [
+        {
+          top: -fromHtmlPx(100),
+          right: "18%",
+          width: fromHtmlPx(580),
+          height: fromHtmlPx(420),
+          stopPercent: 70,
+          tone: "primary",
+        },
+        {
+          bottom: -fromHtmlPx(120),
+          left: "12%",
+          width: fromHtmlPx(460),
+          height: fromHtmlPx(360),
+          stopPercent: 70,
+          tone: "secondary",
         },
       ],
     },
@@ -1265,6 +1304,28 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         subtitleMaxLines: 3,
         subtitleLineHeight: 1.55,
         subtitleMarginBottom: fromHtmlPx(28),
+      },
+    },
+
+    ChartScene: {
+      card: {
+        borderRadius: fromHtmlPx(16),
+        padding: { portrait: 20, landscape: 24 },
+        gap: { portrait: 14, landscape: 18 },
+        shadow: isDark
+          ? "0 18px 44px rgba(0, 0, 0, 0.35)"
+          : "0 12px 32px rgba(15, 23, 42, 0.08)",
+      },
+      insightCard: {
+        width: { portrait: 0, landscape: 290 },
+        borderRadius: fromHtmlPx(14),
+        padding: { portrait: 16, landscape: 20 },
+        labelFontSize: { portrait: 20, landscape: 17 },
+        valueFontSize: { portrait: 36, landscape: 34 },
+      },
+      axis: {
+        fontSize: 15,
+        labelMaxLen: 12,
       },
     },
   };

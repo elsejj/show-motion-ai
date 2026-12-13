@@ -371,6 +371,57 @@ export function createDefaultScene(type: SceneType, id?: string): DraftScene {
         narration:
           "最后看资产水合架构。[show:pt_1]系统将图文哈希隔离，做到[mark:pt_1_mark]改旁白不重绘配图。[show:pt_2]即使外部生图失败也能优雅降级，[show:pt_3]同时支持多种视觉资产。",
       };
+
+    case "chart":
+      return {
+        id: sceneId,
+        type: "chart",
+        transition: "fade",
+        content: {
+          badge: "Data Chart",
+          title: "多阶段渲染耗时对比",
+          subtitle: "启用三层增量缓存后，单页改稿渲染耗时从分钟级降至秒级",
+          chartType: "bar",
+          unit: "s",
+          sourceNote: "实测 · 1080p 30fps 8页视频",
+          series: [
+            { id: "ser_before", name: "全量重算", tone: "secondary" },
+            { id: "ser_after", name: "增量缓存", tone: "primary" },
+          ],
+          data: [
+            { id: "d_parse", label: "脚本校验", values: [2.4, 0.2] },
+            { id: "d_tts", label: "语音合成", values: [18.5, 2.1] },
+            {
+              id: "d_asset",
+              label: "资产水合",
+              values: [26.0, 0.4],
+              annotation: "零重绘",
+              highlighted: true,
+              emphasis: {
+                id: "d_asset_mark",
+                mark: "highlight",
+                targetText: "资产水合",
+              },
+            },
+            { id: "d_render", label: "帧序列渲染", values: [42.0, 14.5] },
+          ],
+          insights: [
+            {
+              id: "ins_speedup",
+              label: "端到端提速",
+              value: "5.2×",
+              emphasis: { id: "ins_speedup_mark", mark: "zoom" },
+            },
+            {
+              id: "ins_hit",
+              label: "缓存命中率",
+              value: "96.4%",
+            },
+          ],
+        },
+        narration:
+          "来看数据对比。[show:ser_before]全量重算耗时接近九十秒。[show:ser_after]启用三层缓存后，[show:d_asset][mark:d_asset_mark]资产水合几乎零开销，[show:ins_speedup][mark:ins_speedup_mark]端到端提速超过五倍。",
+      };
   }
 }
 

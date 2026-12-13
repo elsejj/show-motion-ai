@@ -5,3 +5,4 @@ export * from "./CompareScene";
 export * from "./CodeScene";
 export * from "./MetricsScene";
 export * from "./MediaScene";
+export * from "./ChartScene";

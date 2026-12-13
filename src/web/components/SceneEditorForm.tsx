@@ -1,6 +1,8 @@
 import { AlertCircle, Plus, Trash2, Wand2 } from "lucide-react";
 import React, { useMemo, useRef, useState } from "react";
 import type {
+  ChartSeriesTone,
+  ChartType,
   CodeLanguage,
   DraftScene,
   EmphasisMark,
@@ -2690,6 +2692,643 @@ export const SceneEditorForm: React.FC = () => {
           </div>
         )}
 
+        {scene.type === "chart" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="chart-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="chart-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "chart"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Data Chart"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="chart-title" className="text-xs">
+                    图表标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="chart-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "chart"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <Label htmlFor="chart-subtitle" className="text-xs">
+                  副标题 (subtitle)
+                </Label>
+                <WeightedBadge value={scene.content.subtitle} max={42} />
+              </div>
+              <Input
+                id="chart-subtitle"
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 42}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "chart"
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            subtitle: e.target.value || undefined,
+                          },
+                        }
+                      : p,
+                  )
+                }
+                placeholder="图表结论或指标口径说明(可选)"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="chart-type" className="text-xs">
+                  图表类型
+                </Label>
+                <select
+                  id="chart-type"
+                  value={scene.content.chartType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as ChartType;
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "chart") return p;
+                      const singleSeries =
+                        nextType === "pie" || nextType === "funnel";
+                      const nextSeries = singleSeries
+                        ? [p.content.series[0] ?? { id: "ser_1", name: "数值", tone: "primary" as const }]
+                        : p.content.series;
+                      let nextData = p.content.data.map((d) => ({
+                        ...d,
+                        values: singleSeries
+                          ? [Math.max(0, d.values[0] ?? 0)]
+                          : nextSeries.map((_, i) => d.values[i] ?? 0),
+                      }));
+                      if (nextType === "pie" || nextType === "funnel") {
+                        nextData = nextData.slice(0, 6);
+                      }
+                      if (nextType === "funnel") {
+                        while (nextData.length < 3) {
+                          const idx = nextData.length + 1;
+                          nextData.push({
+                            id: `d_${idx}`,
+                            label: `阶段 ${idx}`,
+                            values: [Math.max(10, 100 - idx * 25)],
+                          });
+                        }
+                      }
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          chartType: nextType,
+                          series: nextSeries,
+                          data: nextData,
+                        },
+                      };
+                    });
+                  }}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="bar">bar 柱状图</option>
+                  <option value="line">line 折线图</option>
+                  <option value="pie">pie 饼环图</option>
+                  <option value="funnel">funnel 漏斗图</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="chart-unit" className="text-xs">
+                    单位 (unit)
+                  </Label>
+                  <WeightedBadge value={scene.content.unit} max={8} />
+                </div>
+                <Input
+                  id="chart-unit"
+                  value={scene.content.unit ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "chart"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              unit: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="% / ms / 万"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="chart-source" className="text-xs">
+                    来源备注
+                  </Label>
+                  <WeightedBadge value={scene.content.sourceNote} max={24} />
+                </div>
+                <Input
+                  id="chart-source"
+                  value={scene.content.sourceNote ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "chart"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              sourceNote: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="数据来源说明(可选)"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Series Editor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  数据系列 ({scene.content.series.length}/
+                  {scene.content.chartType === "pie" ||
+                  scene.content.chartType === "funnel"
+                    ? 1
+                    : 3}
+                  )
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    scene.content.chartType === "pie" ||
+                    scene.content.chartType === "funnel" ||
+                    scene.content.series.length >= 3
+                  }
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "chart") return p;
+                      const n = p.content.series.length + 1;
+                      const tones: ChartSeriesTone[] = [
+                        "primary",
+                        "secondary",
+                        "positive",
+                      ];
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          series: [
+                            ...p.content.series,
+                            {
+                              id: `ser_${n}`,
+                              name: `系列 ${n}`,
+                              tone: tones[(n - 1) % tones.length],
+                            },
+                          ],
+                          data: p.content.data.map((d) => ({
+                            ...d,
+                            values: [...d.values, 0],
+                          })),
+                        },
+                      };
+                    })
+                  }
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加系列
+                </Button>
+              </div>
+              {scene.content.series.map((ser, sIdx) => (
+                <div
+                  key={ser.id}
+                  className="grid grid-cols-12 items-center gap-1.5 rounded border border-border/60 p-1.5"
+                >
+                  <span className="col-span-3 truncate font-mono text-[11px] text-sky-400">
+                    {ser.id}
+                  </span>
+                  <Input
+                    aria-label={`系列名称 ${sIdx + 1}`}
+                    value={ser.name}
+                    aria-invalid={weightedLength(ser.name) > 14}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "chart") return p;
+                        const next = [...p.content.series];
+                        next[sIdx] = { ...ser, name: e.target.value };
+                        return { ...p, content: { ...p.content, series: next } };
+                      })
+                    }
+                    className="col-span-5 h-7 text-[11px]"
+                  />
+                  <select
+                    aria-label={`系列色调 ${sIdx + 1}`}
+                    value={ser.tone ?? ""}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "chart") return p;
+                        const next = [...p.content.series];
+                        next[sIdx] = {
+                          ...ser,
+                          tone: (e.target.value || undefined) as
+                            | ChartSeriesTone
+                            | undefined,
+                        };
+                        return { ...p, content: { ...p.content, series: next } };
+                      })
+                    }
+                    className="col-span-3 h-7 rounded border border-input bg-background px-1 text-[11px]"
+                  >
+                    <option value="">默认色调</option>
+                    <option value="primary">primary 主色</option>
+                    <option value="secondary">secondary 辅色</option>
+                    <option value="positive">positive 正向</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={scene.content.series.length <= 1}
+                    onClick={() =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "chart" || p.content.series.length <= 1) {
+                          return p;
+                        }
+                        return {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            series: p.content.series.filter((_, i) => i !== sIdx),
+                            data: p.content.data.map((d) => ({
+                              ...d,
+                              values: d.values.filter((_, i) => i !== sIdx),
+                            })),
+                          },
+                        };
+                      })
+                    }
+                    aria-label="删除系列"
+                    className="col-span-1 text-rose-400 disabled:opacity-30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Data Rows Editor */}
+            {(() => {
+              const minRows = scene.content.chartType === "funnel" ? 3 : 2;
+              const maxRows =
+                scene.content.chartType === "pie" ||
+                scene.content.chartType === "funnel"
+                  ? 6
+                  : 8;
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">
+                      数据条目 ({scene.content.data.length}/{maxRows})
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={scene.content.data.length >= maxRows}
+                      onClick={() =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "chart") return p;
+                          const idx = p.content.data.length + 1;
+                          return {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              data: [
+                                ...p.content.data,
+                                {
+                                  id: `d_${idx}`,
+                                  label: `项目 ${idx}`,
+                                  values: p.content.series.map(() => 10),
+                                },
+                              ],
+                            },
+                          };
+                        })
+                      }
+                      className="h-6 gap-1 px-2 text-[11px]"
+                    >
+                      <Plus className="h-3 w-3" />
+                      添加数据
+                    </Button>
+                  </div>
+                  {scene.content.data.map((item, dIdx) => (
+                    <div
+                      key={item.id}
+                      className="space-y-1.5 rounded border border-border/60 p-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] text-sky-400">
+                          {item.id}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <label className="flex cursor-pointer items-center gap-1 text-[11px]">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(item.highlighted)}
+                              onChange={(e) =>
+                                updateScene(scene.id, (p) => {
+                                  if (p.type !== "chart") return p;
+                                  const next = [...p.content.data];
+                                  next[dIdx] = {
+                                    ...item,
+                                    highlighted: e.target.checked || undefined,
+                                  };
+                                  return { ...p, content: { ...p.content, data: next } };
+                                })
+                              }
+                              className="accent-sky-400"
+                            />
+                            重点
+                          </label>
+                          <button
+                            type="button"
+                            disabled={scene.content.data.length <= minRows}
+                            onClick={() =>
+                              updateScene(scene.id, (p) =>
+                                p.type === "chart"
+                                  ? {
+                                      ...p,
+                                      content: {
+                                        ...p.content,
+                                        data: p.content.data.filter(
+                                          (_, i) => i !== dIdx,
+                                        ),
+                                      },
+                                    }
+                                  : p,
+                              )
+                            }
+                            aria-label="删除数据行"
+                            className="text-rose-400 disabled:opacity-30"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="flex items-center gap-1">
+                          <Input
+                            aria-label={`数据标签 ${dIdx + 1}`}
+                            value={item.label}
+                            aria-invalid={weightedLength(item.label) > 12}
+                            onChange={(e) =>
+                              updateScene(scene.id, (p) => {
+                                if (p.type !== "chart") return p;
+                                const next = [...p.content.data];
+                                next[dIdx] = { ...item, label: e.target.value };
+                                return { ...p, content: { ...p.content, data: next } };
+                              })
+                            }
+                            placeholder="类目名称"
+                            className="h-7 text-[11px]"
+                          />
+                          <WeightedBadge value={item.label} max={12} />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Input
+                            aria-label={`数据注释 ${dIdx + 1}`}
+                            value={item.annotation ?? ""}
+                            aria-invalid={
+                              weightedLength(item.annotation ?? "") > 14
+                            }
+                            onChange={(e) =>
+                              updateScene(scene.id, (p) => {
+                                if (p.type !== "chart") return p;
+                                const next = [...p.content.data];
+                                next[dIdx] = {
+                                  ...item,
+                                  annotation: e.target.value || undefined,
+                                };
+                                return { ...p, content: { ...p.content, data: next } };
+                              })
+                            }
+                            placeholder="标注气泡(可选)"
+                            className="h-7 text-[11px]"
+                          />
+                          <WeightedBadge value={item.annotation} max={14} />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {scene.content.series.map((ser, sIdx) => (
+                          <div key={`${item.id}-val-${ser.id}`} className="space-y-0.5">
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {ser.name}
+                            </span>
+                            <Input
+                              type="number"
+                              step="any"
+                              aria-label={`${item.label} ${ser.name} 数值`}
+                              value={item.values[sIdx] ?? 0}
+                              onChange={(e) => {
+                                const parsed = Number(e.target.value);
+                                const safeVal = Number.isFinite(parsed) ? parsed : 0;
+                                updateScene(scene.id, (p) => {
+                                  if (p.type !== "chart") return p;
+                                  const next = [...p.content.data];
+                                  const vals = [...item.values];
+                                  vals[sIdx] = safeVal;
+                                  next[dIdx] = { ...item, values: vals };
+                                  return {
+                                    ...p,
+                                    content: { ...p.content, data: next },
+                                  };
+                                });
+                              }}
+                              className="h-7 font-mono text-[11px]"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <EmphasisEditor
+                        idPrefix={`chart-data-${dIdx}`}
+                        emphasis={item.emphasis}
+                        defaultMarkId={`${item.id}_mark`}
+                        onChange={(nextEmph) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "chart") return p;
+                            const next = [...p.content.data];
+                            next[dIdx] = { ...item, emphasis: nextEmph };
+                            return { ...p, content: { ...p.content, data: next } };
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {/* Insights Editor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  右侧结论卡 ({(scene.content.insights ?? []).length}/2)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={(scene.content.insights ?? []).length >= 2}
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "chart") return p;
+                      const list = p.content.insights ?? [];
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          insights: [
+                            ...list,
+                            {
+                              id: `ins_${list.length + 1}`,
+                              label: "核心结论",
+                              value: "+24%",
+                            },
+                          ],
+                        },
+                      };
+                    })
+                  }
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加结论
+                </Button>
+              </div>
+              {(scene.content.insights ?? []).map((ins, iIdx) => (
+                <div
+                  key={ins.id}
+                  className="space-y-1.5 rounded border border-border/60 p-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] text-sky-400">
+                      {ins.id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "chart") return p;
+                          const next = (p.content.insights ?? []).filter(
+                            (_, i) => i !== iIdx,
+                          );
+                          return {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              insights: next.length > 0 ? next : undefined,
+                            },
+                          };
+                        })
+                      }
+                      aria-label="删除结论"
+                      className="text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        aria-label={`结论标签 ${iIdx + 1}`}
+                        value={ins.label}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "chart") return p;
+                            const next = [...(p.content.insights ?? [])];
+                            next[iIdx] = { ...ins, label: e.target.value };
+                            return { ...p, content: { ...p.content, insights: next } };
+                          })
+                        }
+                        className="h-7 text-[11px]"
+                      />
+                      <WeightedBadge value={ins.label} max={14} />
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        aria-label={`结论数值 ${iIdx + 1}`}
+                        value={ins.value}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "chart") return p;
+                            const next = [...(p.content.insights ?? [])];
+                            next[iIdx] = { ...ins, value: e.target.value };
+                            return { ...p, content: { ...p.content, insights: next } };
+                          })
+                        }
+                        className="h-7 font-mono text-[11px]"
+                      />
+                      <WeightedBadge value={ins.value} max={16} />
+                    </div>
+                  </div>
+                  <EmphasisEditor
+                    idPrefix={`chart-ins-${iIdx}`}
+                    emphasis={ins.emphasis}
+                    defaultMarkId={`${ins.id}_mark`}
+                    onChange={(nextEmph) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "chart") return p;
+                        const next = [...(p.content.insights ?? [])];
+                        next[iIdx] = { ...ins, emphasis: nextEmph };
+                        return { ...p, content: { ...p.content, insights: next } };
+                      })
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Narration Editor + Quick Inline Tag Insert Bar */}
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between">
@@ -2801,6 +3440,7 @@ export const SceneEditorForm: React.FC = () => {
               <option value="code">code 代码</option>
               <option value="metrics">metrics 指标</option>
               <option value="media">media 图文</option>
+              <option value="chart">chart 图表</option>
             </select>
           </div>
           <div className="space-y-1.5">

@@ -7,7 +7,8 @@ export type SceneType =
   | "compare"
   | "code"
   | "metrics"
-  | "media";
+  | "media"
+  | "chart";
 
 export type MarkType = "highlight" | "underline" | "circle" | "zoom";
 
@@ -238,6 +239,44 @@ export interface MediaContent {
   points: MediaPoint[];
 }
 
+export type ChartType = "bar" | "line" | "pie" | "funnel";
+
+export type ChartSeriesTone = "primary" | "secondary" | "positive";
+
+export interface ChartSeries {
+  id: string;
+  name: string;
+  tone?: ChartSeriesTone;
+}
+
+export interface ChartDataItem {
+  id: string;
+  label: string;
+  values: number[];
+  annotation?: string;
+  highlighted?: boolean;
+  emphasis?: EmphasisMark;
+}
+
+export interface ChartInsight {
+  id: string;
+  label: string;
+  value: string;
+  emphasis?: EmphasisMark;
+}
+
+export interface ChartContent {
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  chartType: ChartType;
+  unit?: string;
+  sourceNote?: string;
+  series: ChartSeries[];
+  data: ChartDataItem[];
+  insights?: ChartInsight[];
+}
+
 export type SceneContent =
   | CoverContent
   | StatementContent
@@ -245,7 +284,8 @@ export type SceneContent =
   | CompareContent
   | CodeContent
   | MetricsContent
-  | MediaContent;
+  | MediaContent
+  | ChartContent;
 
 export interface AssetRequest {
   id: string;
@@ -300,6 +340,11 @@ export type MediaDraftScene = DraftSceneBase & {
   content: MediaContent;
 };
 
+export type ChartDraftScene = DraftSceneBase & {
+  type: "chart";
+  content: ChartContent;
+};
+
 export type DraftScene =
   | CoverDraftScene
   | StatementDraftScene
@@ -307,7 +352,8 @@ export type DraftScene =
   | CompareDraftScene
   | CodeDraftScene
   | MetricsDraftScene
-  | MediaDraftScene;
+  | MediaDraftScene
+  | ChartDraftScene;
 
 export interface DraftIR {
   schemaVersion: SchemaVersion;

@@ -38,4 +38,3 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # runtime workspace & media temp artifacts
 workspace/
 *.mp4
-*.wav

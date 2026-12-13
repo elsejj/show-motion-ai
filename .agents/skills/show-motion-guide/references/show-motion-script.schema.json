@@ -1627,6 +1627,284 @@
               "content"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+              },
+              "transition": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "fade",
+                  "slide-left",
+                  "wipe"
+                ]
+              },
+              "assets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "ai-image",
+                        "mermaid",
+                        "local-upload"
+                      ]
+                    },
+                    "prompt": {
+                      "type": "string"
+                    },
+                    "aspectRatio": {
+                      "type": "string",
+                      "enum": [
+                        "16:9",
+                        "4:3",
+                        "1:1",
+                        "9:16"
+                      ]
+                    },
+                    "uploadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fallbackText": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "prompt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "narration": {
+                "type": "string",
+                "minLength": 1
+              },
+              "notes": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "const": "chart"
+              },
+              "content": {
+                "type": "object",
+                "properties": {
+                  "badge": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "subtitle": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "chartType": {
+                    "type": "string",
+                    "enum": [
+                      "bar",
+                      "line",
+                      "pie",
+                      "funnel"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sourceNote": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "series": {
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "tone": {
+                          "type": "string",
+                          "enum": [
+                            "primary",
+                            "secondary",
+                            "positive"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "data": {
+                    "minItems": 2,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "values": {
+                          "minItems": 1,
+                          "maxItems": 3,
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "annotation": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "highlighted": {
+                          "type": "boolean"
+                        },
+                        "emphasis": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                            },
+                            "mark": {
+                              "type": "string",
+                              "enum": [
+                                "highlight",
+                                "underline",
+                                "circle",
+                                "zoom"
+                              ]
+                            },
+                            "targetText": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "mark"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "values"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "insights": {
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "emphasis": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$"
+                            },
+                            "mark": {
+                              "type": "string",
+                              "enum": [
+                                "highlight",
+                                "underline",
+                                "circle",
+                                "zoom"
+                              ]
+                            },
+                            "targetText": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "mark"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "title",
+                  "chartType",
+                  "series",
+                  "data"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "transition",
+              "narration",
+              "type",
+              "content"
+            ],
+            "additionalProperties": false
           }
         ]
       }

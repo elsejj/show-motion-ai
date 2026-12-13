@@ -24,7 +24,7 @@ describe("weightedLength", () => {
 });
 
 describe("default scenes & JSON schema", () => {
-  test("all 7 default scenes and sample deck pass validation", () => {
+  test("all 8 default scenes and sample deck pass validation", () => {
     const types: SceneType[] = [
       "cover",
       "statement",
@@ -33,6 +33,7 @@ describe("default scenes & JSON schema", () => {
       "code",
       "metrics",
       "media",
+      "chart",
     ];
     for (const type of types) {
       const res = validateScene(createDefaultScene(type));
@@ -607,5 +608,122 @@ describe("validator gate error rules", () => {
         validateScene(badScene).issues.some((i) => i.code === "E_ASSET_REF"),
       ).toBe(true);
     }
+  });
+
+  test("validates chart scenes (bar, line, pie, funnel) and rejects structural/bounds errors", () => {
+    const bar = createDefaultScene("chart");
+    expect(validateScene(bar)).toEqual({ valid: true, issues: [] });
+
+    const validLine = {
+      id: "chart_line",
+      type: "chart" as const,
+      transition: "fade" as const,
+      content: {
+        title: "延迟趋势变化",
+        chartType: "line" as const,
+        unit: "ms",
+        series: [{ id: "ser_p99", name: "P99 延迟", tone: "primary" as const }],
+        data: [
+          { id: "q1", label: "Q1", values: [210] },
+          {
+            id: "q2",
+            label: "Q2",
+            values: [145],
+            annotation: "缓存上线",
+            emphasis: { id: "q2_mark", mark: "circle" as const, targetText: "缓存上线" },
+          },
+          { id: "q3", label: "Q3", values: [88] },
+        ],
+      },
+      narration:
+        "看延迟走势，[show:ser_p99]从第一季度逐步下降，[show:q2][mark:q2_mark]第二季度上线缓存后显著改善。",
+    };
+    expect(validateScene(validLine)).toEqual({ valid: true, issues: [] });
+
+    const validPie = {
+      id: "chart_pie",
+      type: "chart" as const,
+      transition: "fade" as const,
+      content: {
+        title: "算力成本占比",
+        chartType: "pie" as const,
+        unit: "%",
+        series: [{ id: "ser_share", name: "占比" }],
+        data: [
+          { id: "p_tts", label: "语音合成", values: [35] },
+          { id: "p_img", label: "图像生成", values: [45], highlighted: true },
+          { id: "p_llm", label: "文本编排", values: [20] },
+        ],
+      },
+      narration:
+        "从成本构成来看，[show:p_img]图像生成占比最高，达到百分之四十五，是优化重点。",
+    };
+    expect(validateScene(validPie)).toEqual({ valid: true, issues: [] });
+
+    const validFunnel = {
+      id: "chart_funnel",
+      type: "chart" as const,
+      transition: "fade" as const,
+      content: {
+        title: "视频生产转化漏斗",
+        chartType: "funnel" as const,
+        unit: "个",
+        series: [{ id: "ser_cnt", name: "项目数" }],
+        data: [
+          { id: "f1", label: "导入大纲", values: [1000] },
+          { id: "f2", label: "完成水合", values: [780] },
+          { id: "f3", label: "导出成片", values: [640] },
+        ],
+      },
+      narration:
+        "在转化漏斗中，[show:f1]一千个导入大纲里，[show:f2]有七百八十个完成水合，[show:f3]最终导出成片。",
+    };
+    expect(validateScene(validFunnel)).toEqual({ valid: true, issues: [] });
+
+    // 1. Pie/funnel with > 1 series fails
+    const badPieSeries = structuredClone(validPie);
+    badPieSeries.content.series.push({ id: "ser_extra", name: "额外" });
+    expect(
+      validateScene(badPieSeries).issues.some((i) => i.code === "E_OVERFLOW_SLOTS"),
+    ).toBe(true);
+
+    // 2. Funnel with < 3 stages fails
+    const badFunnelCount = structuredClone(validFunnel);
+    badFunnelCount.content.data = badFunnelCount.content.data.slice(0, 2);
+    expect(
+      validateScene(badFunnelCount).issues.some((i) => i.code === "E_OVERFLOW_SLOTS"),
+    ).toBe(true);
+
+    // 3. Mismatched values.length !== series.length fails
+    const badValuesLen = createDefaultScene("chart");
+    if (badValuesLen.type === "chart") {
+      badValuesLen.content.data[0]!.values = [10]; // expects 2
+    }
+    expect(
+      validateScene(badValuesLen).issues.some((i) => i.code === "E_SCHEMA"),
+    ).toBe(true);
+
+    // 4. Negative value on pie/funnel fails
+    const badNegPie = structuredClone(validPie);
+    badNegPie.content.data[0]!.values = [-5];
+    expect(
+      validateScene(badNegPie).issues.some((i) => i.code === "E_SCHEMA"),
+    ).toBe(true);
+
+    // 5. Cross-type or missing target reference fails
+    const badRef = createDefaultScene("chart");
+    badRef.narration = "引用不存在的标记[mark:unknown_id]来测试引用完整性检查是否生效。";
+    expect(
+      validateScene(badRef).issues.some((i) => i.code === "E_REF_INTEGRITY"),
+    ).toBe(true);
+
+    // 6. Overflowing data label fails
+    const badLabel = createDefaultScene("chart");
+    if (badLabel.type === "chart") {
+      badLabel.content.data[0]!.label = "这是一个故意超过十二字的数据类目标签";
+    }
+    expect(
+      validateScene(badLabel).issues.some((i) => i.code === "E_OVERFLOW_SLOTS"),
+    ).toBe(true);
   });
 });

@@ -162,6 +162,14 @@ export function resolveMarkStyleForTarget(
         if (pt.emphasis?.id === targetId) return pt.emphasis.mark;
       }
       return "highlight";
+    case "chart":
+      for (const item of scene.content.data) {
+        if (item.emphasis?.id === targetId) return item.emphasis.mark;
+      }
+      for (const ins of scene.content.insights ?? []) {
+        if (ins.emphasis?.id === targetId) return ins.emphasis.mark;
+      }
+      return "highlight";
     case "cover":
       return "highlight";
   }

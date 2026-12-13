@@ -2,6 +2,10 @@ import { z } from "zod";
 import type {
   AssetRequest,
   BrandKitConfig,
+  ChartContent,
+  ChartDataItem,
+  ChartInsight,
+  ChartSeries,
   CodeContent,
   CompareContent,
   CoverContent,
@@ -31,6 +35,7 @@ export const sceneTypeSchema = z.enum([
   "code",
   "metrics",
   "media",
+  "chart",
 ]);
 
 export const markTypeSchema = z.enum(["highlight", "underline", "circle", "zoom"]);
@@ -294,6 +299,44 @@ export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
     .max(4),
 });
 
+export const chartTypeSchema = z.enum(["bar", "line", "pie", "funnel"]);
+
+export const chartSeriesToneSchema = z.enum(["primary", "secondary", "positive"]);
+
+export const chartSeriesSchema: z.ZodType<ChartSeries> = z.strictObject({
+  id: idSchema,
+  name: z.string().min(1),
+  tone: chartSeriesToneSchema.optional(),
+});
+
+export const chartDataItemSchema: z.ZodType<ChartDataItem> = z.strictObject({
+  id: idSchema,
+  label: z.string().min(1),
+  values: z.array(z.number().finite()).min(1).max(3),
+  annotation: z.string().min(1).optional(),
+  highlighted: z.boolean().optional(),
+  emphasis: emphasisMarkSchema.optional(),
+});
+
+export const chartInsightSchema: z.ZodType<ChartInsight> = z.strictObject({
+  id: idSchema,
+  label: z.string().min(1),
+  value: z.string().min(1),
+  emphasis: emphasisMarkSchema.optional(),
+});
+
+export const chartContentSchema: z.ZodType<ChartContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
+  title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
+  chartType: chartTypeSchema,
+  unit: z.string().min(1).optional(),
+  sourceNote: z.string().min(1).optional(),
+  series: z.array(chartSeriesSchema).min(1).max(3),
+  data: z.array(chartDataItemSchema).min(2).max(8),
+  insights: z.array(chartInsightSchema).max(2).optional(),
+});
+
 export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
   id: idSchema,
   kind: assetKindSchema,
@@ -347,6 +390,11 @@ export const draftSceneSchema = z.discriminatedUnion("type", [
     ...draftSceneBaseShape,
     type: z.literal("media"),
     content: mediaContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("chart"),
+    content: chartContentSchema,
   }),
 ]) as z.ZodType<DraftScene>;
 
@@ -443,6 +491,12 @@ export const finalSceneSchema = z.discriminatedUnion("type", [
     ...finalSceneExtensionShape,
     type: z.literal("media"),
     content: mediaContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("chart"),
+    content: chartContentSchema,
   }),
 ]) as z.ZodType<FinalScene>;
 

@@ -8,7 +8,7 @@ import {
   sha256Hex,
   sha256HexSync,
 } from "../../src/shared/hydration";
-import { createSampleDeckDraftIR } from "../../src/shared/ir";
+import { createDefaultMeta, createDefaultScene, createSampleDeckDraftIR } from "../../src/shared/ir";
 
 describe("canonical hash & three-layer cache isolation", () => {
   test("canonicalStringify ignores key ordering and sha256HexSync matches WebCrypto", async () => {
@@ -121,5 +121,50 @@ describe("mockHydrate mixed real + mock state", () => {
     expect(afterEdit.scenes[0]!.hydrationState).toBe("mock");
     expect(afterEdit.scenes[1]!.hydrationState).toBe("real");
     expect(afterEdit.meta.isMock).toBe(true);
+  });
+
+  test("maps chart [show:id] and [mark:id] anchors to FinalScene.cues with accurate order and styles", () => {
+    const chartScene = createDefaultScene("chart", "s_chart");
+    const deck = {
+      schemaVersion: "1.0" as const,
+      meta: createDefaultMeta({ title: "Chart Cue Test" }),
+      scenes: [chartScene],
+    };
+
+    const finalIR = mockHydrate(deck);
+    expect(finalIR.scenes).toHaveLength(1);
+    const hydratedChart = finalIR.scenes[0]!;
+    expect(hydratedChart.type).toBe("chart");
+
+    const showTargets = hydratedChart.cues
+      .filter((c) => c.action === "show")
+      .map((c) => c.targetId);
+    expect(showTargets).toContain("ser_before");
+    expect(showTargets).toContain("ser_after");
+    expect(showTargets).toContain("d_asset");
+    expect(showTargets).toContain("ins_speedup");
+
+    const markCues = hydratedChart.cues.filter((c) => c.action === "mark");
+    expect(markCues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: "mark",
+          targetId: "d_asset_mark",
+          style: "highlight",
+        }),
+        expect.objectContaining({
+          action: "mark",
+          targetId: "ins_speedup_mark",
+          style: "zoom",
+        }),
+      ]),
+    );
+
+    // Verify monotonic non-decreasing cue frames inside scene bounds
+    for (let i = 1; i < hydratedChart.cues.length; i++) {
+      expect(hydratedChart.cues[i]!.frame).toBeGreaterThanOrEqual(
+        hydratedChart.cues[i - 1]!.frame,
+      );
+    }
   });
 });

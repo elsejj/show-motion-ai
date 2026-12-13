@@ -20,7 +20,7 @@ v1.1 聚焦三项高价值产品演进：
 | 波次 | 里程碑名称 | 任务编号 | 预计工期 | 状态 | 核心交付物 | 关键验收门禁 |
 |---|---|---|---|---|---|---|
 | **Wave 1** | SFX 微音效与 Brand Kit 轻内核（Part A） | `T5.1`–`T5.5` | 1~3 天 | ✅ 已完成 | `assets/sfx/`、SFX 冷却触发器、`BrandKitConfig` 色板派生、Logo 角标、AI 生图风格前缀 + 缓存联动 | 预览与导出 MP4 均听到节制自然的 SFX；改全局风格前缀后自动重绘且不改 100% 命中缓存 |
-| **Wave 2** | 第 8 种核心场景 `chart` | `T6.1`–`T6.4` | 4~6 天 | ⬜ 待开始 | `ChartContent` IR/Zod/Validator、`ChartScene` 纯受控 SVG 动画、LLM Prompt、表单编辑器、视觉回归 | 4 类图表 × 3 主题 × 横竖屏无标签重叠/爆版；`[show:id]`/`[mark:id]` 精准触发动画 |
+| **Wave 2** | 第 8 种核心场景 `chart` | `T6.1`–`T6.4` | 4~6 天 | ✅ 已完成 | `ChartContent` IR/Zod/Validator、`ChartScene` 纯受控 SVG 动画、LLM Prompt、表单编辑器、视觉回归 | 4 类图表 × 3 主题 × 横竖屏无标签重叠/爆版；`[show:id]`/`[mark:id]` 精准触发动画 |
 | **Wave 3** | `media` 视频资产、`regionZoom` 与 Brand Kit 完善 | `T7.1`–`T7.4` | 3~5 天 | ⬜ 待开始 | 视频上传与 `ffprobe` 探测、`<OffthreadVideo>` 循环/定格播放、`regionZoom` 框选器、内置字体包与 Workspace 品牌预设 | 30MB MP4 录屏导入预览 & 导出不卡顿不串音；图片局部放大聚焦准确；旧项目快照可复现 |
 | **Wave 4** | Schema 编译、Skill 同步与全量回归 | `T8.1`–`T8.2` | 0.5~1 天 | ⬜ 待开始 | `show-motion-script.schema.json`、`example.json`、`SKILL.md` 更新、全量单测与端到端渲染检查 | `bun check` 0 错误；`bun test` 全绿；`bun run schema:build` 无漂移 |
 
@@ -127,7 +127,7 @@ flowchart LR
 
 ### 3.1 任务清单
 
-- [ ] **`T6.1` 定义 `ChartContent` IR、Zod Schema 与防爆版校验规则**
+- [x] **`T6.1` 定义 `ChartContent` IR、Zod Schema 与防爆版校验规则**
   - **目标文件**：[types.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/types.ts)、[schemas.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/schemas.ts)、[rules.ts](file:///home/jia/repo/ppt-to-video/src/shared/validator/rules.ts)
   - **实施要点**：
     1. 扩展 `SceneType` 为 `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart"`。
@@ -141,7 +141,7 @@ flowchart LR
   - **前置依赖**：无
   - **验收标准**：`validator.test.ts` 新增 `chart` 正常与越界/引用错误/维度不匹配用例并全绿。
 
-- [ ] **`T6.2` 实现纯受控 SVG 动态图表组件 `ChartScene`**
+- [x] **`T6.2` 实现纯受控 SVG 动态图表组件 `ChartScene`**
   - **目标文件**：`src/remotion/scenes/ChartScene.tsx`（新增）、`src/remotion/scenes/index.ts`、[DeckComposition.tsx](file:///home/jia/repo/ppt-to-video/src/remotion/DeckComposition.tsx)、[scene-theme.ts](file:///home/jia/repo/ppt-to-video/src/shared/theme/scene-theme.ts)
   - **实施要点**：
     1. **动画与时间轴联动**：
@@ -155,7 +155,7 @@ flowchart LR
   - **前置依赖**：`T5.3`、`T6.1`
   - **验收标准**：4 种图表在 1920×1080 与 1080×1920 下均无文字裁切与重叠；导出视频无闪烁或未完成帧。
 
-- [ ] **`T6.3` 扩展默认模板、LLM 编排与工作台图表编辑器**
+- [x] **`T6.3` 扩展默认模板、LLM 编排与工作台图表编辑器**
   - **目标文件**：[defaults.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/defaults.ts)、[script-generator.ts](file:///home/jia/repo/ppt-to-video/src/server/services/script-generator.ts)、[SceneEditorForm.tsx](file:///home/jia/repo/ppt-to-video/src/web/components/SceneEditorForm.tsx)、`src/web/components/StoryboardWall.tsx`
   - **实施要点**：
     1. 在 `createDefaultScene("chart")` 提供开箱即用的柱状图示例，并在 `createSampleDeckDraftIR`（可选）或模板菜单加入 `chart` 选项。
@@ -164,7 +164,7 @@ flowchart LR
   - **前置依赖**：`T6.1`、`T6.2`
   - **验收标准**：工作台新建/切换 `chart` 场景可实时预览动画，AI 生成与单页重写支持产出合规 `chart` 场景。
 
-- [ ] **`T6.4` `chart` 场景渲染回归与自动化测试**
+- [x] **`T6.4` `chart` 场景渲染回归与自动化测试**
   - **目标文件**：[render-still.test.ts](file:///home/jia/repo/ppt-to-video/tests/visual/render-still.test.ts)、[mock-hydrator.test.ts](file:///home/jia/repo/ppt-to-video/tests/shared/mock-hydrator.test.ts)
   - **实施要点**：
     1. 在 `render-still.test.ts` 增加 `bar` / `line` / `pie` / `funnel` 在终态帧的静帧渲染用例（覆盖极限字数与多系列场景）。

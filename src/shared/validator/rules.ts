@@ -146,6 +146,24 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
       });
       break;
     }
+    case "chart": {
+      scene.content.series.forEach((s, idx) => {
+        addShow(s.id, `${prefix}.content.series[${idx}].id`);
+      });
+      scene.content.data.forEach((item, idx) => {
+        const itemPath = `${prefix}.content.data[${idx}]`;
+        addShow(item.id, `${itemPath}.id`);
+        const hostText = [item.label, item.annotation].filter(Boolean).join(" ");
+        addMark(item.emphasis, hostText, itemPath);
+      });
+      scene.content.insights?.forEach((ins, idx) => {
+        const insPath = `${prefix}.content.insights[${idx}]`;
+        addShow(ins.id, `${insPath}.id`);
+        const hostText = [ins.label, ins.value].filter(Boolean).join(" ");
+        addMark(ins.emphasis, hostText, insPath);
+      });
+      break;
+    }
   }
 
   return { showIds, markIds, declaredIds, emphasisHosts };
@@ -1033,6 +1051,213 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           pt.text,
           26,
           `Media point ${idx + 1}`,
+        );
+      });
+      break;
+    }
+    case "chart": {
+      const { chartType, series, data, insights } = scene.content;
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Chart badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.title`,
+        scene.content.title,
+        20,
+        "Chart title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Chart subtitle",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.unit`,
+        scene.content.unit,
+        8,
+        "Chart unit",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.sourceNote`,
+        scene.content.sourceNote,
+        24,
+        "Chart sourceNote",
+      );
+
+      if (chartType === "pie" || chartType === "funnel") {
+        if (series.length !== 1) {
+          issues.push({
+            code: "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.series`,
+            message: `Chart type "${chartType}" requires exactly 1 series (got ${series.length})`,
+            currentValue: series.length,
+          });
+        }
+      } else if (series.length < 1 || series.length > 3) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.series`,
+          message: `Chart series count (${series.length}) must be between 1 and 3`,
+          currentValue: series.length,
+        });
+      }
+
+      series.forEach((s, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.series[${idx}].name`,
+          s.name,
+          14,
+          `Chart series ${idx + 1} name`,
+        );
+      });
+
+      const minData = chartType === "funnel" ? 3 : 2;
+      const maxData = chartType === "pie" || chartType === "funnel" ? 6 : 8;
+      if (data.length < minData || data.length > maxData) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.data`,
+          message: `Chart type "${chartType}" data count (${data.length}) must be between ${minData} and ${maxData}`,
+          currentValue: data.length,
+        });
+      }
+
+      let pieTotal = 0;
+      data.forEach((item, idx) => {
+        const dp = `${prefix}.content.data[${idx}]`;
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${dp}.label`,
+          item.label,
+          12,
+          `Chart data ${idx + 1} label`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${dp}.annotation`,
+          item.annotation,
+          14,
+          `Chart data ${idx + 1} annotation`,
+        );
+
+        if (item.values.length !== series.length) {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${dp}.values`,
+            message: `Chart data "${item.id}" values length (${item.values.length}) must match series length (${series.length})`,
+            currentValue: item.values.length,
+          });
+        }
+
+        item.values.forEach((val, vIdx) => {
+          if (typeof val !== "number" || !Number.isFinite(val)) {
+            issues.push({
+              code: "E_SCHEMA",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${dp}.values[${vIdx}]`,
+              message: `Chart data "${item.id}" value at index ${vIdx} must be a finite number`,
+              currentValue: val,
+            });
+          } else if ((chartType === "pie" || chartType === "funnel") && val < 0) {
+            issues.push({
+              code: "E_SCHEMA",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${dp}.values[${vIdx}]`,
+              message: `Chart type "${chartType}" requires non-negative values (got ${val})`,
+              currentValue: val,
+            });
+          }
+          if (chartType === "pie" && vIdx === 0 && typeof val === "number" && Number.isFinite(val)) {
+            pieTotal += val;
+          }
+        });
+      });
+
+      if (chartType === "pie" && data.length >= 2 && pieTotal <= 0) {
+        issues.push({
+          code: "E_SCHEMA",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.data`,
+          message: `Pie chart values must sum to greater than 0`,
+          currentValue: pieTotal,
+        });
+      }
+
+      if (insights && insights.length > 2) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.insights`,
+          message: `Chart insights count (${insights.length}) exceeds maximum 2`,
+          currentValue: insights.length,
+        });
+      }
+      insights?.forEach((ins, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.insights[${idx}].label`,
+          ins.label,
+          14,
+          `Chart insight ${idx + 1} label`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.insights[${idx}].value`,
+          ins.value,
+          16,
+          `Chart insight ${idx + 1} value`,
         );
       });
       break;

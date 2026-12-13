@@ -175,6 +175,139 @@ function createMaxLengthScenes(): DraftScene[] {
       narration:
         "[show:mp_1][show:mp_2][show:mp_3][show:mp_4]最后验证图文混排场景的四个极限要点以及底部字幕安全区。",
     },
+    {
+      id: "s8_chart_bar",
+      type: "chart",
+      transition: "fade",
+      content: {
+        badge: "Data Chart",
+        title: "极限八类目三系列柱状图压测展示",
+        subtitle: "验证多系列柱状图与倾斜横轴标签在横竖屏下不重叠不裁切",
+        chartType: "bar",
+        unit: "ms",
+        sourceNote: "Benchmark · 2026 Q4",
+        series: [
+          { id: "bar_s1", name: "基准方案延迟", tone: "secondary" },
+          { id: "bar_s2", name: "增量缓存方案", tone: "primary" },
+          { id: "bar_s3", name: "目标阈值线", tone: "positive" },
+        ],
+        data: Array.from({ length: 8 }, (_, i) => ({
+          id: `bd_${i + 1}`,
+          label: `阶段类目第${i + 1}项`,
+          values: [120 + i * 18, 42 + i * 6, 65],
+          ...(i === 4
+            ? {
+                annotation: "关键拐点",
+                highlighted: true,
+                emphasis: {
+                  id: "bd_5_mark",
+                  mark: "highlight" as const,
+                  targetText: "关键拐点",
+                },
+              }
+            : {}),
+        })),
+        insights: [
+          {
+            id: "bi_1",
+            label: "平均降幅",
+            value: "-64.5%",
+            emphasis: { id: "bi_1_mark", mark: "zoom" as const },
+          },
+          { id: "bi_2", label: "样本总量", value: "12,800" },
+        ],
+      },
+      narration:
+        "[show:bar_s1][show:bar_s2][show:bar_s3]八组三系列柱状图依次升起，[show:bd_5][mark:bd_5_mark]第五项出现关键拐点，[show:bi_1][mark:bi_1_mark]平均降幅超过六成。",
+    },
+    {
+      id: "s9_chart_line",
+      type: "chart",
+      transition: "fade",
+      content: {
+        title: "双系列折线趋势与节点标注压测",
+        chartType: "line",
+        unit: "%",
+        series: [
+          { id: "ln_s1", name: "线上命中率", tone: "primary" },
+          { id: "ln_s2", name: "基线对照", tone: "secondary" },
+        ],
+        data: [1, 2, 3, 4, 5, 6].map((n) => ({
+          id: `ld_${n}`,
+          label: `第${n}周数据`,
+          values: [52 + n * 7, 45 + n * 2],
+          ...(n === 4
+            ? {
+                annotation: "版本发布",
+                highlighted: true,
+                emphasis: {
+                  id: "ld_4_mark",
+                  mark: "circle" as const,
+                  targetText: "版本发布",
+                },
+              }
+            : {}),
+        })),
+      },
+      narration:
+        "[show:ln_s1][show:ln_s2]双折线随时间演化绘制，[show:ld_4][mark:ld_4_mark]第四周版本发布后命中率显著拉开差距。",
+    },
+    {
+      id: "s10_chart_pie",
+      type: "chart",
+      transition: "fade",
+      content: {
+        title: "六分片环图与长标签图例压测页",
+        chartType: "pie",
+        unit: "%",
+        series: [{ id: "pie_s1", name: "成本占比" }],
+        data: [
+          { id: "pd_1", label: "音频合成服务", values: [28], annotation: "48kHz" },
+          {
+            id: "pd_2",
+            label: "视觉资产水合",
+            values: [32],
+            annotation: "主力开销",
+            highlighted: true,
+            emphasis: { id: "pd_2_mark", mark: "zoom" as const },
+          },
+          { id: "pd_3", label: "大纲剧本编排", values: [15] },
+          { id: "pd_4", label: "无头帧渲染", values: [14] },
+          { id: "pd_5", label: "后处理混音", values: [7] },
+          { id: "pd_6", label: "存储与分发", values: [4] },
+        ],
+      },
+      narration:
+        "[show:pie_s1]看六分片环图分布，[show:pd_2][mark:pd_2_mark]视觉资产水合占三十二个百分点，外扩高亮清晰可辨。",
+    },
+    {
+      id: "s11_chart_funnel",
+      type: "chart",
+      transition: "none",
+      content: {
+        title: "六层漏斗转化率自动计算压测页",
+        chartType: "funnel",
+        unit: "人",
+        series: [{ id: "fn_s1", name: "用户数" }],
+        data: [
+          { id: "fn_1", label: "访问落地页", values: [10000] },
+          { id: "fn_2", label: "注册登录", values: [6200] },
+          { id: "fn_3", label: "创建项目", values: [4100] },
+          {
+            id: "fn_4",
+            label: "完成首片水合",
+            values: [2850],
+            annotation: "核心激活",
+            highlighted: true,
+            emphasis: { id: "fn_4_mark", mark: "highlight" as const, targetText: "核心激活" },
+          },
+          { id: "fn_5", label: "导出高清成片", values: [1920] },
+          { id: "fn_6", label: "七日复访留存", values: [1150] },
+        ],
+      },
+      narration:
+        "最后是六层漏斗图，[show:fn_1][show:fn_4][mark:fn_4_mark]完成首片水合作为核心激活节点，右侧自动展示层级转化率。",
+    },
   ];
 }
 
@@ -187,8 +320,8 @@ afterAll(async () => {
   }
 });
 
-describe("T4.5 Visual anti-overflow regression matrix (7 scenes × 3 themes × 16:9 & 9:16)", () => {
-  test("renders 42 extreme-length stills across 3 themes and both aspect ratios without crashes", async () => {
+describe("T4.5 + Wave 2 Visual anti-overflow regression matrix (11 scenes × 3 themes × 16:9 & 9:16)", () => {
+  test("renders 66 extreme-length stills across 3 themes and both aspect ratios without crashes", async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-vis-"));
     cleanups.push(() => rm(tmpDir, { recursive: true, force: true }));
 
