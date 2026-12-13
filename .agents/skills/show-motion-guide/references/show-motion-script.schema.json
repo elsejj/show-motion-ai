@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "draft-ir.schema.json",
-  "title": "DraftIR",
+  "$id": "show-motion-script.schema.json",
+  "title": "show motion script (演动脚本)",
   "description": "Compiled from src/shared/ir/schemas.ts (draftIRSchema) via `bun run schema:build`.",
   "type": "object",
   "properties": {

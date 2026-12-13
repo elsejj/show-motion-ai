@@ -10,7 +10,7 @@ import { hydrateProject } from "../server/services/scene-hydrator";
 import { generateDraftIR } from "../server/services/script-generator";
 
 function printHelp(): void {
-  console.log(`ppt-to-video CLI
+  console.log(`show-motion-ai (演动AI) CLI
 Usage:
   bun run src/cli/index.ts generate --input <outline.md> [--theme tech-dark] [--voice <id>] [--out <draft.json>] [--workspace <dir>]
   bun run src/cli/index.ts validate --input <draft.json>

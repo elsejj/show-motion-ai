@@ -5,9 +5,12 @@ import { draftIRSchema } from "../src/shared/ir/schemas";
 
 const REFERENCES_DIR = path.resolve(
   import.meta.dir,
-  "../.agents/skills/draft-ir-guide/references",
+  "../.agents/skills/show-motion-guide/references",
 );
-const SCHEMA_OUTPUT_PATH = path.join(REFERENCES_DIR, "draft-ir.schema.json");
+const SCHEMA_OUTPUT_PATH = path.join(
+  REFERENCES_DIR,
+  "show-motion-script.schema.json",
+);
 const EXAMPLE_OUTPUT_PATH = path.join(REFERENCES_DIR, "example.json");
 
 const compiled = z.toJSONSchema(draftIRSchema) as Record<string, unknown>;
@@ -17,8 +20,8 @@ const outputSchema = {
     typeof compiled.$schema === "string"
       ? compiled.$schema
       : "https://json-schema.org/draft/2020-12/schema",
-  $id: "draft-ir.schema.json",
-  title: "DraftIR",
+  $id: "show-motion-script.schema.json",
+  title: "show motion script (演动脚本)",
   description:
     "Compiled from src/shared/ir/schemas.ts (draftIRSchema) via `bun run schema:build`.",
   ...Object.fromEntries(
@@ -34,8 +37,8 @@ await Promise.all([
 ]);
 
 console.log(
-  `Compiled DraftIR JSON Schema -> ${path.relative(process.cwd(), SCHEMA_OUTPUT_PATH)}`,
+  `Compiled show motion script JSON Schema -> ${path.relative(process.cwd(), SCHEMA_OUTPUT_PATH)}`,
 );
 console.log(
-  `Generated DraftIR example -> ${path.relative(process.cwd(), EXAMPLE_OUTPUT_PATH)}`,
+  `Generated show motion script example -> ${path.relative(process.cwd(), EXAMPLE_OUTPUT_PATH)}`,
 );

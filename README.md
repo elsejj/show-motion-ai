@@ -1,4 +1,4 @@
-# AI 自动化演示视频生成系统 (`ppt-to-video`)
+# show-motion-ai (演动AI)
 
 基于 **Bun + React 19 + Remotion 4 + FFmpeg + `bun:sqlite`** 构建的声明式自动化演示视频生成系统与三栏预检工作台。
 

@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   CheckCircle2,
-  Clapperboard,
   FileText,
   FileUp,
   FolderOpen,
@@ -14,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import appLogo from "../brand/logo.png";
 import type { DraftIR, ThemeId } from "../shared/ir/types";
 import { validateDraftIR } from "../shared/validator/validate";
 import { DEFAULT_DOUBAO_VOICE_ID } from "../shared/voice";
@@ -328,9 +328,13 @@ export function App() {
       {/* Top Global Nav */}
       <header className="flex shrink-0 items-center justify-between border-b border-border bg-card px-4 py-2.5">
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 font-semibold tracking-tight">
-            <Clapperboard className="h-5 w-5 text-sky-400" />
-            <span>PPT-to-Video Studio</span>
+          <div className="flex items-center gap-2.5 font-semibold tracking-tight">
+            <img
+              src={appLogo}
+              alt="show-motion-ai (演动AI)"
+              className="h-7 w-7 shrink-0 select-none object-contain"
+            />
+            <span>show-motion-ai (演动AI)</span>
           </div>
 
           <nav aria-label="主导航" className="flex items-center gap-1">

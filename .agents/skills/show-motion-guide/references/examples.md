@@ -1,8 +1,8 @@
-# DraftIR v1.0 Examples & Voice Presets
+# show motion script (演动脚本) v1.0 Examples & Voice Presets
 
-> **Authoritative Schema**: All fields, types, required keys, patterns, and `additionalProperties: false` constraints strictly follow [`draft-ir.schema.json`](./draft-ir.schema.json) .
+> **Authoritative Schema**: All fields, types, required keys, patterns, and `additionalProperties: false` constraints strictly follow [`show-motion-script.schema.json`](./show-motion-script.schema.json).
 
-## Complete 7-Scene Valid `DraftIR` Example
+## Complete 7-Scene Valid show motion script (演动脚本) Example
 
 See [`example.json`](./example.json).
 

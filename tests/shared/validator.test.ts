@@ -149,9 +149,9 @@ describe("validator gate error rules", () => {
     ).toBe(true);
   });
 
-  test("draft-ir-guide skill example.json passes validateDraftIR and matches createSampleDeckDraftIR", async () => {
+  test("show-motion-guide skill example.json passes validateDraftIR and matches createSampleDeckDraftIR", async () => {
     const parsed = await Bun.file(
-      ".agents/skills/draft-ir-guide/references/example.json",
+      ".agents/skills/show-motion-guide/references/example.json",
     ).json();
     const res = validateDraftIR(parsed);
     expect(res.issues).toEqual([]);
@@ -159,9 +159,9 @@ describe("validator gate error rules", () => {
     expect(parsed).toEqual(createSampleDeckDraftIR());
   });
 
-  test("compiled draft-ir.schema.json stays in sync with draftIRSchema", async () => {
+  test("compiled show-motion-script.schema.json stays in sync with draftIRSchema", async () => {
     const compiledFile = await Bun.file(
-      ".agents/skills/draft-ir-guide/references/draft-ir.schema.json",
+      ".agents/skills/show-motion-guide/references/show-motion-script.schema.json",
     ).json();
     const expected = z.toJSONSchema(draftIRSchema) as Record<string, unknown>;
     expect(compiledFile.$schema).toBe(expected.$schema);

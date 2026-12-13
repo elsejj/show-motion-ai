@@ -1,18 +1,19 @@
 ---
-name: draft-ir-guide
+name: show-motion-guide
 description: >-
-  Author and validate DraftIR v1.0 JSON scripts for PPT-to-Video Studio so any AI assistant
-  or external app can compile outlines, docs, or code directly into importable DraftIR files
-  covering all 7 scene templates, narration sync tags, length budgets, and Doubao 3.0 voices.
+  Author and validate show motion script (演动脚本) v1.0 JSON files for show-motion-ai (演动AI)
+  so any AI assistant or external app can compile outlines, docs, or code directly into
+  importable show motion script files covering all 7 scene templates, narration sync tags,
+  length budgets, and Doubao 3.0 voices.
 ---
 
-# DraftIR v1.0 Authoring Guide
+# show motion script (演动脚本) v1.0 Authoring Guide
 
-Use this skill whenever generating, converting, or validating a `DraftIR` JSON file (`draft.ir.json`) for **PPT-to-Video Studio** — including from external AI apps, CLI pipelines, or agent workflows before importing into the Studio's "新建演示视频项目 -> 直接导入 Draft IR 文件" flow.
+Use this skill whenever generating, converting, or validating a **show motion script (演动脚本)** JSON file (`*.show-motion.json` / `*.script.json`) for **show-motion-ai (演动AI)** — including from external AI apps, CLI pipelines, or agent workflows before importing into show-motion-ai (演动AI)'s "新建演示视频项目" import flow.
 
 ## 1. Top-Level Structure (Strict Schema)
 
-Every `DraftIR` document is a strict JSON object with **no extra/unknown properties** (`additionalProperties: false` on every object):
+Every **show motion script (演动脚本)** document is a strict JSON object with **no extra/unknown properties** (`additionalProperties: false` on every object):
 
 ```json
 {
@@ -23,7 +24,7 @@ Every `DraftIR` document is a strict JSON object with **no extra/unknown propert
 ```
 
 - `schemaVersion`: must be `"1.0"`.
-- `scenes`: array of **1 to 40** `DraftScene` objects. Every `scene.id` must be globally unique.
+- `scenes`: array of **1 to 40** scene objects. Every `scene.id` must be globally unique.
 - **Identifier rule (`ID_PATTERN`)**: all IDs (`scene.id`, `badgeId`, `statement.id`, `step.id`, `compare` column/item `id`, `highlight.id`, `card.id`, `point.id`, `emphasis.id`, `asset.id`) MUST match:
   `/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/`
 - **Per-scene ID uniqueness**: every declared element ID and `emphasis.id` inside a single scene must be unique within that scene.
@@ -118,6 +119,6 @@ Every scene shares common top-level fields:
    - No extra properties outside the schema.
    - All `emphasis.targetText` values appear verbatim in their host text.
    - All `media` scenes declare matching `assets[].id === content.assetId`.
-   - Output raw JSON (or save as `.draft.ir.json`) so the user can import it directly into PPT-to-Video Studio.
+   - Output raw JSON (or save as `.show-motion.json`) so the user can import it directly into show-motion-ai (演动AI).
 
-For the compiled JSON Schema, read [references/draft-ir.schema.json](./references/draft-ir.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).
+For the compiled JSON Schema, read [references/show-motion-script.schema.json](./references/show-motion-script.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).
