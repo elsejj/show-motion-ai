@@ -263,6 +263,7 @@ export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
   prompt: z.string(),
   aspectRatio: assetAspectRatioSchema.optional(),
   uploadId: z.string().min(1).optional(),
+  path: z.string().min(1).optional(),
   fallbackText: z.string().optional(),
 });
 

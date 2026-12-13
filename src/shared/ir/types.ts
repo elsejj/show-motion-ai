@@ -231,6 +231,7 @@ export interface AssetRequest {
   prompt: string;
   aspectRatio?: AssetAspectRatio;
   uploadId?: string;
+  path?: string;
   fallbackText?: string;
 }
 

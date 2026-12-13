@@ -106,9 +106,9 @@ Every scene shares common top-level fields:
 7. **`media`**
    - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24)
    - `points` (**0..4** items): `[{ id, badge? (<= 4), title? (<= 18), text (<= 26), emphasis? }]`
-   - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", uploadId?, fallbackText? }]`
+   - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", uploadId?, path?, fallbackText? }]`
      - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`).
-     - For `"local-upload"`, `uploadId` MUST be non-empty.
+     - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal).
 
 ## 6. Authoring Workflow for External AI Apps
 
@@ -169,15 +169,20 @@ Validates a complete show motion script (`DraftIR`) against both strict JSON Sch
 
 When `valid` is `false`, `issues` contains structured entries `{ code, sceneIndex?, sceneId?, fieldPath, message, currentValue?, limit?, actual? }`. Returns `400 Bad Request` only if the request body is not valid JSON.
 
-### 7.3 Create Project from Schema (`POST /api/projects`)
+### 7.3 Create Project from Schema or ZIP (`POST /api/projects`)
 
-Creates a project directly in the workspace from a show motion script (`DraftIR`), bypassing LLM script generation.
+Creates a project directly in the workspace from a show motion script (`DraftIR`) or a self-contained ZIP bundle containing `draft.ir.json` and `assets/`, bypassing LLM script generation.
 
 - **Endpoint**: `POST /api/projects`
-- **Headers**: `Content-Type: application/json`
-- **Body** (either form is accepted):
+- **Option A — JSON (`Content-Type: application/json`)**:
   - Wrapper object: `{ "title"?: string, "slug"?: string, "sourceInput"?: string, "draftIR": <show-motion-script> }` (`title` defaults to `draftIR.meta.title` when omitted)
   - Raw script directly: `<show-motion-script>` (`meta.title` is used as the project title)
+- **Option B — ZIP Archive (`multipart/form-data` with field `file`/`zip`/`archive`, or raw `Content-Type: application/zip`)**:
+  - ZIP layout matches the project directory (either at archive root or inside a single top-level folder):
+    - `draft.ir.json` (required): show motion script JSON. Local images can be referenced with `"kind": "local-upload"` and relative `"path": "assets/<filename>"` (for example `"assets/diagram.png"`).
+    - `assets/` (optional): image files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`, `<= 10 MB` each) preserved at `projects/<slug>/assets/...`.
+    - `source.md` (optional): source Markdown outline.
+  - Optional `title`, `slug`, `sourceInput` may be passed as `multipart/form-data` text fields (or query parameters for raw `application/zip`).
 - **Response (`201 Created`)**:
 
 ```json
@@ -192,11 +197,13 @@ Creates a project directly in the workspace from a show motion script (`DraftIR`
   "validation": {
     "valid": true,
     "issues": []
-  }
+  },
+  "assets": ["assets/diagram.png"]
 }
 ```
 
+- `assets` is included when image files are extracted from a ZIP upload.
 - `project.status` is `"ready_for_review"` when `validation.valid === true`, or `"validation_failed"` when issues exist (the project is still created so issues can be fixed in the workbench).
-- Recommended flow for external tools: call `POST /api/validate` to verify `valid === true` (fixing any reported `issues`), then call `POST /api/projects` to create the project.
+- Recommended flow for external tools: call `POST /api/validate` to verify `valid === true` (fixing any reported `issues`), then call `POST /api/projects` (JSON or ZIP) to create the project.
 
 For the compiled JSON Schema, read [references/show-motion-script.schema.json](./references/show-motion-script.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).

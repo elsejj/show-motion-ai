@@ -152,6 +152,10 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "fallbackText": {
                       "type": "string"
                     }
@@ -295,6 +299,10 @@
                       ]
                     },
                     "uploadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
                       "type": "string",
                       "minLength": 1
                     },
@@ -449,6 +457,10 @@
                       ]
                     },
                     "uploadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
                       "type": "string",
                       "minLength": 1
                     },
@@ -649,6 +661,10 @@
                       ]
                     },
                     "uploadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
                       "type": "string",
                       "minLength": 1
                     },
@@ -956,6 +972,10 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "fallbackText": {
                       "type": "string"
                     }
@@ -1178,6 +1198,10 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "fallbackText": {
                       "type": "string"
                     }
@@ -1389,6 +1413,10 @@
                       ]
                     },
                     "uploadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
                       "type": "string",
                       "minLength": 1
                     },

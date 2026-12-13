@@ -80,6 +80,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
       patchAsset({
         kind: "local-upload",
         uploadId: uploaded.uploadId,
+        path: undefined,
         prompt: asset.prompt || file.name,
       });
       setStatusMessage(`已上传图片 ${file.name} (${uploaded.width}×${uploaded.height})`);
@@ -264,6 +265,11 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
           {asset.kind === "local-upload" && asset.uploadId && (
             <span className="font-mono text-[11px] text-emerald-400">
               当前绑定 uploadId: {asset.uploadId}
+            </span>
+          )}
+          {asset.kind === "local-upload" && !asset.uploadId && asset.path && (
+            <span className="font-mono text-[11px] text-emerald-400">
+              当前绑定相对路径: {asset.path}
             </span>
           )}
         </label>

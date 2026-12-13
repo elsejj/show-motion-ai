@@ -1,5 +1,6 @@
 import path from "node:path";
 import { computeAssetHash } from "../../shared/hydration/canonical-hash";
+import { normalizeRelativeAssetPath } from "../../shared/ir/asset-path";
 import type {
   AssetRequest,
   DraftScene,
@@ -13,6 +14,7 @@ import type { ImageProvider } from "../providers/image";
 import {
   mimeToExt,
   normalizeImageMime,
+  probeImageDimensions,
   type SupportedImageMime,
 } from "../utils/image-probe";
 import { logger } from "../utils/logger";
@@ -32,6 +34,131 @@ export interface AssetHydrationSummary {
   cacheHits: number;
   generatedCount: number;
   degradedCount: number;
+}
+
+function degradedLocalAsset(
+  asset: AssetRequest,
+  assetHash: string,
+  errorMessage: string,
+): { resolved: ResolvedAsset; cacheHit: boolean } {
+  return {
+    resolved: {
+      id: asset.id,
+      kind: asset.kind,
+      assetHash,
+      status: "degraded",
+      url: null,
+      errorMessage,
+    },
+    cacheHit: false,
+  };
+}
+
+async function hydrateLocalAsset(
+  deps: AssetHydrationDeps,
+  projectSlug: string,
+  asset: AssetRequest,
+  assetHash: string,
+): Promise<{ resolved: ResolvedAsset; cacheHit: boolean }> {
+  const { workspace, storage, uploadRepo } = deps;
+
+  if (asset.uploadId) {
+    const upload = uploadRepo.findById(asset.uploadId);
+    if (!upload) {
+      return degradedLocalAsset(
+        asset,
+        assetHash,
+        `Upload "${asset.uploadId}" not found`,
+      );
+    }
+
+    const absUpload = path.resolve(workspace.workspaceDir, upload.file_path);
+    if (!(await Bun.file(absUpload).exists())) {
+      return degradedLocalAsset(
+        asset,
+        assetHash,
+        `Uploaded file missing at ${upload.file_path}`,
+      );
+    }
+
+    return {
+      resolved: {
+        id: asset.id,
+        kind: asset.kind,
+        assetHash,
+        status: "ready",
+        url: storage.getPublicOrProxyUrl(upload.file_path),
+        width: upload.width ?? undefined,
+        height: upload.height ?? undefined,
+      },
+      cacheHit: true,
+    };
+  }
+
+  if (asset.path) {
+    const normalized = normalizeRelativeAssetPath(asset.path);
+    if (!normalized) {
+      return degradedLocalAsset(
+        asset,
+        assetHash,
+        `Invalid relative asset path "${asset.path}"`,
+      );
+    }
+
+    const workspaceRel = `projects/${projectSlug}/${normalized}`;
+    let absAsset: string;
+    try {
+      absAsset = await workspace.resolveSafeWorkspacePath(workspaceRel);
+    } catch (err) {
+      return degradedLocalAsset(
+        asset,
+        assetHash,
+        err instanceof Error
+          ? err.message
+          : `Forbidden asset path "${normalized}"`,
+      );
+    }
+
+    const file = Bun.file(absAsset);
+    if (!(await file.exists())) {
+      return degradedLocalAsset(
+        asset,
+        assetHash,
+        `Local asset file missing at ${normalized}`,
+      );
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const ext = path.extname(absAsset).toLowerCase();
+    const probedMime =
+      ext === ".jpg" || ext === ".jpeg"
+        ? "image/jpeg"
+        : ext === ".webp"
+          ? "image/webp"
+          : ext === ".png"
+            ? "image/png"
+            : undefined;
+    const dims = probedMime ? probeImageDimensions(bytes, probedMime) : {};
+
+    return {
+      resolved: {
+        id: asset.id,
+        kind: asset.kind,
+        assetHash,
+        status: "ready",
+        url: storage.getPublicOrProxyUrl(workspaceRel),
+        width: dims.width,
+        height: dims.height,
+      },
+      cacheHit: true,
+    };
+  }
+
+  return degradedLocalAsset(
+    asset,
+    assetHash,
+    "Missing uploadId or path for local-upload asset",
+  );
 }
 
 async function hydrateSingleAsset(
@@ -60,64 +187,9 @@ async function hydrateSingleAsset(
   const hashHex = assetHash.replace(/^sha256:/, "");
   const shortHex = hashHex.slice(0, 16);
 
-  // 1. Local upload asset
+  // 1. Local upload / project-relative asset
   if (asset.kind === "local-upload") {
-    if (!asset.uploadId) {
-      return {
-        resolved: {
-          id: asset.id,
-          kind: asset.kind,
-          assetHash,
-          status: "degraded",
-          url: null,
-          errorMessage: "Missing uploadId for local-upload asset",
-        },
-        cacheHit: false,
-      };
-    }
-
-    const upload = uploadRepo.findById(asset.uploadId);
-    if (!upload) {
-      return {
-        resolved: {
-          id: asset.id,
-          kind: asset.kind,
-          assetHash,
-          status: "degraded",
-          url: null,
-          errorMessage: `Upload "${asset.uploadId}" not found`,
-        },
-        cacheHit: false,
-      };
-    }
-
-    const absUpload = path.resolve(workspace.workspaceDir, upload.file_path);
-    if (!(await Bun.file(absUpload).exists())) {
-      return {
-        resolved: {
-          id: asset.id,
-          kind: asset.kind,
-          assetHash,
-          status: "degraded",
-          url: null,
-          errorMessage: `Uploaded file missing at ${upload.file_path}`,
-        },
-        cacheHit: false,
-      };
-    }
-
-    return {
-      resolved: {
-        id: asset.id,
-        kind: asset.kind,
-        assetHash,
-        status: "ready",
-        url: storage.getPublicOrProxyUrl(upload.file_path),
-        width: upload.width ?? undefined,
-        height: upload.height ?? undefined,
-      },
-      cacheHit: true,
-    };
+    return await hydrateLocalAsset(deps, projectSlug, asset, assetHash);
   }
 
   // 2. Mermaid diagrams are rendered directly as vector SVG in Preview & Remotion

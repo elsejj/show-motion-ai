@@ -10,6 +10,7 @@ import {
 } from "../../src/server/config";
 import { startServer } from "../../src/server/server";
 import { createSolidPng } from "../../src/server/utils/image-probe";
+import { createZipArchive } from "../../src/server/utils/zip";
 import { createSampleDeckDraftIR } from "../../src/shared/ir";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -639,5 +640,172 @@ describe("HTTP REST / SSE API & media proxy security", () => {
         startQueue: false,
       }),
     ).rejects.toThrow();
+  });
+
+  test("creates project from ZIP archive with draft.ir.json and relative assets/ and hydrates relative images", async () => {
+    const { dir, srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    const draft = createSampleDeckDraftIR({ title: "ZIP Bundle Deck" });
+    const mediaScene = draft.scenes.find((s) => s.type === "media")!;
+    if (mediaScene.type === "media") {
+      mediaScene.assets = [
+        {
+          id: mediaScene.content.assetId,
+          kind: "local-upload",
+          prompt: "System architecture diagram",
+          path: "assets/arch.png",
+        },
+      ];
+    }
+
+    const pngBytes = createSolidPng(144, 96);
+    const zipBytes = createZipArchive([
+      { name: "draft.ir.json", data: JSON.stringify(draft, null, 2) },
+      { name: "source.md", data: "# ZIP Bundle Deck\nCustom notes" },
+      { name: "assets/arch.png", data: pngBytes },
+    ]);
+
+    // 1. Upload via multipart/form-data
+    const form = new FormData();
+    form.append(
+      "file",
+      new File([new Uint8Array(zipBytes)], "project.zip", {
+        type: "application/zip",
+      }),
+    );
+
+    const createRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      body: form,
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      project: { id: string; slug: string; title: string; status: string };
+      validation: { valid: boolean; issues: unknown[] };
+      assets: string[];
+    };
+    expect(created.project.title).toBe("ZIP Bundle Deck");
+    expect(created.project.status).toBe("ready_for_review");
+    expect(created.validation.valid).toBe(true);
+    expect(created.assets).toEqual(["assets/arch.png"]);
+
+    // Verify extracted files on disk match project dir structure
+    const diskAsset = Bun.file(
+      path.join(dir, "projects", created.project.slug, "assets", "arch.png"),
+    );
+    expect(await diskAsset.exists()).toBe(true);
+    expect(Array.from(new Uint8Array(await diskAsset.arrayBuffer()))).toEqual(
+      Array.from(pngBytes),
+    );
+
+    const diskSource = Bun.file(
+      path.join(dir, "projects", created.project.slug, "source.md"),
+    );
+    expect(await diskSource.text()).toContain("Custom notes");
+
+    // Verify media proxy serves the relative asset
+    const mediaRes = await fetch(
+      `${base}/api/media/projects/${created.project.slug}/assets/arch.png`,
+    );
+    expect(mediaRes.status).toBe(200);
+    expect(Array.from(new Uint8Array(await mediaRes.arrayBuffer()))).toEqual(
+      Array.from(pngBytes),
+    );
+
+    // Hydrate the media scene synchronously and confirm relative path resolves to ready URL + dimensions
+    const hydrateRes = await fetch(
+      `${base}/api/projects/${created.project.id}/scenes/${mediaScene.id}/hydrate?sync=true`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sync: true }),
+      },
+    );
+    expect(hydrateRes.status).toBe(200);
+    const hydrated = (await hydrateRes.json()) as {
+      scene: {
+        resolvedAssets: Record<
+          string,
+          { status: string; url: string | null; width?: number; height?: number }
+        >;
+      };
+    };
+    const assetId = mediaScene.type === "media" ? mediaScene.content.assetId : "";
+    const resolved = hydrated.scene.resolvedAssets[assetId]!;
+    expect(resolved.status).toBe("ready");
+    expect(resolved.url).toBe(
+      `/api/media/projects/${created.project.slug}/assets/arch.png`,
+    );
+    expect(resolved.width).toBe(144);
+    expect(resolved.height).toBe(96);
+
+    // 2. Upload raw application/zip wrapped in a single top-level folder
+    const wrappedZip = createZipArchive([
+      { name: "wrapped-deck/draft.ir.json", data: JSON.stringify(draft) },
+      { name: "wrapped-deck/assets/nested/pic.png", data: pngBytes },
+    ]);
+    const rawZipRes = await fetch(
+      `${base}/api/projects?title=${encodeURIComponent("Wrapped ZIP Deck")}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/zip" },
+        body: new Uint8Array(wrappedZip),
+      },
+    );
+    expect(rawZipRes.status).toBe(201);
+    const rawCreated = (await rawZipRes.json()) as {
+      project: { title: string; slug: string };
+      assets: string[];
+    };
+    expect(rawCreated.project.title).toBe("Wrapped ZIP Deck");
+    expect(rawCreated.assets).toEqual(["assets/nested/pic.png"]);
+    expect(
+      await Bun.file(
+        path.join(dir, "projects", rawCreated.project.slug, "assets", "nested", "pic.png"),
+      ).exists(),
+    ).toBe(true);
+
+    // 3. Reject missing draft.ir.json, Zip Slip traversal, and disallowed asset file extensions
+    const missingDraftZip = createZipArchive([
+      { name: "assets/arch.png", data: pngBytes },
+    ]);
+    expect(
+      (
+        await fetch(`${base}/api/projects`, {
+          method: "POST",
+          headers: { "Content-Type": "application/zip" },
+          body: new Uint8Array(missingDraftZip),
+        })
+      ).status,
+    ).toBe(400);
+
+    const traversalZip = createZipArchive([
+      { name: "draft.ir.json", data: JSON.stringify(draft) },
+      { name: "../escape.png", data: pngBytes },
+    ]);
+    expect(
+      (
+        await fetch(`${base}/api/projects`, {
+          method: "POST",
+          headers: { "Content-Type": "application/zip" },
+          body: new Uint8Array(traversalZip),
+        })
+      ).status,
+    ).toBe(400);
+
+    const badExtZip = createZipArchive([
+      { name: "draft.ir.json", data: JSON.stringify(draft) },
+      { name: "assets/script.sh", data: "#!/bin/sh\n" },
+    ]);
+    expect(
+      (
+        await fetch(`${base}/api/projects`, {
+          method: "POST",
+          headers: { "Content-Type": "application/zip" },
+          body: new Uint8Array(badExtZip),
+        })
+      ).status,
+    ).toBe(400);
   });
 });

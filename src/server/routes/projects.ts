@@ -3,6 +3,7 @@ import { createDefaultMeta, createDefaultScene } from "../../shared/ir/defaults"
 import type { DraftIR, ProjectMeta } from "../../shared/ir/types";
 import { validateDraftIR } from "../../shared/validator/validate";
 import type { AppContext } from "../app-context";
+import { extractProjectZipBundle, ZipArchiveError } from "../utils/zip";
 
 export async function handleListProjects(
   ctx: AppContext,
@@ -56,10 +57,106 @@ export async function handleValidateDraftIR(req: Request): Promise<Response> {
   return Response.json(result);
 }
 
-export async function handleCreateProject(
-  ctx: AppContext,
+interface ParsedCreateProjectInput {
+  title?: string;
+  slug?: string;
+  sourceInput?: string;
+  meta?: Partial<ProjectMeta>;
+  draftIR?: DraftIR;
+  assets?: Array<{ relPath: string; bytes: Uint8Array }>;
+}
+
+function extractDraftMetaTitle(draftIR: unknown): string {
+  if (!draftIR || typeof draftIR !== "object" || Array.isArray(draftIR)) {
+    return "";
+  }
+  const meta = (draftIR as { meta?: unknown }).meta;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return "";
+  }
+  const title = (meta as { title?: unknown }).title;
+  return typeof title === "string" ? title.trim() : "";
+}
+
+function sanitizeOptionalSlug(rawSlug: string | undefined): string | undefined {
+  const trimmed = rawSlug?.trim();
+  if (!trimmed) return undefined;
+  if (
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("..") ||
+    trimmed.includes("\0")
+  ) {
+    throw new Error("Invalid project slug");
+  }
+  return trimmed;
+}
+
+async function parseCreateProjectInput(
   req: Request,
-): Promise<Response> {
+): Promise<ParsedCreateProjectInput | Response> {
+  const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
+
+  if (contentType.includes("multipart/form-data")) {
+    let formData: FormData;
+    try {
+      formData = await req.formData();
+    } catch {
+      return Response.json({ error: "Invalid multipart/form-data" }, { status: 400 });
+    }
+
+    const candidateFile =
+      formData.get("file") ?? formData.get("zip") ?? formData.get("archive");
+    let zipFile: File | null = candidateFile instanceof File ? candidateFile : null;
+    if (!zipFile) {
+      for (const value of formData.values() as Iterable<unknown>) {
+        if (value instanceof File) {
+          zipFile = value;
+          break;
+        }
+      }
+    }
+
+    if (!zipFile) {
+      return Response.json(
+        { error: "Missing ZIP file field ('file' / 'zip' / 'archive')" },
+        { status: 400 },
+      );
+    }
+
+    const bytes = new Uint8Array(await zipFile.arrayBuffer());
+    const bundle = extractProjectZipBundle(bytes);
+    const titleField = formData.get("title");
+    const slugField = formData.get("slug");
+    const sourceField = formData.get("sourceInput");
+
+    return {
+      title: typeof titleField === "string" ? titleField : undefined,
+      slug: typeof slugField === "string" ? slugField : undefined,
+      sourceInput:
+        typeof sourceField === "string" ? sourceField : bundle.sourceMarkdown,
+      draftIR: bundle.draftIR,
+      assets: bundle.assets,
+    };
+  }
+
+  if (
+    contentType.includes("application/zip") ||
+    contentType.includes("application/x-zip-compressed") ||
+    contentType.includes("application/octet-stream")
+  ) {
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    const bundle = extractProjectZipBundle(bytes);
+    const url = new URL(req.url);
+    return {
+      title: url.searchParams.get("title") ?? undefined,
+      slug: url.searchParams.get("slug") ?? undefined,
+      sourceInput: url.searchParams.get("sourceInput") ?? bundle.sourceMarkdown,
+      draftIR: bundle.draftIR,
+      assets: bundle.assets,
+    };
+  }
+
   const rawBody = (await req.json().catch(() => null)) as
     | Record<string, unknown>
     | null;
@@ -71,32 +168,38 @@ export async function handleCreateProject(
     !("draftIR" in rawBody) &&
     ("schemaVersion" in rawBody || "scenes" in rawBody);
 
-  const body = isRawDraftIR
-    ? ({ draftIR: rawBody as unknown as DraftIR } as {
-        title?: string;
-        slug?: string;
-        sourceInput?: string;
-        meta?: Partial<ProjectMeta>;
-        draftIR?: DraftIR;
-      })
-    : (rawBody as {
-        title?: string;
-        slug?: string;
-        sourceInput?: string;
-        meta?: Partial<ProjectMeta>;
-        draftIR?: DraftIR;
-      });
+  return isRawDraftIR
+    ? { draftIR: rawBody as unknown as DraftIR }
+    : (rawBody as ParsedCreateProjectInput);
+}
 
-  const draftMetaTitle =
-    body.draftIR &&
-    typeof body.draftIR === "object" &&
-    body.draftIR.meta &&
-    typeof body.draftIR.meta === "object" &&
-    typeof body.draftIR.meta.title === "string"
-      ? body.draftIR.meta.title.trim()
-      : "";
+export async function handleCreateProject(
+  ctx: AppContext,
+  req: Request,
+): Promise<Response> {
+  let body: ParsedCreateProjectInput;
+  try {
+    const parsed = await parseCreateProjectInput(req);
+    if (parsed instanceof Response) return parsed;
+    body = parsed;
+  } catch (err) {
+    if (err instanceof ZipArchiveError) {
+      return Response.json({ error: err.message }, { status: 400 });
+    }
+    throw err;
+  }
 
-  const title = body.title?.trim() || draftMetaTitle;
+  let slugOverride: string | undefined;
+  try {
+    slugOverride = sanitizeOptionalSlug(body.slug);
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Invalid slug" },
+      { status: 400 },
+    );
+  }
+
+  const title = body.title?.trim() || extractDraftMetaTitle(body.draftIR);
   if (!title) {
     return Response.json(
       { error: "title is required (or provide draftIR.meta.title)" },
@@ -125,11 +228,33 @@ export async function handleCreateProject(
   const { meta, draftMtimeMs } = await ctx.workspace.createProjectDir({
     id,
     title,
-    slug: body.slug,
+    slug: slugOverride,
     sourceMarkdown,
     draftIR: initialDraft,
     status,
   });
+
+  const importedAssets: string[] = [];
+  if (body.assets && body.assets.length > 0) {
+    try {
+      for (const asset of body.assets) {
+        const targetAbs = await ctx.workspace.resolveSafeWorkspacePath(
+          `projects/${meta.slug}/${asset.relPath}`,
+        );
+        await ctx.workspace.atomicWriteBytes(targetAbs, asset.bytes);
+        importedAssets.push(asset.relPath);
+      }
+    } catch (err) {
+      await ctx.workspace.deleteProjectDir(meta.slug);
+      return Response.json(
+        {
+          error:
+            err instanceof Error ? err.message : "Failed to write project assets",
+        },
+        { status: 400 },
+      );
+    }
+  }
 
   if (validation && !validation.valid) {
     await ctx.workspace.writeProjectMeta(meta.slug, {
@@ -160,6 +285,7 @@ export async function handleCreateProject(
       project: row,
       draftIR: initialDraft ?? null,
       validation: validation ?? { valid: true, issues: [] },
+      ...(importedAssets.length > 0 ? { assets: importedAssets } : {}),
     },
     { status: 201 },
   );

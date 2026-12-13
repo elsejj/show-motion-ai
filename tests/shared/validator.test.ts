@@ -526,4 +526,50 @@ describe("validator gate error rules", () => {
       validateScene(media).issues.some((i) => i.code === "E_OVERFLOW_TITLE"),
     ).toBe(true);
   });
+
+  test("validates local-upload relative asset paths and rejects unsafe paths", () => {
+    const okScene = createDefaultScene("media");
+    if (okScene.type === "media") {
+      okScene.assets = [
+        {
+          id: okScene.content.assetId,
+          kind: "local-upload",
+          prompt: "Architecture diagram",
+          path: "./assets/sub/arch.png",
+        },
+      ];
+    }
+    expect(validateScene(okScene)).toEqual({ valid: true, issues: [] });
+
+    const missingRef = createDefaultScene("media");
+    if (missingRef.type === "media") {
+      missingRef.assets = [
+        {
+          id: missingRef.content.assetId,
+          kind: "local-upload",
+          prompt: "",
+        },
+      ];
+    }
+    expect(
+      validateScene(missingRef).issues.some((i) => i.code === "E_ASSET_REF"),
+    ).toBe(true);
+
+    for (const badPath of ["../secret.png", "/etc/passwd", "other/img.png"]) {
+      const badScene = createDefaultScene("media");
+      if (badScene.type === "media") {
+        badScene.assets = [
+          {
+            id: badScene.content.assetId,
+            kind: "local-upload",
+            prompt: "",
+            path: badPath,
+          },
+        ];
+      }
+      expect(
+        validateScene(badScene).issues.some((i) => i.code === "E_ASSET_REF"),
+      ).toBe(true);
+    }
+  });
 });

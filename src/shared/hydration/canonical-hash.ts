@@ -188,6 +188,7 @@ function buildAssetPayload(
     aspectRatio: asset.aspectRatio ?? "16:9",
     theme: asset.kind === "mermaid" ? meta.theme : "na",
     uploadId: asset.kind === "local-upload" ? (asset.uploadId ?? "na") : "na",
+    ...(asset.kind === "local-upload" && asset.path ? { path: asset.path } : {}),
     provider:
       asset.kind === "ai-image"
         ? (config?.imageProvider ?? "gemini-interactions")

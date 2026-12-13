@@ -1,3 +1,4 @@
+import { normalizeRelativeAssetPath } from "../ir/asset-path";
 import type { DraftScene, EmphasisMark } from "../ir/types";
 import { parseNarration } from "../narration/parser";
 
@@ -1067,15 +1068,34 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       });
     }
 
-    if (asset.kind === "local-upload" && (!asset.uploadId || asset.uploadId.trim().length === 0)) {
-      issues.push({
-        code: "E_ASSET_REF",
-        sceneIndex,
-        sceneId,
-        fieldPath: `${ap}.uploadId`,
-        message: `Asset "${asset.id}" (local-upload) requires a valid uploadId`,
-        currentValue: asset.uploadId,
-      });
+    if (asset.kind === "local-upload") {
+      const hasUploadId = Boolean(asset.uploadId && asset.uploadId.trim().length > 0);
+      const hasPath = Boolean(asset.path && asset.path.trim().length > 0);
+
+      if (!hasUploadId && !hasPath) {
+        issues.push({
+          code: "E_ASSET_REF",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${ap}.uploadId`,
+          message: `Asset "${asset.id}" (local-upload) requires a valid uploadId or relative path (e.g. "assets/image.png")`,
+          currentValue: asset.uploadId,
+        });
+      }
+
+      if (asset.path !== undefined) {
+        const normalized = normalizeRelativeAssetPath(asset.path);
+        if (!normalized) {
+          issues.push({
+            code: "E_ASSET_REF",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${ap}.path`,
+            message: `Asset "${asset.id}" path "${asset.path}" must be a safe relative path inside assets/ (e.g. "assets/diagram.png")`,
+            currentValue: asset.path,
+          });
+        }
+      }
     }
   });
 
