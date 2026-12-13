@@ -195,6 +195,22 @@ export const SceneRenderer: React.FC<{
   }
 };
 
+const getSceneAudioDurationInFrames = (
+  scene: FinalScene,
+  fps: number,
+): number => {
+  const remaining = Math.max(
+    1,
+    scene.durationInFrames - scene.audio.leadInFrames,
+  );
+  if (!(scene.audio.durationMs > 0)) {
+    return remaining;
+  }
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const audioFrames = Math.ceil((scene.audio.durationMs / 1000) * safeFps) + 2;
+  return Math.max(1, Math.min(remaining, audioFrames));
+};
+
 export const DeckComposition: React.FC<DeckCompositionProps> = ({
   ir,
   previewShowCaptions = false,
@@ -233,7 +249,13 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                   brandKit={ir.meta.brandKit}
                 />
                 {scene.audio.url && (
-                  <Sequence from={scene.audio.leadInFrames}>
+                  <Sequence
+                    from={scene.audio.leadInFrames}
+                    durationInFrames={getSceneAudioDurationInFrames(
+                      scene,
+                      ir.meta.fps,
+                    )}
+                  >
                     <Audio src={scene.audio.url} />
                   </Sequence>
                 )}

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   dbToLinear,
+  getSfxDurationInFrames,
   planSceneSfxEvents,
   resolveSfxVolumeLinear,
 } from "../../src/remotion/primitives/SfxTrack";
@@ -88,5 +89,19 @@ describe("SFX cue scheduler & dB volume math", () => {
       enableTransitionWhoosh: false,
     });
     expect(disabledWhoosh.some((e) => e.kind === "whoosh")).toBe(false);
+  });
+
+  test("getSfxDurationInFrames bounds SFX sequences below cue cooldown and within remaining frames", () => {
+    for (const fps of [30, 60]) {
+      const cooldownFrames = Math.round(0.4 * fps);
+      for (const kind of ["pop", "tick", "zoom", "whoosh"] as const) {
+        const dur = getSfxDurationInFrames(kind, fps);
+        expect(dur).toBeGreaterThanOrEqual(1);
+        expect(dur).toBeLessThan(cooldownFrames);
+      }
+    }
+
+    expect(getSfxDurationInFrames("whoosh", 30, 3)).toBe(3);
+    expect(getSfxDurationInFrames("pop", 30, 0)).toBe(1);
   });
 });

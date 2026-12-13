@@ -28,6 +28,29 @@ const SFX_ASSETS: Record<SfxKind, string> = {
   whoosh: whooshSfx,
 };
 
+// Measured WAV durations: pop=0.10s, tick=0.085s, zoom=0.18s, whoosh=0.22s.
+// Add a small decode/tail buffer while staying under the 0.4s cue cooldown
+// so finished SFX <Audio> tags unmount and release shared audio slots promptly.
+const SFX_DURATION_SEC: Record<SfxKind, number> = {
+  pop: 0.16,
+  tick: 0.145,
+  zoom: 0.24,
+  whoosh: 0.28,
+};
+
+export function getSfxDurationInFrames(
+  kind: SfxKind,
+  fps: number,
+  maxFrames?: number,
+): number {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const frames = Math.max(1, Math.ceil(SFX_DURATION_SEC[kind] * safeFps));
+  if (maxFrames !== undefined && Number.isFinite(maxFrames)) {
+    return Math.max(1, Math.min(frames, Math.floor(maxFrames)));
+  }
+  return frames;
+}
+
 export const DEFAULT_SFX_VOLUME_DB = -20;
 
 export function dbToLinear(db: number): number {
@@ -135,6 +158,11 @@ export const SfxTrack: React.FC<SfxTrackProps> = ({
         <Sequence
           key={`${scene.id}-sfx-${ev.kind}-${ev.frame}-${idx}`}
           from={ev.frame}
+          durationInFrames={getSfxDurationInFrames(
+            ev.kind,
+            fps,
+            scene.durationInFrames - ev.frame,
+          )}
         >
           <Audio src={SFX_ASSETS[ev.kind]} volume={volume} />
         </Sequence>

@@ -285,6 +285,7 @@ export const LivePlayerPane: React.FC = () => {
             compositionHeight={playerIR.meta.height}
             fps={fps}
             controls
+            numberOfSharedAudioTags={10}
             style={{
               width: "100%",
               height: "100%",
