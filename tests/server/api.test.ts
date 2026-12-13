@@ -808,4 +808,253 @@ describe("HTTP REST / SSE API & media proxy security", () => {
       ).status,
     ).toBe(400);
   });
+
+  test("supports MP4 upload & ffprobe metadata, ZIP with MP4, corrupt video degradation, and Workspace Brand Kit snapshot isolation", async () => {
+    const { dir, srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    // Generate a tiny valid 1.2s 320x180 MP4 clip using ffmpeg
+    const sampleMp4Path = path.join(dir, "sample-clip.mp4");
+    const ff = Bun.spawn(
+      [
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=#0ea5e9:s=320x180:d=1.2:r=30",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        sampleMp4Path,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(await ff.exited).toBe(0);
+    const mp4Bytes = new Uint8Array(await Bun.file(sampleMp4Path).arrayBuffer());
+
+    // 1. Create project & upload MP4 via /uploads
+    const projRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Video Upload Deck" }),
+    });
+    expect(projRes.status).toBe(201);
+    const proj = ((await projRes.json()) as { project: { id: string; slug: string } })
+      .project;
+
+    const vidForm = new FormData();
+    vidForm.append(
+      "file",
+      new File([mp4Bytes], "screen-demo.mp4", { type: "video/mp4" }),
+    );
+    const vidUpRes = await fetch(`${base}/api/projects/${proj.id}/uploads`, {
+      method: "POST",
+      body: vidForm,
+    });
+    expect(vidUpRes.status).toBe(201);
+    const vidUploaded = (await vidUpRes.json()) as {
+      uploadId: string;
+      url: string;
+      mediaType: string;
+      width: number;
+      height: number;
+      durationSec: number;
+    };
+    expect(vidUploaded.mediaType).toBe("video");
+    expect(vidUploaded.width).toBe(320);
+    expect(vidUploaded.height).toBe(180);
+    expect(vidUploaded.durationSec).toBeGreaterThan(0.8);
+
+    // Range 206 request on uploaded MP4
+    const rangeRes = await fetch(`${base}${vidUploaded.url}`, {
+      headers: { Range: "bytes=0-31" },
+    });
+    expect(rangeRes.status).toBe(206);
+
+    // Corrupt MP4 rejected with 400 on upload
+    const corruptForm = new FormData();
+    corruptForm.append(
+      "file",
+      new File([new TextEncoder().encode("not a real mp4")], "broken.mp4", {
+        type: "video/mp4",
+      }),
+    );
+    const corruptUpRes = await fetch(`${base}/api/projects/${proj.id}/uploads`, {
+      method: "POST",
+      body: corruptForm,
+    });
+    expect(corruptUpRes.status).toBe(400);
+
+    // 2. ZIP import with valid MP4 + corrupt MP4 hydration degradation
+    const zipDraft = createSampleDeckDraftIR({ title: "ZIP Video Deck" });
+    const mediaScene = zipDraft.scenes.find((s) => s.type === "media")!;
+    if (mediaScene.type === "media") {
+      mediaScene.assets = [
+        {
+          id: mediaScene.content.assetId,
+          kind: "local-upload",
+          prompt: "Screen recording clip",
+          path: "assets/demo.mp4",
+          mediaType: "video",
+          playbackMode: "loop",
+        },
+      ];
+    }
+    const videoZip = createZipArchive([
+      { name: "draft.ir.json", data: JSON.stringify(zipDraft) },
+      { name: "assets/demo.mp4", data: mp4Bytes },
+    ]);
+    const zipCreateRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/zip" },
+      body: new Uint8Array(videoZip),
+    });
+    expect(zipCreateRes.status).toBe(201);
+    const zipCreated = (await zipCreateRes.json()) as {
+      project: { id: string; slug: string };
+      assets: string[];
+    };
+    expect(zipCreated.assets).toEqual(["assets/demo.mp4"]);
+
+    const hydValid = await fetch(
+      `${base}/api/projects/${zipCreated.project.id}/scenes/${mediaScene.id}/hydrate?sync=true`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sync: true }),
+      },
+    ).then((r) => r.json());
+    const assetId = mediaScene.type === "media" ? mediaScene.content.assetId : "";
+    expect(hydValid.scene.resolvedAssets[assetId].status).toBe("ready");
+    expect(hydValid.scene.resolvedAssets[assetId].mediaType).toBe("video");
+    expect(hydValid.scene.resolvedAssets[assetId].durationSec).toBeGreaterThan(0.8);
+
+    // Overwrite assets/demo.mp4 with corrupt bytes -> graceful degradation on force hydrate
+    await Bun.write(
+      path.join(dir, "projects", zipCreated.project.slug, "assets", "demo.mp4"),
+      "corrupt-mp4-bytes",
+    );
+    const hydCorrupt = await fetch(
+      `${base}/api/projects/${zipCreated.project.id}/scenes/${mediaScene.id}/hydrate?sync=true`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sync: true, force: true }),
+      },
+    ).then((r) => r.json());
+    expect(hydCorrupt.scene.resolvedAssets[assetId].status).toBe("degraded");
+
+    // 3. Workspace Brand Kits CRUD + immutable project snapshot
+    const logoBytes = createSolidPng(100, 32, [20, 184, 166, 255]);
+    const logoForm = new FormData();
+    logoForm.append(
+      "file",
+      new File([new Uint8Array(logoBytes)], "team-logo.png", { type: "image/png" }),
+    );
+    const logoUp = (await fetch(`${base}/api/projects/${proj.id}/uploads`, {
+      method: "POST",
+      body: logoForm,
+    }).then((r) => r.json())) as { url: string };
+
+    const putBkRes = await fetch(`${base}/api/brand-kits/acme_team`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Acme Editorial",
+        theme: "editorial",
+        brandKit: {
+          primaryColor: "#C2410C",
+          secondaryColor: "#0F766E",
+          fontPreset: "editorial-serif",
+          imageStylePrefix: "warm editorial paper cut",
+          logoUrl: logoUp.url,
+          logoPosition: "top-left",
+          logoOpacity: 0.9,
+        },
+      }),
+    });
+    expect(putBkRes.status).toBe(200);
+    const putBkData = (await putBkRes.json()) as {
+      brandKit: { id: string; brandKit: { logoUrl?: string } };
+    };
+    expect(putBkData.brandKit.brandKit.logoUrl).toContain(
+      "/api/media/.ppt2vid/brand-kits/assets/",
+    );
+
+    const listBk = (await fetch(`${base}/api/brand-kits`).then((r) => r.json())) as {
+      brandKits: Array<{ id: string; name: string }>;
+    };
+    expect(listBk.brandKits.some((b) => b.id === "acme_team")).toBe(true);
+
+    // Create project from Brand Kit template
+    const brandedProjRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Branded Snapshot Project",
+        brandKitId: "acme_team",
+      }),
+    });
+    expect(brandedProjRes.status).toBe(201);
+    const brandedProj = (await brandedProjRes.json()) as {
+      project: { id: string; slug: string };
+      draftIR: {
+        meta: {
+          theme: string;
+          brandKit?: {
+            primaryColor?: string;
+            fontPreset?: string;
+            logoPath?: string;
+            logoUrl?: string;
+          };
+        };
+      };
+    };
+    expect(brandedProj.draftIR.meta.theme).toBe("editorial");
+    expect(brandedProj.draftIR.meta.brandKit?.fontPreset).toBe("editorial-serif");
+    expect(brandedProj.draftIR.meta.brandKit?.logoUrl).toContain(
+      `/api/media/projects/${brandedProj.project.slug}/assets/`,
+    );
+
+    // Mutate and delete the workspace template -> existing project snapshot remains intact
+    await fetch(`${base}/api/brand-kits/acme_team`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Acme Updated",
+        theme: "tech-dark",
+        brandKit: { primaryColor: "#111111", fontPreset: "tech-mono" },
+      }),
+    });
+    const delBkRes = await fetch(`${base}/api/brand-kits/acme_team`, {
+      method: "DELETE",
+    });
+    expect(delBkRes.status).toBe(204);
+
+    const projectAfterDelete = (await fetch(
+      `${base}/api/projects/${brandedProj.project.id}`,
+    ).then((r) => r.json())) as {
+      draftIR: {
+        meta: {
+          theme: string;
+          brandKit?: {
+            primaryColor?: string;
+            fontPreset?: string;
+            logoUrl?: string;
+          };
+        };
+      };
+    };
+    expect(projectAfterDelete.draftIR.meta.theme).toBe("editorial");
+    expect(projectAfterDelete.draftIR.meta.brandKit?.primaryColor).toBe("#C2410C");
+    expect(projectAfterDelete.draftIR.meta.brandKit?.fontPreset).toBe(
+      "editorial-serif",
+    );
+    const snapshotLogoRes = await fetch(
+      `${base}${projectAfterDelete.draftIR.meta.brandKit?.logoUrl}`,
+    );
+    expect(snapshotLogoRes.status).toBe(200);
+  });
 });

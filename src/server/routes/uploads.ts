@@ -44,8 +44,10 @@ export async function handleUploadAsset(
       {
         uploadId: row.id,
         url: ctx.storage.getPublicOrProxyUrl(row.file_path),
+        mediaType: row.mime_type.startsWith("video/") ? "video" : "image",
         width: row.width,
         height: row.height,
+        durationSec: row.duration_sec ?? null,
         mimeType: row.mime_type,
         sizeBytes: row.size_bytes,
       },

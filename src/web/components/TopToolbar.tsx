@@ -313,7 +313,9 @@ export const TopToolbar: React.FC = () => {
               meta.brandKit?.secondaryColor ||
               meta.brandKit?.canvasColor ||
               meta.brandKit?.logoUrl ||
-              meta.brandKit?.imageStylePrefix,
+              meta.brandKit?.imageStylePrefix ||
+              (meta.brandKit?.fontPreset &&
+                meta.brandKit.fontPreset !== "modern-sans"),
           ) && (
             <span
               className="h-2 w-2 rounded-full bg-emerald-400"

@@ -140,4 +140,22 @@ describe("Brand Kit palette derivation in getThemeTokens", () => {
     });
     expect(validLightCanvas.bgCanvas).toBe("#F1F5F9");
   });
+
+  test("applies Brand Kit fontPreset overrides even without color overrides", () => {
+    const techMono = getThemeTokens("tech-dark", { fontPreset: "tech-mono" });
+    expect(techMono.fontDisplay).toContain("Space Grotesk");
+    expect(techMono.fontMono).toContain("JetBrains Mono");
+    expect(techMono.bgCanvas).toBe(THEMES["tech-dark"].bgCanvas);
+
+    const editorialSerif = getThemeTokens("editorial", {
+      fontPreset: "editorial-serif",
+    });
+    expect(editorialSerif.fontDisplay).toContain("Noto Serif");
+    expect(editorialSerif.fontBody).toContain("Noto Serif");
+
+    const modernSans = getThemeTokens("clean-light", {
+      fontPreset: "modern-sans",
+    });
+    expect(modernSans.fontDisplay).toBe(THEMES["clean-light"].fontDisplay);
+  });
 });

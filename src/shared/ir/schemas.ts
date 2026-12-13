@@ -2,6 +2,7 @@ import { z } from "zod";
 import type {
   AssetRequest,
   BrandKitConfig,
+  BrandKitPreset,
   ChartContent,
   ChartDataItem,
   ChartInsight,
@@ -17,6 +18,7 @@ import type {
   MediaContent,
   MetricsContent,
   ProjectMeta,
+  RegionZoom,
   StatementContent,
   StepsContent,
 } from "./types";
@@ -85,6 +87,18 @@ export const brandFontPresetSchema = z.enum([
   "editorial-serif",
 ]);
 
+export const mediaTypeSchema = z.enum(["image", "video"]);
+
+export const videoPlaybackModeSchema = z.enum(["loop", "freeze-end"]);
+
+export const regionZoomSchema: z.ZodType<RegionZoom> = z.strictObject({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().min(0.1).max(1),
+  height: z.number().min(0.1).max(1),
+  durationFrames: z.number().int().min(1).max(600).optional(),
+});
+
 export const brandKitSchema: z.ZodType<BrandKitConfig> = z.strictObject({
   name: z.string().min(1).max(60).optional(),
   primaryColor: hexColorSchema.optional(),
@@ -98,6 +112,15 @@ export const brandKitSchema: z.ZodType<BrandKitConfig> = z.strictObject({
   hideLogoOnCover: z.boolean().optional(),
   imageStylePrefix: z.string().max(300).optional(),
   fontPreset: brandFontPresetSchema.optional(),
+});
+
+export const brandKitPresetSchema: z.ZodType<BrandKitPreset> = z.strictObject({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  name: z.string().min(1).max(60),
+  theme: themeIdSchema.optional(),
+  brandKit: brandKitSchema,
+  createdAt: z.number().int().nonnegative(),
+  updatedAt: z.number().int().nonnegative(),
 });
 
 export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
@@ -294,6 +317,7 @@ export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
         title: z.string().min(1).optional(),
         text: z.string().min(1),
         emphasis: emphasisMarkSchema.optional(),
+        regionZoom: regionZoomSchema.optional(),
       }),
     )
     .max(4),
@@ -345,6 +369,11 @@ export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
   uploadId: z.string().min(1).optional(),
   path: z.string().min(1).optional(),
   fallbackText: z.string().optional(),
+  mediaType: mediaTypeSchema.optional(),
+  playbackMode: videoPlaybackModeSchema.optional(),
+  trimStartSec: z.number().min(0).optional(),
+  trimEndSec: z.number().positive().optional(),
+  muted: z.boolean().optional(),
 });
 
 const draftSceneBaseShape = {
@@ -412,6 +441,8 @@ export const resolvedAssetSchema = z.strictObject({
   url: z.string().nullable(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
+  mediaType: mediaTypeSchema.optional(),
+  durationSec: z.number().nonnegative().optional(),
   errorMessage: z.string().optional(),
 });
 

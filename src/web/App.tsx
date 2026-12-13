@@ -99,6 +99,7 @@ export function App() {
     view,
     projects,
     workspaceInfo,
+    brandKits,
     activeProject,
     activeJobsByProject,
     statusMessage,
@@ -119,6 +120,7 @@ export function App() {
   const [theme, setTheme] = useState<ThemeId>("tech-dark");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
   const [voice, setVoice] = useState<string>(DEFAULT_DOUBAO_VOICE_ID);
+  const [selectedBrandKitId, setSelectedBrandKitId] = useState<string>("");
   const [mode, setMode] = useState<"ai" | "sample" | "draft-ir" | "zip">("sample");
   const [titleDirty, setTitleDirty] = useState(false);
   const [materialFiles, setMaterialFiles] = useState<MaterialAttachment[]>([]);
@@ -337,6 +339,7 @@ export function App() {
           width: aspect === "9:16" ? 1080 : 1920,
           height: aspect === "9:16" ? 1920 : 1080,
         },
+        brandKitId: selectedBrandKitId || undefined,
         draftIR:
           mode === "draft-ir"
             ? draftIrAnalysis.loadableDraftIR ?? undefined
@@ -730,6 +733,33 @@ export function App() {
                   showPreviewButton
                 />
               </div>
+
+              {brandKits.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-proj-brandkit">团队 Brand Kit 模板（可选）</Label>
+                  <select
+                    id="new-proj-brandkit"
+                    value={selectedBrandKitId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedBrandKitId(nextId);
+                      const found = brandKits.find((b) => b.id === nextId);
+                      if (found?.theme) {
+                        setTheme(found.theme);
+                      }
+                    }}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="">不使用团队模板（默认主题）</option>
+                    {brandKits.map((bk) => (
+                      <option key={bk.id} value={bk.id}>
+                        {bk.name}
+                        {bk.theme ? ` (${bk.theme})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="new-proj-outline">Markdown 大纲 / 编排说明</Label>

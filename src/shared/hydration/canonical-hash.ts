@@ -194,6 +194,9 @@ function buildAssetPayload(
     theme: asset.kind === "mermaid" ? meta.theme : "na",
     uploadId: asset.kind === "local-upload" ? (asset.uploadId ?? "na") : "na",
     ...(asset.kind === "local-upload" && asset.path ? { path: asset.path } : {}),
+    ...(asset.kind === "local-upload" && asset.mediaType
+      ? { mediaType: asset.mediaType }
+      : {}),
     imageStylePrefix,
     provider:
       asset.kind === "ai-image"

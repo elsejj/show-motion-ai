@@ -31,6 +31,11 @@ declare module "*.woff2" {
   export default fontUrl;
 }
 
+declare module "*.ttf" {
+  const fontUrl: string;
+  export default fontUrl;
+}
+
 declare module "*.wav" {
   const sfxUrl: string;
   export default sfxUrl;

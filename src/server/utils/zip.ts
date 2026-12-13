@@ -8,16 +8,20 @@ const CD_SIG = 0x02014b50;
 const LFH_SIG = 0x04034b50;
 
 const DEFAULT_MAX_ENTRIES = 500;
-const DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024;
-const DEFAULT_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
-const MAX_ASSET_BYTES = 10 * 1024 * 1024;
+const DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+const DEFAULT_MAX_TOTAL_BYTES = 300 * 1024 * 1024;
+const MAX_IMAGE_ASSET_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_ASSET_BYTES = 100 * 1024 * 1024;
 
+const VIDEO_ASSET_EXTENSIONS = new Set([".mp4", ".webm"]);
 const ALLOWED_ASSET_EXTENSIONS = new Set([
   ".png",
   ".jpg",
   ".jpeg",
   ".webp",
   ".svg",
+  ".mp4",
+  ".webm",
 ]);
 
 export class ZipArchiveError extends Error {
@@ -315,12 +319,16 @@ export function extractProjectZipBundle(zipBytes: Uint8Array): ProjectZipBundle 
     const ext = path.extname(relPath).toLowerCase();
     if (!ALLOWED_ASSET_EXTENSIONS.has(ext)) {
       throw new ZipArchiveError(
-        `Unsupported asset file "${relPath}". Allowed: PNG, JPEG, WebP, SVG`,
+        `Unsupported asset file "${relPath}". Allowed: PNG, JPEG, WebP, SVG, MP4, WebM`,
       );
     }
-    if (entry.bytes.byteLength === 0 || entry.bytes.byteLength > MAX_ASSET_BYTES) {
+    const maxBytes = VIDEO_ASSET_EXTENSIONS.has(ext)
+      ? MAX_VIDEO_ASSET_BYTES
+      : MAX_IMAGE_ASSET_BYTES;
+    const maxLabel = VIDEO_ASSET_EXTENSIONS.has(ext) ? "100MB" : "10MB";
+    if (entry.bytes.byteLength === 0 || entry.bytes.byteLength > maxBytes) {
       throw new ZipArchiveError(
-        `Asset "${relPath}" size (${entry.bytes.byteLength} bytes) must be within 1B..10MB`,
+        `Asset "${relPath}" size (${entry.bytes.byteLength} bytes) must be within 1B..${maxLabel}`,
       );
     }
     assets.push({ relPath, bytes: entry.bytes });

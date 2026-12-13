@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS uploads (
   sha256 TEXT NOT NULL,
   width INTEGER,
   height INTEGER,
+  duration_sec REAL,
   size_bytes INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
@@ -103,5 +104,9 @@ export function runMigrations(db: Database): void {
   const cols = db.query("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === "render_version")) {
     db.exec("ALTER TABLE projects ADD COLUMN render_version INTEGER NOT NULL DEFAULT 0;");
+  }
+  const uploadCols = db.query("PRAGMA table_info(uploads)").all() as Array<{ name: string }>;
+  if (!uploadCols.some((c) => c.name === "duration_sec")) {
+    db.exec("ALTER TABLE uploads ADD COLUMN duration_sec REAL;");
   }
 }

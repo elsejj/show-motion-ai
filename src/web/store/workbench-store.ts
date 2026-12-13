@@ -3,12 +3,15 @@ import { computeSceneContentHashSync } from "../../shared/hydration/canonical-ha
 import { mockHydrate } from "../../shared/hydration/mock-hydrator";
 import { createDefaultScene } from "../../shared/ir/defaults";
 import type {
+  BrandKitConfig,
+  BrandKitPreset,
   DraftIR,
   DraftScene,
   FinalIR,
   FinalScene,
   ProjectMeta,
   SceneType,
+  ThemeId,
 } from "../../shared/ir/types";
 import type { ValidationIssue } from "../../shared/validator/rules";
 import { validateDraftIR } from "../../shared/validator/validate";
@@ -44,6 +47,7 @@ interface WorkbenchState {
   loading: boolean;
   workspaceInfo: WorkspaceInfo | null;
   bgmList: BgmTrackItem[];
+  brandKits: BrandKitPreset[];
   projects: ProjectRecord[];
   batches: BatchDetail[];
   activeProject: ProjectRecord | null;
@@ -72,11 +76,18 @@ interface WorkbenchState {
   bootstrap: () => Promise<() => void>;
   loadProjects: () => Promise<void>;
   loadBatches: () => Promise<void>;
+  loadBrandKits: () => Promise<void>;
+  saveBrandKit: (
+    id: string,
+    body: { name: string; theme?: ThemeId; brandKit: BrandKitConfig },
+  ) => Promise<BrandKitPreset>;
+  deleteBrandKit: (id: string) => Promise<void>;
   openProject: (id: string) => Promise<void>;
   createProject: (input: {
     title: string;
     sourceInput: string;
     meta?: Partial<ProjectMeta>;
+    brandKitId?: string;
     draftIR?: DraftIR;
     zipFile?: File;
     useSampleDeck?: boolean;
@@ -156,6 +167,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   loading: false,
   workspaceInfo: null,
   bgmList: [],
+  brandKits: [],
   projects: [],
   batches: [],
   activeProject: null,
@@ -184,15 +196,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   bootstrap: async () => {
     set({ loading: true });
     try {
-      const [ws, bgmList, projRes, batchRes] = await Promise.all([
+      const [ws, bgmList, brandKitRes, projRes, batchRes] = await Promise.all([
         api.getWorkspace(),
         api.listBgm(),
+        api.listBrandKits(),
         api.listProjects(),
         api.listBatches(),
       ]);
       set({
         workspaceInfo: ws,
         bgmList,
+        brandKits: brandKitRes.brandKits,
         projects: projRes.projects,
         batches: batchRes.batches,
       });
@@ -287,6 +301,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ batches: res.batches });
   },
 
+  loadBrandKits: async () => {
+    const res = await api.listBrandKits();
+    set({ brandKits: res.brandKits });
+  },
+
+  saveBrandKit: async (id, body) => {
+    const res = await api.saveBrandKit(id, body);
+    await get().loadBrandKits();
+    return res.brandKit;
+  },
+
+  deleteBrandKit: async (id) => {
+    await api.deleteBrandKit(id);
+    await get().loadBrandKits();
+  },
+
   openProject: async (id: string) => {
     const isDifferentProject = get().activeProject?.id !== id;
     set({
@@ -373,9 +403,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   createProject: async (input) => {
     let initialDraft = input.draftIR;
+    const selectedPreset = input.brandKitId
+      ? get().brandKits.find((b) => b.id === input.brandKitId)
+      : undefined;
+    const mergedMeta: Partial<ProjectMeta> | undefined =
+      selectedPreset || input.meta
+        ? {
+            ...(selectedPreset?.theme ? { theme: selectedPreset.theme } : {}),
+            ...input.meta,
+            ...(selectedPreset && !input.meta?.brandKit
+              ? { brandKit: structuredClone(selectedPreset.brandKit) }
+              : {}),
+          }
+        : undefined;
+
     if (!initialDraft && !input.zipFile && input.useSampleDeck) {
       const { createSampleDeckDraftIR } = await import("../../shared/ir/defaults");
-      initialDraft = createSampleDeckDraftIR({ title: input.title, ...input.meta });
+      initialDraft = createSampleDeckDraftIR({
+        title: input.title,
+        ...mergedMeta,
+      });
     }
 
     const created = input.zipFile
@@ -386,7 +433,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       : await api.createProject({
           title: input.title,
           sourceInput: input.sourceInput,
-          meta: initialDraft ? undefined : input.meta,
+          meta: initialDraft ? undefined : mergedMeta,
+          brandKitId: input.brandKitId,
           draftIR: initialDraft,
         });
 
@@ -421,7 +469,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
       await api.generateProject(created.project.id, {
         outline: input.sourceInput,
-        meta: input.meta,
+        meta: created.draftIR?.meta ?? mergedMeta,
         materials: input.textMaterials,
         uploadedAssets: uploadedAssets.length > 0 ? uploadedAssets : undefined,
         autoHydrate: false,
@@ -465,7 +513,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       view: "projects",
       statusMessage: `已切换主工作目录至 ${ws.workspaceDir}`,
     });
-    await Promise.all([get().loadProjects(), get().loadBatches()]);
+    await Promise.all([
+      get().loadProjects(),
+      get().loadBatches(),
+      get().loadBrandKits(),
+    ]);
   },
 
   reindexWorkspace: async () => {

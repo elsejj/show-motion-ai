@@ -62,6 +62,7 @@ interface ParsedCreateProjectInput {
   slug?: string;
   sourceInput?: string;
   meta?: Partial<ProjectMeta>;
+  brandKitId?: string;
   draftIR?: DraftIR;
   assets?: Array<{ relPath: string; bytes: Uint8Array }>;
 }
@@ -208,12 +209,51 @@ export async function handleCreateProject(
   }
 
   const sourceMarkdown = body.sourceInput ?? `# ${title}\n`;
+
+  let presetTheme: ProjectMeta["theme"] | undefined;
+  let presetBrandKit: ProjectMeta["brandKit"] | undefined;
+  if (body.brandKitId) {
+    let preset;
+    try {
+      preset = await ctx.workspace.getBrandKit(body.brandKitId);
+    } catch (err) {
+      return Response.json(
+        { error: err instanceof Error ? err.message : "Invalid brandKitId" },
+        { status: 400 },
+      );
+    }
+    if (!preset) {
+      return Response.json(
+        { error: `Brand kit "${body.brandKitId}" not found` },
+        { status: 404 },
+      );
+    }
+    presetTheme = preset.theme;
+    presetBrandKit = structuredClone(preset.brandKit);
+  }
+
   let initialDraft = body.draftIR;
-  if (!initialDraft && body.meta) {
+  if (!initialDraft && (body.meta || presetBrandKit || presetTheme)) {
+    const mergedBrandKit =
+      body.meta?.brandKit ??
+      (presetBrandKit ? structuredClone(presetBrandKit) : undefined);
     initialDraft = {
       schemaVersion: "1.0",
-      meta: createDefaultMeta({ title, ...body.meta }),
+      meta: createDefaultMeta({
+        title,
+        ...(presetTheme ? { theme: presetTheme } : {}),
+        ...body.meta,
+        ...(mergedBrandKit ? { brandKit: mergedBrandKit } : {}),
+      }),
       scenes: [createDefaultScene("cover", "s1_cover")],
+    };
+  } else if (initialDraft && presetBrandKit && !initialDraft.meta.brandKit) {
+    initialDraft = {
+      ...initialDraft,
+      meta: {
+        ...initialDraft.meta,
+        brandKit: structuredClone(presetBrandKit),
+      },
     };
   }
 
@@ -225,7 +265,7 @@ export async function handleCreateProject(
     : "draft";
 
   const id = `proj_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-  const { meta, draftMtimeMs } = await ctx.workspace.createProjectDir({
+  const { meta, draftMtimeMs: initialMtimeMs } = await ctx.workspace.createProjectDir({
     id,
     title,
     slug: slugOverride,
@@ -233,6 +273,22 @@ export async function handleCreateProject(
     draftIR: initialDraft,
     status,
   });
+  let draftMtimeMs = initialMtimeMs;
+
+  if (initialDraft?.meta.brandKit) {
+    const snapshottedBrandKit = await ctx.workspace.snapshotBrandKitForProject(
+      meta.slug,
+      initialDraft.meta.brandKit,
+    );
+    initialDraft = {
+      ...initialDraft,
+      meta: {
+        ...initialDraft.meta,
+        brandKit: snapshottedBrandKit,
+      },
+    };
+    draftMtimeMs = await ctx.workspace.writeDraftIR(meta.slug, initialDraft);
+  }
 
   const importedAssets: string[] = [];
   if (body.assets && body.assets.length > 0) {

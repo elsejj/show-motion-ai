@@ -98,6 +98,7 @@ export interface UploadRow {
   sha256: string;
   width: number | null;
   height: number | null;
+  duration_sec?: number | null;
   size_bytes: number;
   created_at: number;
 }
@@ -686,10 +687,10 @@ export class UploadRepository {
       .query(
         `INSERT INTO uploads (
           id, project_id, original_name, mime_type, file_path,
-          sha256, width, height, size_bytes, created_at
+          sha256, width, height, duration_sec, size_bytes, created_at
         ) VALUES (
           $id, $project_id, $original_name, $mime_type, $file_path,
-          $sha256, $width, $height, $size_bytes, $created_at
+          $sha256, $width, $height, $duration_sec, $size_bytes, $created_at
         )`,
       )
       .run({
@@ -701,6 +702,7 @@ export class UploadRepository {
         $sha256: row.sha256,
         $width: row.width,
         $height: row.height,
+        $duration_sec: row.duration_sec ?? null,
         $size_bytes: row.size_bytes,
         $created_at: row.created_at,
       });

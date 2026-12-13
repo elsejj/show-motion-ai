@@ -2,6 +2,8 @@ import type { WorkspaceService } from "../services/workspace-service";
 
 const MIME_BY_EXT: Record<string, string> = {
   ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav",
   ".png": "image/png",

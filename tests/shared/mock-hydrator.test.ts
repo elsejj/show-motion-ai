@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  computeRegionZoomCameraState,
+  computeRegionZoomTarget,
+} from "../../src/remotion/scenes/MediaScene";
+import {
   canonicalStringify,
   computeAssetHash,
   computeAudioHash,
@@ -166,5 +170,60 @@ describe("mockHydrate mixed real + mock state", () => {
         hydratedChart.cues[i - 1]!.frame,
       );
     }
+  });
+});
+
+describe("regionZoom deterministic camera math", () => {
+  test("clamps max scale <= 3.2, keeps viewport inside image bounds, and pans smoothly across points", () => {
+    const cornerTarget = computeRegionZoomTarget({
+      x: 0,
+      y: 0,
+      width: 0.12,
+      height: 0.12,
+    });
+    expect(cornerTarget.scale).toBe(3.2);
+    const maxOffset = 0.5 - 0.5 / cornerTarget.scale;
+    expect(Math.abs(cornerTarget.dx)).toBeLessThanOrEqual(maxOffset + 1e-6);
+    expect(Math.abs(cornerTarget.dy)).toBeLessThanOrEqual(maxOffset + 1e-6);
+
+    const points = [
+      {
+        id: "pt_1",
+        text: "左上区域",
+        regionZoom: { x: 0.05, y: 0.05, width: 0.3, height: 0.3, durationFrames: 45 },
+      },
+      {
+        id: "pt_2",
+        text: "右下区域",
+        regionZoom: { x: 0.65, y: 0.6, width: 0.3, height: 0.3 },
+      },
+    ];
+    const cues = [
+      { frame: 20, action: "show" as const, targetId: "pt_1" },
+      { frame: 90, action: "show" as const, targetId: "pt_2" },
+    ];
+
+    // Before first cue: overview
+    expect(computeRegionZoomCameraState(10, 30, points, cues)).toEqual({
+      scale: 1,
+      dx: 0,
+      dy: 0,
+    });
+
+    // After first cue: zoomed into pt_1 (positive dx/dy shifts left/top toward center)
+    const camAt50 = computeRegionZoomCameraState(50, 30, points, cues);
+    expect(camAt50.scale).toBeGreaterThan(2.5);
+    expect(camAt50.dx).toBeGreaterThan(0.15);
+    expect(camAt50.dy).toBeGreaterThan(0.15);
+
+    // After durationFrames (20 + 45 = 65), before pt_2 (90): easing back toward overview
+    const camAt85 = computeRegionZoomCameraState(85, 30, points, cues);
+    expect(camAt85.scale).toBeLessThan(camAt50.scale);
+
+    // After second cue (90): panned & zoomed into pt_2 (negative dx/dy)
+    const camAt130 = computeRegionZoomCameraState(130, 30, points, cues);
+    expect(camAt130.scale).toBeGreaterThan(2.5);
+    expect(camAt130.dx).toBeLessThan(-0.15);
+    expect(camAt130.dy).toBeLessThan(-0.15);
   });
 });

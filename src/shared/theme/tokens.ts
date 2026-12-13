@@ -1,4 +1,4 @@
-import type { BrandKitConfig, ThemeId } from "../ir/types";
+import type { BrandFontPreset, BrandKitConfig, ThemeId } from "../ir/types";
 import {
   DEFAULT_DARK_SCENE_THEME,
   DEFAULT_LIGHT_SCENE_THEME,
@@ -50,6 +50,42 @@ const FONT_SANS =
   '"Instrument Sans", "Noto Sans SC", system-ui, -apple-system, sans-serif';
 const FONT_MONO =
   '"Geist Mono", "JetBrains Mono", "Noto Sans SC", ui-monospace, monospace';
+
+export interface FontPresetStacks {
+  fontDisplay: string;
+  fontBody: string;
+  fontMono: string;
+}
+
+export const FONT_PRESETS: Record<BrandFontPreset, FontPresetStacks> = {
+  "modern-sans": {
+    fontDisplay: FONT_DISPLAY,
+    fontBody: FONT_SANS,
+    fontMono: FONT_MONO,
+  },
+  "tech-mono": {
+    fontDisplay:
+      '"Space Grotesk", "JetBrains Mono", "Noto Sans SC", system-ui, sans-serif',
+    fontBody:
+      '"Space Grotesk", "Noto Sans SC", system-ui, -apple-system, sans-serif',
+    fontMono:
+      '"JetBrains Mono", "Noto Sans SC", ui-monospace, monospace',
+  },
+  "editorial-serif": {
+    fontDisplay:
+      '"Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Noto Sans SC", Georgia, serif',
+    fontBody:
+      '"Noto Serif", "Noto Sans SC", system-ui, -apple-system, sans-serif',
+    fontMono: FONT_MONO,
+  },
+};
+
+export function getFontPresetStacks(preset?: BrandFontPreset): FontPresetStacks {
+  if (preset && preset in FONT_PRESETS) {
+    return FONT_PRESETS[preset];
+  }
+  return FONT_PRESETS["modern-sans"];
+}
 
 export const THEMES: Record<ThemeId, ThemeTokens> = {
   "tech-dark": {
@@ -275,9 +311,22 @@ export function getThemeTokens(
 
   const rawPrimary = parseHexColor(brandKit.primaryColor);
   const rawSecondary = parseHexColor(brandKit.secondaryColor);
-  if (!rawPrimary && !rawSecondary && bgCanvas === base.bgCanvas) {
+  const hasFontOverride = Boolean(
+    brandKit.fontPreset &&
+      brandKit.fontPreset !== "modern-sans" &&
+      brandKit.fontPreset in FONT_PRESETS,
+  );
+  if (!rawPrimary && !rawSecondary && bgCanvas === base.bgCanvas && !hasFontOverride) {
     return base;
   }
+
+  const fontStacks = hasFontOverride
+    ? getFontPresetStacks(brandKit.fontPreset)
+    : {
+        fontDisplay: base.fontDisplay,
+        fontBody: base.fontBody,
+        fontMono: base.fontMono,
+      };
 
   const bgCanvasRgb = parseHexColor(bgCanvas)!;
   const bgSurfaceRgb = parseHexColor(base.bgSurface) ?? bgCanvasRgb;
@@ -352,5 +401,6 @@ export function getThemeTokens(
     borderStrong,
     dotColor,
     titleGradient,
+    ...fontStacks,
   };
 }

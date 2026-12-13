@@ -21,7 +21,7 @@ v1.1 聚焦三项高价值产品演进：
 |---|---|---|---|---|---|---|
 | **Wave 1** | SFX 微音效与 Brand Kit 轻内核（Part A） | `T5.1`–`T5.5` | 1~3 天 | ✅ 已完成 | `assets/sfx/`、SFX 冷却触发器、`BrandKitConfig` 色板派生、Logo 角标、AI 生图风格前缀 + 缓存联动 | 预览与导出 MP4 均听到节制自然的 SFX；改全局风格前缀后自动重绘且不改 100% 命中缓存 |
 | **Wave 2** | 第 8 种核心场景 `chart` | `T6.1`–`T6.4` | 4~6 天 | ✅ 已完成 | `ChartContent` IR/Zod/Validator、`ChartScene` 纯受控 SVG 动画、LLM Prompt、表单编辑器、视觉回归 | 4 类图表 × 3 主题 × 横竖屏无标签重叠/爆版；`[show:id]`/`[mark:id]` 精准触发动画 |
-| **Wave 3** | `media` 视频资产、`regionZoom` 与 Brand Kit 完善 | `T7.1`–`T7.4` | 3~5 天 | ⬜ 待开始 | 视频上传与 `ffprobe` 探测、`<OffthreadVideo>` 循环/定格播放、`regionZoom` 框选器、内置字体包与 Workspace 品牌预设 | 30MB MP4 录屏导入预览 & 导出不卡顿不串音；图片局部放大聚焦准确；旧项目快照可复现 |
+| **Wave 3** | `media` 视频资产、`regionZoom` 与 Brand Kit 完善 | `T7.1`–`T7.4` | 3~5 天 | ✅ 已完成 | 视频上传与 `ffprobe` 探测、`<OffthreadVideo>` 循环/定格播放、`regionZoom` 框选器、内置字体包与 Workspace 品牌预设 | 30MB MP4 录屏导入预览 & 导出不卡顿不串音；图片局部放大聚焦准确；旧项目快照可复现 |
 | **Wave 4** | Schema 编译、Skill 同步与全量回归 | `T8.1`–`T8.2` | 0.5~1 天 | ⬜ 待开始 | `show-motion-script.schema.json`、`example.json`、`SKILL.md` 更新、全量单测与端到端渲染检查 | `bun check` 0 错误；`bun test` 全绿；`bun run schema:build` 无漂移 |
 
 ### 1.3 关键路径与并行依赖图
@@ -180,7 +180,7 @@ flowchart LR
 
 ### 4.1 任务清单
 
-- [ ] **`T7.1` 扩展上传服务、ZIP 导入与水合器以支持视频资产**
+- [x] **`T7.1` 扩展上传服务、ZIP 导入与水合器以支持视频资产**
   - **目标文件**：[types.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/types.ts)、[schemas.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/schemas.ts)、[upload-service.ts](file:///home/jia/repo/ppt-to-video/src/server/services/upload-service.ts)、[zip.ts](file:///home/jia/repo/ppt-to-video/src/server/utils/zip.ts)、[asset-hydrator.ts](file:///home/jia/repo/ppt-to-video/src/server/services/asset-hydrator.ts)、`src/server/db/migrations.ts`
   - **实施要点**：
     1. 区分媒体形态：在 `AssetRequest` 或 `ResolvedAsset` 明确 `mediaType?: "image" | "video"`（或新增 `kind` / 复用 `local-upload` 并根据 MIME/扩展名识别视频，同时支持 `playbackMode?: "loop" | "freeze-end"`、`trimStartSec?: number`、`trimEndSec?: number`、`muted?: boolean` 默认 `true`）。
@@ -190,7 +190,7 @@ flowchart LR
   - **前置依赖**：无
   - **验收标准**：可通过 API 与 ZIP 上传合法 MP4，数据库与 `ResolvedAsset` 准确记录宽高与 `durationSec`；损坏文件安全降级。
 
-- [ ] **`T7.2` `MediaScene` 接入视频渲染与旁白时长对齐**
+- [x] **`T7.2` `MediaScene` 接入视频渲染与旁白时长对齐**
   - **目标文件**：[MediaScene.tsx](file:///home/jia/repo/ppt-to-video/src/remotion/scenes/MediaScene.tsx)、[DeckComposition.tsx](file:///home/jia/repo/ppt-to-video/src/remotion/DeckComposition.tsx)、[AssetOverridePanel.tsx](file:///home/jia/repo/ppt-to-video/src/web/components/AssetOverridePanel.tsx)
   - **实施要点**：
     1. 在 `MediaScene` 的 `AssetVisualFrame` 中判断 `resolved?.mediaType === "video"`：
@@ -203,7 +203,7 @@ flowchart LR
   - **前置依赖**：`T7.1`
   - **验收标准**：带录屏 MP4 的多页视频端到端导出成功，画面流畅无黑屏，与旁白/字幕/转场完全同步。
 
-- [ ] **`T7.3` 实现 `regionZoom` 静态图局部缩放与可视化框选器**
+- [x] **`T7.3` 实现 `regionZoom` 静态图局部缩放与可视化框选器**
   - **目标文件**：[types.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/types.ts)、[schemas.ts](file:///home/jia/repo/ppt-to-video/src/shared/ir/schemas.ts)、[MediaScene.tsx](file:///home/jia/repo/ppt-to-video/src/remotion/scenes/MediaScene.tsx)、[AssetOverridePanel.tsx](file:///home/jia/repo/ppt-to-video/src/web/components/AssetOverridePanel.tsx)
   - **实施要点**：
     1. **IR 数据结构**：在 `MediaPoint`（或 `MediaContent.zoomRegions`）增加可选 `regionZoom`:
@@ -213,7 +213,7 @@ flowchart LR
   - **前置依赖**：无
   - **验收标准**：浏览器端拖拽框选后，Player 播放到对应台词瞬间平滑推镜聚焦到选定 UI 区域，导出 MP4 与预览位置误差 `< 2px`。
 
-- [ ] **`T7.4` Brand Kit 内置字体预设与 Workspace 级品牌模板管理**
+- [x] **`T7.4` Brand Kit 内置字体预设与 Workspace 级品牌模板管理**
   - **目标文件**：`assets/fonts/`、[fonts.ts](file:///home/jia/repo/ppt-to-video/src/remotion/fonts.ts)、[tokens.ts](file:///home/jia/repo/ppt-to-video/src/shared/theme/tokens.ts)、`src/server/routes/workspace.ts`、`src/server/services/workspace-service.ts`、`src/web/components/`
   - **实施要点**：
     1. **内置字体预设（替代任意字体上传）**：评估增补 2 套轻量、许可友好的本地字体子集（如衬线标题或圆体/科技标题字重），在 `fonts.ts` 注册 `fontPreset` 映射，确保 `delayRender` 离线可靠加载，并实测验证 `FitText.tsx` 在各预设下无溢出。

@@ -320,4 +320,149 @@ describe("M3 Render, FFmpeg BGM ducking & CLI end-to-end smoke", () => {
     expect(info.audioSampleRate).toBe(48000);
     expect(info.audioChannels).toBe(2);
   }, 90_000);
+
+  test("renders Wave 3 MP4 video asset (freeze-end), regionZoom image, chart, and tech-mono fontPreset end-to-end", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-wave3-render-"));
+    cleanups.push(() => rm(tmpDir, { recursive: true, force: true }));
+
+    const config = loadConfig({
+      WORKSPACE_DIR: tmpDir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+      RENDER_FRAME_CONCURRENCY: "2",
+    });
+
+    const ctx = new AppContext(config, { startQueue: false });
+    await ctx.init();
+    cleanups.push(() => ctx.dispose());
+
+    // Prepare a real 1.0s MP4 clip and a static PNG screenshot
+    const clipPath = path.join(tmpDir, "clip.mp4");
+    const ff = Bun.spawn(
+      [
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=#38bdf8:s=640x360:d=1.0:r=30",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        clipPath,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(await ff.exited).toBe(0);
+    const clipBytes = new Uint8Array(await Bun.file(clipPath).arrayBuffer());
+    const shotBytes = createSolidPng(640, 360, [30, 64, 175, 255]);
+
+    const videoScene = createDefaultScene("media", "s1_video");
+    if (videoScene.type === "media") {
+      videoScene.assets = [
+        {
+          id: "rec_clip",
+          kind: "local-upload",
+          prompt: "Short screen recording",
+          path: "assets/clip.mp4",
+          mediaType: "video",
+          playbackMode: "freeze-end",
+          muted: true,
+        },
+      ];
+      videoScene.content.assetId = "rec_clip";
+    }
+
+    const zoomScene = createDefaultScene("media", "s2_zoom");
+    if (zoomScene.type === "media") {
+      zoomScene.assets = [
+        {
+          id: "ui_shot",
+          kind: "local-upload",
+          prompt: "Dashboard UI",
+          path: "assets/shot.png",
+          mediaType: "image",
+        },
+      ];
+      zoomScene.content.assetId = "ui_shot";
+      zoomScene.content.points[0]!.regionZoom = {
+        x: 0.15,
+        y: 0.2,
+        width: 0.35,
+        height: 0.3,
+      };
+    }
+
+    const chartScene = createDefaultScene("chart", "s3_chart");
+
+    const draft: DraftIR = {
+      schemaVersion: "1.0",
+      meta: createDefaultMeta({
+        title: "Wave 3 Full Feature Smoke",
+        burnCaptions: true,
+        sfxEnabled: true,
+        brandKit: {
+          name: "Wave3 Tech",
+          primaryColor: "#38BDF8",
+          fontPreset: "tech-mono",
+        },
+      }),
+      scenes: [videoScene, zoomScene, chartScene],
+    };
+
+    const { meta } = await ctx.workspace.createProjectDir({
+      id: "proj_wave3",
+      title: draft.meta.title,
+      sourceMarkdown: "# Wave 3",
+      draftIR: draft,
+      status: "ready_for_review",
+    });
+
+    const assetsDir = ctx.workspace.getProjectSubPaths(meta.slug).assetsDir;
+    await Promise.all([
+      ctx.workspace.atomicWriteBytes(path.join(assetsDir, "clip.mp4"), clipBytes),
+      ctx.workspace.atomicWriteBytes(path.join(assetsDir, "shot.png"), shotBytes),
+    ]);
+
+    const hydrated = await hydrateProject(
+      {
+        config: ctx.config,
+        workspace: ctx.workspace,
+        storage: ctx.storage,
+        cacheRepo: ctx.cacheRepo,
+        uploadRepo: ctx.uploadRepo,
+        ttsProvider: ctx.ttsProvider,
+        aligner: ctx.aligner,
+        imageProvider: ctx.imageProvider,
+      },
+      {
+        projectId: meta.id,
+        projectSlug: meta.slug,
+        draftIR: draft,
+      },
+    );
+
+    expect(hydrated.finalIR.scenes[0]!.resolvedAssets.rec_clip?.mediaType).toBe("video");
+    expect(hydrated.finalIR.scenes[0]!.resolvedAssets.rec_clip?.durationSec).toBeGreaterThan(0.5);
+    expect(hydrated.finalIR.scenes[1]!.resolvedAssets.ui_shot?.mediaType).toBe("image");
+
+    const renderService = new RenderService(ctx.config, ctx.workspace);
+    const result = await renderService.renderProject({
+      projectSlug: meta.slug,
+      finalIR: hydrated.finalIR,
+    });
+
+    expect(await Bun.file(result.outputMp4Path).exists()).toBe(true);
+    expect(await Bun.file(result.outputSrtPath).exists()).toBe(true);
+    const info = await probeMediaInfo(result.outputMp4Path);
+    expect(info.hasVideo).toBe(true);
+    expect(info.hasAudio).toBe(true);
+    expect(info.width).toBe(1920);
+    expect(info.height).toBe(1080);
+    expect(info.audioCodec).toBe("aac");
+    expect(info.audioSampleRate).toBe(48000);
+    expect(info.audioChannels).toBe(2);
+  }, 120_000);
 });

@@ -1,16 +1,18 @@
-import { ImagePlus, RotateCcw, Trash2, Volume2 } from "lucide-react";
+import { BookmarkPlus, Check, ImagePlus, RotateCcw, Trash2, Volume2 } from "lucide-react";
 import React, { useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Textarea } from "../../components/ui/textarea";
 import type {
+  BrandFontPreset,
   BrandKitConfig,
   BrandLogoPosition,
   ProjectMeta,
 } from "../../shared/ir/types";
 import { getThemeTokens, parseHexColor } from "../../shared/theme/tokens";
 import { api } from "../lib/api";
+import { useWorkbenchStore } from "../store/workbench-store";
 import { NativeModal } from "./NativeModal";
 
 export interface BrandSfxSettingsModalProps {
@@ -51,11 +53,22 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
   const primaryHexId = useId();
   const secondaryHexId = useId();
   const canvasHexId = useId();
+  const fontPresetId = useId();
   const stylePrefixId = useId();
+  const presetSelectId = useId();
+  const presetNameId = useId();
   const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const { brandKits, saveBrandKit, deleteBrandKit } = useWorkbenchStore();
 
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("");
+  const [presetNameInput, setPresetNameInput] = useState<string>(
+    meta.brandKit?.name ?? "",
+  );
+  const [presetBusy, setPresetBusy] = useState(false);
+  const [presetMessage, setPresetMessage] = useState<string | null>(null);
 
   const sfxEnabled = meta.sfxEnabled ?? true;
   const sfxVolumeDb = meta.sfxVolumeDb ?? -20;
@@ -129,6 +142,97 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
 
   const stylePrefix = brandKit?.imageStylePrefix ?? "";
   const logoOpacity = brandKit?.logoOpacity ?? 0.85;
+  const activePreset = brandKits.find((b) => b.id === selectedPresetId) ?? null;
+
+  const toPresetId = (name: string): string => {
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 32);
+    return slug ? `bk_${slug}` : `bk_${Date.now().toString(36)}`;
+  };
+
+  const handleSavePreset = async () => {
+    const trimmedName = (presetNameInput || brandKit?.name || "").trim();
+    if (!trimmedName) {
+      setPresetMessage("请先输入团队模板名称");
+      return;
+    }
+    setPresetBusy(true);
+    setPresetMessage(null);
+    try {
+      const targetId = activePreset?.id ?? toPresetId(trimmedName);
+      const saved = await saveBrandKit(targetId, {
+        name: trimmedName,
+        theme: meta.theme,
+        brandKit: {
+          ...(brandKit ? structuredClone(brandKit) : {}),
+          name: trimmedName,
+        },
+      });
+      setSelectedPresetId(saved.id);
+      setPresetNameInput(saved.name);
+      setPresetMessage(`已保存团队模板「${saved.name}」到工作区`);
+    } catch (err) {
+      setPresetMessage(
+        `保存模板失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleApplyPreset = async () => {
+    if (!activePreset) return;
+    setPresetBusy(true);
+    setPresetMessage(null);
+    try {
+      const cloned = structuredClone(activePreset.brandKit);
+      if (cloned.logoUrl && cloned.logoUrl.startsWith("/api/media/")) {
+        try {
+          const resp = await fetch(cloned.logoUrl);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            const ext = cloned.logoUrl.split(".").pop()?.split("?")[0] || "png";
+            const file = new File([blob], `brand-logo.${ext}`, {
+              type: blob.type || "image/png",
+            });
+            const uploaded = await api.uploadAsset(projectId, file);
+            cloned.logoUploadId = uploaded.uploadId;
+            cloned.logoUrl = uploaded.url;
+            cloned.logoPath = undefined;
+          }
+        } catch {
+          // Keep existing logoUrl fallback if snapshot fetch fails
+        }
+      }
+      onUpdateMeta({
+        ...(activePreset.theme ? { theme: activePreset.theme } : {}),
+        brandKit: cloned,
+      });
+      setPresetMessage(`已将团队模板「${activePreset.name}」快照应用到当前项目`);
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleDeletePreset = async () => {
+    if (!activePreset) return;
+    setPresetBusy(true);
+    setPresetMessage(null);
+    try {
+      await deleteBrandKit(activePreset.id);
+      setSelectedPresetId("");
+      setPresetMessage(`已删除团队模板「${activePreset.name}」（不影响历史项目快照）`);
+    } catch (err) {
+      setPresetMessage(
+        `删除模板失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setPresetBusy(false);
+    }
+  };
 
   return (
     <NativeModal
@@ -338,6 +442,33 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
               {derivedTokens.bgCanvas}。
             </p>
           )}
+
+          <div className="space-y-1 pt-1">
+            <Label htmlFor={fontPresetId} className="text-[11px]">
+              内置字体预设（fontPreset）
+            </Label>
+            <select
+              id={fontPresetId}
+              value={brandKit?.fontPreset ?? "modern-sans"}
+              onChange={(e) => {
+                const val = e.target.value as BrandFontPreset;
+                updateBrandKit({
+                  fontPreset: val === "modern-sans" ? undefined : val,
+                });
+              }}
+              className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+            >
+              <option value="modern-sans">
+                现代无衬线 (modern-sans · Noto Sans SC)
+              </option>
+              <option value="tech-mono">
+                科技几何等宽 (tech-mono · Space Grotesk + JetBrains Mono)
+              </option>
+              <option value="editorial-serif">
+                社论衬线 (editorial-serif · Noto Serif)
+              </option>
+            </select>
+          </div>
         </section>
 
         {/* Section 3: Brand Logo */}
@@ -488,6 +619,103 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
           />
           <p className="text-[11px] text-muted-foreground">
             修改风格前缀仅影响 `ai-image` 资产哈希并在下次水合时自动重绘；未改动时 100% 命中缓存。
+          </p>
+        </section>
+
+        {/* Section 5: Workspace Brand Kit Templates */}
+        <section className="space-y-2.5 rounded-lg border border-border bg-background/40 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              Workspace 团队 Brand Kit 模板（快照复用）
+            </span>
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {brandKits.length} 个模板
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[180px] flex-1 space-y-1">
+              <Label htmlFor={presetSelectId} className="text-[11px]">
+                选择已有团队模板
+              </Label>
+              <select
+                id={presetSelectId}
+                value={selectedPresetId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedPresetId(id);
+                  const found = brandKits.find((b) => b.id === id);
+                  if (found) setPresetNameInput(found.name);
+                }}
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+              >
+                <option value="">-- 选择团队模板 --</option>
+                {brandKits.map((bk) => (
+                  <option key={bk.id} value={bk.id}>
+                    {bk.name}
+                    {bk.theme ? ` (${bk.theme})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={!activePreset || presetBusy}
+              onClick={() => void handleApplyPreset()}
+              className="h-8 gap-1 text-xs"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>应用模板</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={!activePreset || presetBusy}
+              onClick={() => void handleDeletePreset()}
+              className="h-8 gap-1 px-2 text-xs text-rose-400 hover:bg-rose-500/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>删除</span>
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2 border-t border-border/60 pt-2">
+            <div className="min-w-[180px] flex-1 space-y-1">
+              <Label htmlFor={presetNameId} className="text-[11px]">
+                将当前项目配置保存为团队模板
+              </Label>
+              <Input
+                id={presetNameId}
+                value={presetNameInput}
+                maxLength={60}
+                onChange={(e) => setPresetNameInput(e.target.value)}
+                placeholder="例如：Acme Tech Dark 品牌规范"
+                className="h-8 text-xs"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={presetBusy}
+              onClick={() => void handleSavePreset()}
+              className="h-8 gap-1 text-xs"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5 text-sky-400" />
+              <span>{activePreset ? "更新模板" : "存为新模板"}</span>
+            </Button>
+          </div>
+
+          {presetMessage && (
+            <p role="status" className="text-[11px] text-sky-300">
+              {presetMessage}
+            </p>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            应用模板或新建项目时会将配色、Logo、字体预设与风格前缀深拷贝固化至项目快照；后续修改团队模板不会影响历史项目导出结果。
           </p>
         </section>
 

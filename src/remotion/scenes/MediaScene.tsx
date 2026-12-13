@@ -1,9 +1,21 @@
 import React, { useState } from "react";
-import { Img } from "remotion";
+import {
+  Freeze,
+  Img,
+  Loop,
+  OffthreadVideo,
+  Video,
+  getRemotionEnvironment,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
 import type {
   AssetRequest,
   BrandKitConfig,
   MediaContent,
+  MediaPoint,
+  RegionZoom,
   ResolvedAsset,
   VisualCue,
 } from "../../shared/ir/types";
@@ -36,6 +48,106 @@ export interface MediaSceneProps {
 
 const POINT_BADGE_LETTERS = ["A", "B", "C", "D"];
 
+export interface RegionZoomCameraState {
+  scale: number;
+  dx: number;
+  dy: number;
+}
+
+export interface RegionZoomEvent {
+  triggerFrame: number;
+  durationFrames?: number;
+  target: RegionZoomCameraState;
+}
+
+export function computeRegionZoomTarget(zoom: RegionZoom): RegionZoomCameraState {
+  const w = Math.max(0.1, Math.min(1, zoom.width));
+  const h = Math.max(0.1, Math.min(1, zoom.height));
+  const x = Math.max(0, Math.min(1 - w, zoom.x));
+  const y = Math.max(0, Math.min(1 - h, zoom.y));
+  const scale = Math.min(3.2, Math.max(1, 0.92 / Math.max(w, h)));
+  const maxOffset = Math.max(0, 0.5 - 0.5 / scale);
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const dx = Math.max(-maxOffset, Math.min(maxOffset, 0.5 - cx));
+  const dy = Math.max(-maxOffset, Math.min(maxOffset, 0.5 - cy));
+  return { scale, dx, dy };
+}
+
+export function collectRegionZoomEvents(
+  points: MediaPoint[],
+  cues: VisualCue[],
+): RegionZoomEvent[] {
+  const events: RegionZoomEvent[] = [];
+  for (const pt of points) {
+    if (!pt.regionZoom) continue;
+    const matchingFrames = cues
+      .filter(
+        (c) =>
+          (c.action === "show" && c.targetId === pt.id) ||
+          (pt.emphasis && c.action === "mark" && c.targetId === pt.emphasis.id),
+      )
+      .map((c) => c.frame);
+    if (matchingFrames.length === 0) continue;
+    events.push({
+      triggerFrame: Math.min(...matchingFrames),
+      durationFrames: pt.regionZoom.durationFrames,
+      target: computeRegionZoomTarget(pt.regionZoom),
+    });
+  }
+  events.sort((a, b) => a.triggerFrame - b.triggerFrame);
+  return events;
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function computeRegionZoomCameraState(
+  frame: number,
+  fps: number,
+  points: MediaPoint[],
+  cues: VisualCue[],
+): RegionZoomCameraState {
+  const events = collectRegionZoomEvents(points, cues);
+  let state: RegionZoomCameraState = { scale: 1, dx: 0, dy: 0 };
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i]!;
+    if (frame < ev.triggerFrame) break;
+
+    const enterProgress = spring({
+      frame: frame - ev.triggerFrame,
+      fps,
+      config: { damping: 20, stiffness: 110, mass: 1 },
+    });
+
+    state = {
+      scale: lerpNum(state.scale, ev.target.scale, enterProgress),
+      dx: lerpNum(state.dx, ev.target.dx, enterProgress),
+      dy: lerpNum(state.dy, ev.target.dy, enterProgress),
+    };
+
+    if (ev.durationFrames !== undefined) {
+      const exitFrame = ev.triggerFrame + ev.durationFrames;
+      if (frame >= exitFrame) {
+        const exitProgress = spring({
+          frame: frame - exitFrame,
+          fps,
+          config: { damping: 20, stiffness: 110, mass: 1 },
+        });
+        state = {
+          scale: lerpNum(state.scale, 1, exitProgress),
+          dx: lerpNum(state.dx, 0, exitProgress),
+          dy: lerpNum(state.dy, 0, exitProgress),
+        };
+      }
+    }
+  }
+
+  return state;
+}
+
 function resolvePointAccent(idx: number, theme: ThemeTokens) {
   const colors = [
     { color: theme.accentPrimaryLight, bg: theme.highlightFill, border: theme.borderStrong },
@@ -53,6 +165,8 @@ function resolvePointAccent(idx: number, theme: ThemeTokens) {
 const AssetVisualFrame: React.FC<{
   assetReq?: AssetRequest;
   resolved?: ResolvedAsset;
+  points: MediaPoint[];
+  cues: VisualCue[];
   caption?: string;
   captionTag?: string;
   theme: ThemeTokens;
@@ -62,6 +176,8 @@ const AssetVisualFrame: React.FC<{
 }> = ({
   assetReq,
   resolved,
+  points,
+  cues,
   caption,
   captionTag,
   theme,
@@ -69,16 +185,31 @@ const AssetVisualFrame: React.FC<{
   isPortrait,
   isHero,
 }) => {
+    const frame = useCurrentFrame();
+    const { fps } = useVideoConfig();
+    const { isRendering } = getRemotionEnvironment();
     const vf = theme.sceneTheme.MediaScene.visualFrame;
     const s = (value: ResponsiveValue<number>) => scaleThemeValue(value, isPortrait, scale);
+    const isVideo =
+      resolved?.mediaType === "video" || assetReq?.mediaType === "video";
     const kindLabel =
       assetReq?.kind === "mermaid"
         ? "MERMAID DIAGRAM"
         : assetReq?.kind === "local-upload"
-          ? "LOCAL MEDIA"
+          ? isVideo
+            ? "LOCAL VIDEO"
+            : "LOCAL MEDIA"
           : "AI GENERATED VISUAL";
 
     const isMermaid = assetReq?.kind === "mermaid";
+    const hasRegionZoom = !isMermaid && !isVideo && points.some((p) => Boolean(p.regionZoom));
+    const camera = hasRegionZoom
+      ? computeRegionZoomCameraState(frame, fps, points, cues)
+      : { scale: 1, dx: 0, dy: 0 };
+    const imgAspect =
+      resolved?.width && resolved?.height && resolved.height > 0
+        ? resolved.width / resolved.height
+        : 16 / 9;
     const mermaidSource = isMermaid ? (assetReq?.prompt ?? "").trim() : "";
     const mermaidKey = isMermaid ? `${theme.id}\0${mermaidSource}` : "";
     const [mermaidError, setMermaidError] = useState<{
@@ -158,28 +289,148 @@ const AssetVisualFrame: React.FC<{
               )}
             </>
           ) : resolved?.status === "ready" && resolved.url ? (
-            <>
-              <Img
-                src={resolved.url}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: isMermaid ? "contain" : "cover",
-                  borderRadius: isMermaid ? s(vf.mermaidRadius) : 0,
-                }}
-              />
-              {showFloatingCaption && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    background: vf.captionScrimGradient,
-                    pointerEvents: "none",
-                  }}
-                />
-              )}
-            </>
+            isVideo ? (
+              (() => {
+                const sourceDurationSec = Math.max(
+                  1 / fps,
+                  resolved.durationSec ?? 5,
+                );
+                const trimStartSec = Math.max(
+                  0,
+                  Math.min(sourceDurationSec - 1 / fps, assetReq?.trimStartSec ?? 0),
+                );
+                const rawTrimEndSec =
+                  assetReq?.trimEndSec !== undefined
+                    ? Math.min(sourceDurationSec, assetReq.trimEndSec)
+                    : sourceDurationSec;
+                const trimEndSec = Math.max(
+                  trimStartSec + 1 / fps,
+                  rawTrimEndSec,
+                );
+                const trimBeforeFrames = Math.round(trimStartSec * fps);
+                const clipDurationFrames = Math.max(
+                  1,
+                  Math.floor((trimEndSec - trimStartSec) * fps),
+                );
+                const playbackMode = assetReq?.playbackMode ?? "loop";
+                const isMuted = assetReq?.muted ?? true;
+                const VideoTag = isRendering ? OffthreadVideo : Video;
+                const videoEl = (
+                  <VideoTag
+                    src={resolved.url}
+                    trimBefore={trimBeforeFrames > 0 ? trimBeforeFrames : undefined}
+                    muted={isMuted}
+                    volume={isMuted ? 0 : 1}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "contain",
+                      display: "block",
+                    }}
+                  />
+                );
+
+                return (
+                  <>
+                    <div
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        backgroundColor: theme.bgCode,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {playbackMode === "loop" ? (
+                        <Loop
+                          durationInFrames={clipDurationFrames}
+                          style={{ width: "100%", height: "100%" }}
+                        >
+                          {videoEl}
+                        </Loop>
+                      ) : (
+                        <Freeze
+                          frame={Math.max(0, clipDurationFrames - 1)}
+                          active={(f) => f >= Math.max(0, clipDurationFrames - 1)}
+                        >
+                          {videoEl}
+                        </Freeze>
+                      )}
+                    </div>
+                    {showFloatingCaption && (
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          background: vf.captionScrimGradient,
+                          pointerEvents: "none",
+                        }}
+                      />
+                    )}
+                  </>
+                );
+              })()
+            ) : (
+              <>
+                {hasRegionZoom ? (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      containerType: "size",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      overflow: "hidden",
+                      backgroundColor: theme.bgSurface,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `min(100cqw, calc(100cqh * ${imgAspect}))`,
+                        height: `min(100cqh, calc(100cqw / ${imgAspect}))`,
+                        transform: `scale(${camera.scale}) translate(${camera.dx * 100}%, ${camera.dy * 100}%)`,
+                        transformOrigin: "center center",
+                      }}
+                    >
+                      <Img
+                        src={resolved.url}
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "fill",
+                          display: "block",
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <Img
+                    src={resolved.url}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: isMermaid ? "contain" : "cover",
+                      borderRadius: isMermaid ? s(vf.mermaidRadius) : 0,
+                    }}
+                  />
+                )}
+                {showFloatingCaption && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: vf.captionScrimGradient,
+                      pointerEvents: "none",
+                    }}
+                  />
+                )}
+              </>
+            )
           ) : isDegraded ? (
             <div
               style={{
@@ -365,6 +616,8 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
     <AssetVisualFrame
       assetReq={assetReq}
       resolved={resolved}
+      points={content.points}
+      cues={cues}
       caption={content.caption}
       captionTag={content.captionTag}
       theme={theme}

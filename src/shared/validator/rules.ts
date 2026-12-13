@@ -1052,6 +1052,30 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           26,
           `Media point ${idx + 1}`,
         );
+        if (pt.regionZoom) {
+          const rz = pt.regionZoom;
+          const rzPath = `${prefix}.content.points[${idx}].regionZoom`;
+          if (rz.width < 0.1 || rz.height < 0.1) {
+            issues.push({
+              code: "E_SCHEMA",
+              sceneIndex,
+              sceneId,
+              fieldPath: rzPath,
+              message: `Media point "${pt.id}" regionZoom width/height must each be >= 0.1`,
+              currentValue: rz,
+            });
+          }
+          if (rz.x + rz.width > 1.0001 || rz.y + rz.height > 1.0001) {
+            issues.push({
+              code: "E_SCHEMA",
+              sceneIndex,
+              sceneId,
+              fieldPath: rzPath,
+              message: `Media point "${pt.id}" regionZoom bounds exceed normalized [0, 1] range`,
+              currentValue: rz,
+            });
+          }
+        }
       });
       break;
     }
@@ -1321,6 +1345,21 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           });
         }
       }
+    }
+
+    if (
+      asset.trimStartSec !== undefined &&
+      asset.trimEndSec !== undefined &&
+      asset.trimEndSec <= asset.trimStartSec
+    ) {
+      issues.push({
+        code: "E_ASSET_REF",
+        sceneIndex,
+        sceneId,
+        fieldPath: `${ap}.trimEndSec`,
+        message: `Asset "${asset.id}" trimEndSec (${asset.trimEndSec}) must be greater than trimStartSec (${asset.trimStartSec})`,
+        currentValue: asset.trimEndSec,
+      });
     }
   });
 

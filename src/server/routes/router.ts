@@ -28,8 +28,11 @@ import {
 import { serveSafeMediaRequest } from "./static-media";
 import { handleListBgm, handleUploadAsset } from "./uploads";
 import {
+  handleDeleteBrandKit,
   handleGetWorkspace,
   handleHealth,
+  handleListBrandKits,
+  handlePutBrandKit,
   handlePutWorkspace,
   handleReindexWorkspace,
 } from "./workspace";
@@ -80,6 +83,21 @@ export async function handleApiRequest(
       return await handleReindexWorkspace(ctx);
     }
 
+    // Workspace Brand Kits
+    if (method === "GET" && pathname === "/api/brand-kits") {
+      return await handleListBrandKits(ctx);
+    }
+    let match = /^\/api\/brand-kits\/([^/]+)$/.exec(pathname);
+    if (match) {
+      const brandKitId = decodeURIComponent(match[1]!);
+      if (method === "PUT") {
+        return await handlePutBrandKit(ctx, brandKitId, req);
+      }
+      if (method === "DELETE") {
+        return await handleDeleteBrandKit(ctx, brandKitId);
+      }
+    }
+
     // BGM & Events
     if (method === "GET" && pathname === "/api/bgm") {
       return await handleListBgm();
@@ -96,7 +114,7 @@ export async function handleApiRequest(
       return await handleCreateBatch(ctx, req);
     }
 
-    let match = /^\/api\/batches\/([^/]+)$/.exec(pathname);
+    match = /^\/api\/batches\/([^/]+)$/.exec(pathname);
     if (match && method === "GET") {
       return await handleGetBatch(ctx, decodeURIComponent(match[1]!));
     }

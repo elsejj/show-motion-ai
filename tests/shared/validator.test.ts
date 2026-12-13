@@ -726,4 +726,64 @@ describe("validator gate error rules", () => {
       validateScene(badLabel).issues.some((i) => i.code === "E_OVERFLOW_SLOTS"),
     ).toBe(true);
   });
+
+  test("validates media regionZoom bounds and video trimStartSec/trimEndSec", () => {
+    const validMedia = createDefaultScene("media", "s_media_w3");
+    if (validMedia.type === "media") {
+      validMedia.assets = [
+        {
+          id: validMedia.content.assetId,
+          kind: "local-upload",
+          prompt: "Demo recording",
+          uploadId: "upl_vid_1",
+          mediaType: "video",
+          playbackMode: "freeze-end",
+          trimStartSec: 0.5,
+          trimEndSec: 4.5,
+          muted: true,
+        },
+      ];
+      validMedia.content.points[0]!.regionZoom = {
+        x: 0.2,
+        y: 0.25,
+        width: 0.4,
+        height: 0.35,
+        durationFrames: 60,
+      };
+    }
+    expect(validateScene(validMedia)).toEqual({ valid: true, issues: [] });
+
+    const outOfBoundsZoom = structuredClone(validMedia);
+    if (outOfBoundsZoom.type === "media") {
+      outOfBoundsZoom.content.points[0]!.regionZoom = {
+        x: 0.8,
+        y: 0.5,
+        width: 0.35,
+        height: 0.3,
+      };
+    }
+    expect(
+      validateScene(outOfBoundsZoom).issues.some((i) => i.code === "E_SCHEMA"),
+    ).toBe(true);
+
+    const tooSmallZoom = structuredClone(validMedia);
+    if (tooSmallZoom.type === "media") {
+      tooSmallZoom.content.points[0]!.regionZoom = {
+        x: 0.1,
+        y: 0.1,
+        width: 0.05,
+        height: 0.2,
+      };
+    }
+    expect(validateScene(tooSmallZoom).valid).toBe(false);
+
+    const badTrim = structuredClone(validMedia);
+    if (badTrim.type === "media" && badTrim.assets?.[0]) {
+      badTrim.assets[0].trimStartSec = 3.0;
+      badTrim.assets[0].trimEndSec = 2.0;
+    }
+    expect(
+      validateScene(badTrim).issues.some((i) => i.code === "E_ASSET_REF"),
+    ).toBe(true);
+  });
 });

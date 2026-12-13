@@ -1,10 +1,14 @@
 import type {
+  BrandKitConfig,
+  BrandKitPreset,
   DraftIR,
   DraftScene,
   FinalIR,
   FinalScene,
+  MediaType,
   ProjectMeta,
   SceneType,
+  ThemeId,
 } from "../../shared/ir/types";
 import type { ValidationIssue } from "../../shared/validator/rules";
 
@@ -171,6 +175,27 @@ export const api = {
 
   listBgm: () => apiJson<BgmTrackItem[]>("/api/bgm"),
 
+  listBrandKits: () =>
+    apiJson<{ brandKits: BrandKitPreset[] }>("/api/brand-kits"),
+
+  saveBrandKit: (
+    id: string,
+    body: { name: string; theme?: ThemeId; brandKit: BrandKitConfig },
+  ) =>
+    apiJson<{ brandKit: BrandKitPreset }>(
+      `/api/brand-kits/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    ),
+
+  deleteBrandKit: (id: string) =>
+    apiJson<void>(`/api/brand-kits/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
   listProjects: () =>
     apiJson<{ projects: ProjectRecord[]; total: number }>("/api/projects?limit=100"),
 
@@ -179,6 +204,7 @@ export const api = {
     slug?: string;
     sourceInput?: string;
     meta?: Partial<ProjectMeta>;
+    brandKitId?: string;
     draftIR?: DraftIR;
   }) =>
     apiJson<{
@@ -317,8 +343,10 @@ export const api = {
     return apiJson<{
       uploadId: string;
       url: string;
+      mediaType: MediaType;
       width: number | null;
       height: number | null;
+      durationSec: number | null;
       mimeType: string;
       sizeBytes: number;
     }>(`/api/projects/${encodeURIComponent(projectId)}/uploads`, {

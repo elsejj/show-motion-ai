@@ -17,8 +17,16 @@ import {
   probeImageDimensions,
   type SupportedImageMime,
 } from "../utils/image-probe";
+import { probeMediaInfo } from "./ffmpeg-post";
 import { logger } from "../utils/logger";
 import type { WorkspaceService } from "./workspace-service";
+
+const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov"]);
+
+function isVideoFile(filePath: string, mimeType?: string): boolean {
+  if (mimeType?.toLowerCase().startsWith("video/")) return true;
+  return VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+}
 
 export function composeImagePrompt(
   prompt: string,
@@ -92,6 +100,42 @@ async function hydrateLocalAsset(
       );
     }
 
+    if (asset.mediaType === "video" || isVideoFile(upload.file_path, upload.mime_type)) {
+      try {
+        const info = await probeMediaInfo(absUpload);
+        if (!info.hasVideo) {
+          return degradedLocalAsset(
+            asset,
+            assetHash,
+            `Uploaded video "${upload.original_name}" has no valid video stream`,
+          );
+        }
+        return {
+          resolved: {
+            id: asset.id,
+            kind: asset.kind,
+            assetHash,
+            status: "ready",
+            url: storage.getPublicOrProxyUrl(upload.file_path),
+            width: info.width ?? upload.width ?? undefined,
+            height: info.height ?? upload.height ?? undefined,
+            mediaType: "video",
+            durationSec:
+              Number.isFinite(info.durationSec) && info.durationSec > 0
+                ? Math.round(info.durationSec * 1000) / 1000
+                : (upload.duration_sec ?? undefined),
+          },
+          cacheHit: true,
+        };
+      } catch (err) {
+        return degradedLocalAsset(
+          asset,
+          assetHash,
+          `Corrupt video asset: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
     return {
       resolved: {
         id: asset.id,
@@ -101,6 +145,7 @@ async function hydrateLocalAsset(
         url: storage.getPublicOrProxyUrl(upload.file_path),
         width: upload.width ?? undefined,
         height: upload.height ?? undefined,
+        mediaType: "image",
       },
       cacheHit: true,
     };
@@ -139,6 +184,42 @@ async function hydrateLocalAsset(
       );
     }
 
+    if (asset.mediaType === "video" || isVideoFile(absAsset)) {
+      try {
+        const info = await probeMediaInfo(absAsset);
+        if (!info.hasVideo) {
+          return degradedLocalAsset(
+            asset,
+            assetHash,
+            `Local video asset "${normalized}" has no valid video stream`,
+          );
+        }
+        return {
+          resolved: {
+            id: asset.id,
+            kind: asset.kind,
+            assetHash,
+            status: "ready",
+            url: storage.getPublicOrProxyUrl(workspaceRel),
+            width: info.width,
+            height: info.height,
+            mediaType: "video",
+            durationSec:
+              Number.isFinite(info.durationSec) && info.durationSec > 0
+                ? Math.round(info.durationSec * 1000) / 1000
+                : undefined,
+          },
+          cacheHit: true,
+        };
+      } catch (err) {
+        return degradedLocalAsset(
+          asset,
+          assetHash,
+          `Corrupt local video "${normalized}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
     const bytes = new Uint8Array(await file.arrayBuffer());
     const ext = path.extname(absAsset).toLowerCase();
     const probedMime =
@@ -160,6 +241,7 @@ async function hydrateLocalAsset(
         url: storage.getPublicOrProxyUrl(workspaceRel),
         width: dims.width,
         height: dims.height,
+        mediaType: "image",
       },
       cacheHit: true,
     };

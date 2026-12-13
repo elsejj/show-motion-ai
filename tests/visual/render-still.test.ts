@@ -450,5 +450,72 @@ describe("T4.5 + Wave 2 Visual anti-overflow regression matrix (11 scenes × 3 t
         expect(dims.height).toBe(ratio.height);
       }
     }
+
+    // Verify Wave 3 fontPreset variants (tech-mono, editorial-serif) & regionZoom focused frame
+    const zoomImgBytes = createSolidPng(640, 360, [56, 189, 248, 255]);
+    const zoomImgDataUrl = `data:image/png;base64,${Buffer.from(zoomImgBytes).toString("base64")}`;
+    const mediaTemplate = structuredClone(maxScenes[6]!);
+    if (mediaTemplate.type === "media") {
+      mediaTemplate.content.points[0]!.regionZoom = {
+        x: 0.1,
+        y: 0.15,
+        width: 0.35,
+        height: 0.3,
+      };
+    }
+
+    for (const fontPreset of ["tech-mono", "editorial-serif"] as const) {
+      const fontDraft: DraftIR = {
+        schemaVersion: "1.0",
+        meta: createDefaultMeta({
+          title: `Font ${fontPreset}`,
+          theme: fontPreset === "editorial-serif" ? "editorial" : "tech-dark",
+          width: 1920,
+          height: 1080,
+          burnCaptions: true,
+          brandKit: {
+            name: `Preset ${fontPreset}`,
+            fontPreset,
+          },
+        }),
+        scenes: [maxScenes[0]!, mediaTemplate],
+      };
+      const fontFinal = mockHydrate(fontDraft);
+      if (fontFinal.scenes[1]?.type === "media") {
+        fontFinal.scenes[1].resolvedAssets[fontFinal.scenes[1].content.assetId] = {
+          id: fontFinal.scenes[1].content.assetId,
+          kind: "ai-image",
+          assetHash: "sha256:visual-zoom",
+          status: "ready",
+          url: zoomImgDataUrl,
+          width: 640,
+          height: 360,
+          mediaType: "image",
+        };
+      }
+      const composition = await selectComposition({
+        serveUrl,
+        id: "DeckVideo",
+        inputProps: { ir: fontFinal, previewShowCaptions: true },
+        puppeteerInstance: browser,
+      });
+      const outPng = path.join(tmpDir, `wave3_${fontPreset}_zoom.png`);
+      await renderStill({
+        composition,
+        serveUrl,
+        output: outPng,
+        frame: Math.min(
+          fontFinal.meta.totalDurationInFrames - 1,
+          fontFinal.scenes[1]!.startFrame + 30,
+        ),
+        inputProps: { ir: fontFinal, previewShowCaptions: true },
+        puppeteerInstance: browser,
+      });
+      const pngBytes = new Uint8Array(await Bun.file(outPng).arrayBuffer());
+      expect(pngBytes.byteLength).toBeGreaterThan(5_000);
+      const dims = probeImageDimensions(pngBytes, "image/png");
+      expect(dims.width).toBe(1920);
+      expect(dims.height).toBe(1080);
+    }
   }, 180_000);
 });

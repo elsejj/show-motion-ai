@@ -9,7 +9,13 @@ import {
   stat,
 } from "node:fs/promises";
 import path from "node:path";
-import type { DraftIR, FinalIR, FinalScene } from "../../shared/ir/types";
+import type {
+  BrandKitConfig,
+  BrandKitPreset,
+  DraftIR,
+  FinalIR,
+  FinalScene,
+} from "../../shared/ir/types";
 import type { ValidationIssue } from "../../shared/validator/rules";
 
 export type WorkspaceProjectStatus =
@@ -120,6 +126,8 @@ export class WorkspaceService {
   readonly systemDir: string;
   readonly ttsCacheDir: string;
   readonly assetCacheDir: string;
+  readonly brandKitsDir: string;
+  readonly brandKitAssetsDir: string;
   readonly remotionBundleDir: string;
   readonly projectsDir: string;
 
@@ -128,6 +136,8 @@ export class WorkspaceService {
     this.systemDir = path.join(this.workspaceDir, ".ppt2vid");
     this.ttsCacheDir = path.join(this.systemDir, "cache", "tts");
     this.assetCacheDir = path.join(this.systemDir, "cache", "assets");
+    this.brandKitsDir = path.join(this.systemDir, "brand-kits");
+    this.brandKitAssetsDir = path.join(this.brandKitsDir, "assets");
     this.remotionBundleDir = path.join(this.systemDir, "tmp", "remotion-bundle");
     this.projectsDir = path.join(this.workspaceDir, "projects");
   }
@@ -136,6 +146,8 @@ export class WorkspaceService {
     await Promise.all([
       mkdir(this.ttsCacheDir, { recursive: true }),
       mkdir(this.assetCacheDir, { recursive: true }),
+      mkdir(this.brandKitsDir, { recursive: true }),
+      mkdir(this.brandKitAssetsDir, { recursive: true }),
       mkdir(this.remotionBundleDir, { recursive: true }),
       mkdir(this.projectsDir, { recursive: true }),
     ]);
@@ -471,9 +483,12 @@ export class WorkspaceService {
 
     const allowedPrefix =
       normalized.startsWith("projects/") ||
-      normalized.startsWith(".ppt2vid/cache/");
+      normalized.startsWith(".ppt2vid/cache/") ||
+      normalized.startsWith(".ppt2vid/brand-kits/assets/");
     if (!allowedPrefix) {
-      throw new Error("Access restricted to projects/* or .ppt2vid/cache/*");
+      throw new Error(
+        "Access restricted to projects/*, .ppt2vid/cache/*, or .ppt2vid/brand-kits/assets/*",
+      );
     }
 
     const resolved = path.resolve(this.workspaceDir, normalized);
@@ -504,5 +519,166 @@ export class WorkspaceService {
     }
 
     return resolved;
+  }
+
+  private assertValidBrandKitId(id: string): string {
+    const trimmed = id.trim();
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(trimmed)) {
+      throw new Error(
+        `Invalid brand kit ID "${id}". Allowed: 1..64 chars of [a-zA-Z0-9_-]`,
+      );
+    }
+    return trimmed;
+  }
+
+  private extractMediaRelPath(url: string | undefined): string | null {
+    if (!url || !url.startsWith("/api/media/")) return null;
+    try {
+      return decodeURIComponent(url.slice("/api/media/".length));
+    } catch {
+      return null;
+    }
+  }
+
+  async listBrandKits(): Promise<BrandKitPreset[]> {
+    await this.ensureInitialized();
+    let entries;
+    try {
+      entries = await readdir(this.brandKitsDir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+
+    const presets: BrandKitPreset[] = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      if (entry.name.includes(".tmp.")) continue;
+      try {
+        const parsed = (await Bun.file(
+          path.join(this.brandKitsDir, entry.name),
+        ).json()) as BrandKitPreset;
+        if (parsed && typeof parsed.id === "string" && parsed.brandKit) {
+          presets.push(parsed);
+        }
+      } catch {
+        // Ignore malformed preset JSON
+      }
+    }
+
+    presets.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    return presets;
+  }
+
+  async getBrandKit(id: string): Promise<BrandKitPreset | null> {
+    const safeId = this.assertValidBrandKitId(id);
+    const file = Bun.file(path.join(this.brandKitsDir, `${safeId}.json`));
+    if (!(await file.exists())) return null;
+    return (await file.json()) as BrandKitPreset;
+  }
+
+  async saveBrandKit(preset: BrandKitPreset): Promise<BrandKitPreset> {
+    await this.ensureInitialized();
+    const safeId = this.assertValidBrandKitId(preset.id);
+    const cloned: BrandKitPreset = structuredClone({
+      ...preset,
+      id: safeId,
+    });
+
+    // Isolate workspace preset logo inside .ppt2vid/brand-kits/assets/ so deleting a project does not break the template
+    const mediaRel = this.extractMediaRelPath(cloned.brandKit.logoUrl);
+    if (mediaRel && mediaRel.startsWith("projects/")) {
+      try {
+        const absSrc = await this.resolveSafeWorkspacePath(mediaRel);
+        const srcFile = Bun.file(absSrc);
+        if (await srcFile.exists()) {
+          const bytes = new Uint8Array(await srcFile.arrayBuffer());
+          const hasher = new Bun.CryptoHasher("sha256");
+          hasher.update(bytes);
+          const shortHash = hasher.digest("hex").slice(0, 12);
+          const ext = path.extname(absSrc).toLowerCase() || ".png";
+          const assetName = `${safeId}_${shortHash}${ext}`;
+          const targetAbs = path.join(this.brandKitAssetsDir, assetName);
+          await this.atomicWriteBytes(targetAbs, bytes);
+          const targetRel = this.toWorkspaceRelativePath(targetAbs);
+          cloned.brandKit = {
+            ...cloned.brandKit,
+            logoUploadId: undefined,
+            logoPath: undefined,
+            logoUrl: `/api/media/${targetRel}`,
+          };
+        }
+      } catch {
+        // Keep existing logoUrl if copy fails
+      }
+    }
+
+    await this.atomicWriteText(
+      path.join(this.brandKitsDir, `${safeId}.json`),
+      JSON.stringify(cloned, null, 2),
+    );
+    return cloned;
+  }
+
+  async deleteBrandKit(id: string): Promise<boolean> {
+    const safeId = this.assertValidBrandKitId(id);
+    const jsonPath = path.join(this.brandKitsDir, `${safeId}.json`);
+    if (!(await Bun.file(jsonPath).exists())) {
+      return false;
+    }
+    await rm(jsonPath, { force: true });
+    try {
+      const assetEntries = await readdir(this.brandKitAssetsDir, {
+        withFileTypes: true,
+      });
+      for (const entry of assetEntries) {
+        if (entry.isFile() && entry.name.startsWith(`${safeId}_`)) {
+          await rm(path.join(this.brandKitAssetsDir, entry.name), {
+            force: true,
+          });
+        }
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+    return true;
+  }
+
+  async snapshotBrandKitForProject(
+    slug: string,
+    brandKit: BrandKitConfig,
+  ): Promise<BrandKitConfig> {
+    const cloned: BrandKitConfig = structuredClone(brandKit);
+    const mediaRel = this.extractMediaRelPath(cloned.logoUrl);
+    if (
+      mediaRel &&
+      (mediaRel.startsWith(".ppt2vid/brand-kits/assets/") ||
+        (mediaRel.startsWith("projects/") &&
+          !mediaRel.startsWith(`projects/${slug}/`)))
+    ) {
+      try {
+        const absSrc = await this.resolveSafeWorkspacePath(mediaRel);
+        const srcFile = Bun.file(absSrc);
+        if (await srcFile.exists()) {
+          const bytes = new Uint8Array(await srcFile.arrayBuffer());
+          const hasher = new Bun.CryptoHasher("sha256");
+          hasher.update(bytes);
+          const shortHash = hasher.digest("hex").slice(0, 12);
+          const ext = path.extname(absSrc).toLowerCase() || ".png";
+          const relInProject = `assets/brand-logo_${shortHash}${ext}`;
+          const targetAbs = path.join(
+            this.getProjectSubPaths(slug).assetsDir,
+            `brand-logo_${shortHash}${ext}`,
+          );
+          await this.atomicWriteBytes(targetAbs, bytes);
+          const workspaceRel = this.toWorkspaceRelativePath(targetAbs);
+          cloned.logoUploadId = undefined;
+          cloned.logoPath = relInProject;
+          cloned.logoUrl = `/api/media/${workspaceRel}`;
+        }
+      } catch {
+        // Keep cloned logoUrl on fallback
+      }
+    }
+    return cloned;
   }
 }

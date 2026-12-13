@@ -128,6 +128,7 @@ function mockHydrateScene(
       assetHash: computeAssetHashSync(meta, asset),
       status: "mock",
       url: null,
+      ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
     };
   }
 

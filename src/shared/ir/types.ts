@@ -41,6 +41,10 @@ export type BrandLogoPosition = "top-left" | "top-right" | "bottom-right";
 
 export type BrandFontPreset = "modern-sans" | "tech-mono" | "editorial-serif";
 
+export type MediaType = "image" | "video";
+
+export type VideoPlaybackMode = "loop" | "freeze-end";
+
 export interface BrandKitConfig {
   name?: string;
   primaryColor?: string;
@@ -54,6 +58,15 @@ export interface BrandKitConfig {
   hideLogoOnCover?: boolean;
   imageStylePrefix?: string;
   fontPreset?: BrandFontPreset;
+}
+
+export interface BrandKitPreset {
+  id: string;
+  name: string;
+  theme?: ThemeId;
+  brandKit: BrandKitConfig;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ProjectMeta {
@@ -219,12 +232,21 @@ export interface MetricsContent {
   contextItems?: MetricsContextItem[];
 }
 
+export interface RegionZoom {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  durationFrames?: number;
+}
+
 export interface MediaPoint {
   id: string;
   badge?: string;
   title?: string;
   text: string;
   emphasis?: EmphasisMark;
+  regionZoom?: RegionZoom;
 }
 
 export interface MediaContent {
@@ -295,6 +317,11 @@ export interface AssetRequest {
   uploadId?: string;
   path?: string;
   fallbackText?: string;
+  mediaType?: MediaType;
+  playbackMode?: VideoPlaybackMode;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  muted?: boolean;
 }
 
 export interface DraftSceneBase {
@@ -369,6 +396,8 @@ export interface ResolvedAsset {
   url: string | null;
   width?: number;
   height?: number;
+  mediaType?: MediaType;
+  durationSec?: number;
   errorMessage?: string;
 }
 
