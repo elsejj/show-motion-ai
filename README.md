@@ -4,9 +4,27 @@
 
 ## 环境要求
 
+### 基础运行环境
+
 - [Bun](https://bun.com) `>= 1.2`（开发与验证使用 `1.4.5`）
 - `ffmpeg` 与 `ffprobe`（需支持 `libx264`、`aac`、`sidechaincompress`、`loudnorm`）
 - Chromium / Chrome（Remotion 会在首次渲染时自动就绪 `chrome-headless-shell`）
+
+### 外部服务依赖（参考 [`.env.example`](./.env.example)）
+
+除本地零密钥验证模式（将以下 `*_PROVIDER` 设为 `mock`）或仅导入现成 Draft IR 场景外，完整流程依赖以下外部服务：
+
+- **LLM 服务**（大纲编排与脚本自愈；直接导入完整 Draft IR 可跳过）：
+  - 默认 `LLM_PROVIDER=openai-compatible`（默认 `LLM_BASE_URL=https://api.openai.com/v1`、`LLM_MODEL=gpt-4.1-mini`），需配置 `LLM_API_KEY`（兼容任意 OpenAI 协议接口）；本地测试可设为 `mock`。
+- **TTS 语音合成服务**（旁白配音与词级时间轴驱动）：
+  - 默认 `TTS_PROVIDER=volcengine`（火山引擎豆包语音合成 3.0，默认 `TTS_BASE_URL=https://voice.cn-beijing.volces.com`、`TTS_MODEL_ID=doubao-seed-tts-3.0`），需配置 `TTS_API_KEY`（`TTS_USE_SESSION_ID=true`）。
+  - 另支持 `gemini`（可复用 `GEMINI_API_KEY` 或 `TTS_API_KEY`）、`cosyvoice`（DashScope CosyVoice）以及 `mock`。
+- **AI 生图服务**（仅当分镜包含 `ai-image` 素材时使用，可选）：
+  - 默认 `IMAGE_PROVIDER=gemini-interactions`（Gemini Interactions API，默认 `IMAGE_MODEL=gemini-nano-banana-2.1`、`IMAGE_SIZE=2K`），需配置 `GEMINI_API_KEY`。
+  - 另支持 `openai-compatible`（`IMAGE_BASE_URL` / `IMAGE_API_KEY`，未配置 Key 时回退 `LLM_API_KEY`）、`dashscope-wanx`（`IMAGE_BASE_URL` / `IMAGE_API_KEY`）以及 `mock`。
+- **强制对齐服务（Forced Aligner，可选）**（仅当 TTS 未提供原生词级时间戳时作为兜底）：
+  - 默认 `ALIGNER_PROVIDER=none`（关闭）。
+  - 可选 `gemini-transcribe`（复用 `GEMINI_API_KEY`）或 `whisperx`（需配置自建 `ALIGNER_ENDPOINT`）。
 
 ## 快速启动
 
