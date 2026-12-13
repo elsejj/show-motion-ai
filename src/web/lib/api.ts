@@ -185,11 +185,34 @@ export const api = {
       project: ProjectRecord;
       draftIR: DraftIR | null;
       validation: { valid: boolean; issues: ValidationIssue[] };
+      assets?: string[];
     }>("/api/projects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
+
+  createProjectZip: (input: {
+    file: File;
+    title?: string;
+    slug?: string;
+    sourceInput?: string;
+  }) => {
+    const form = new FormData();
+    form.append("file", input.file);
+    if (input.title?.trim()) form.append("title", input.title.trim());
+    if (input.slug?.trim()) form.append("slug", input.slug.trim());
+    if (input.sourceInput?.trim()) form.append("sourceInput", input.sourceInput);
+    return apiJson<{
+      project: ProjectRecord;
+      draftIR: DraftIR | null;
+      validation: { valid: boolean; issues: ValidationIssue[] };
+      assets?: string[];
+    }>("/api/projects", {
+      method: "POST",
+      body: form,
+    });
+  },
 
   getProject: (id: string) => apiJson<ProjectDetailResponse>(`/api/projects/${encodeURIComponent(id)}`),
 

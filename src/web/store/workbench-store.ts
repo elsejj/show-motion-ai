@@ -78,6 +78,7 @@ interface WorkbenchState {
     sourceInput: string;
     meta?: Partial<ProjectMeta>;
     draftIR?: DraftIR;
+    zipFile?: File;
     useSampleDeck?: boolean;
     generateWithAI?: boolean;
     textMaterials?: GenerateTextMaterial[];
@@ -372,19 +373,32 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   createProject: async (input) => {
     let initialDraft = input.draftIR;
-    if (!initialDraft && input.useSampleDeck) {
+    if (!initialDraft && !input.zipFile && input.useSampleDeck) {
       const { createSampleDeckDraftIR } = await import("../../shared/ir/defaults");
       initialDraft = createSampleDeckDraftIR({ title: input.title, ...input.meta });
     }
 
-    const created = await api.createProject({
-      title: input.title,
-      sourceInput: input.sourceInput,
-      meta: initialDraft ? undefined : input.meta,
-      draftIR: initialDraft,
-    });
+    const created = input.zipFile
+      ? await api.createProjectZip({
+          file: input.zipFile,
+          title: input.title.trim() || undefined,
+        })
+      : await api.createProject({
+          title: input.title,
+          sourceInput: input.sourceInput,
+          meta: initialDraft ? undefined : input.meta,
+          draftIR: initialDraft,
+        });
 
-    if (input.draftIR) {
+    if (input.zipFile) {
+      const sceneCount = created.draftIR?.scenes.length ?? 0;
+      const assetCount = created.assets?.length ?? 0;
+      set({
+        statusMessage: created.validation.valid
+          ? `已导入项目 ZIP 包（${sceneCount} 个场景${assetCount > 0 ? `，${assetCount} 个图片资产` : ""}）`
+          : `已导入项目 ZIP 包，发现 ${created.validation.issues.length} 项校验提示可在右侧修正`,
+      });
+    } else if (input.draftIR) {
       set({
         statusMessage: created.validation.valid
           ? `已导入 Draft IR（${input.draftIR.scenes.length} 个场景）`

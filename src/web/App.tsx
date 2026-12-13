@@ -119,14 +119,18 @@ export function App() {
   const [theme, setTheme] = useState<ThemeId>("tech-dark");
   const [aspect, setAspect] = useState<"16:9" | "9:16">("16:9");
   const [voice, setVoice] = useState<string>(DEFAULT_DOUBAO_VOICE_ID);
-  const [mode, setMode] = useState<"ai" | "sample" | "draft-ir">("sample");
+  const [mode, setMode] = useState<"ai" | "sample" | "draft-ir" | "zip">("sample");
+  const [titleDirty, setTitleDirty] = useState(false);
   const [materialFiles, setMaterialFiles] = useState<MaterialAttachment[]>([]);
   const [draftIrText, setDraftIrText] = useState("");
+  const [zipFile, setZipFile] = useState<File | null>(null);
+  const [zipDragOver, setZipDragOver] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   const materialInputRef = useRef<HTMLInputElement>(null);
   const draftIrInputRef = useRef<HTMLInputElement>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -243,8 +247,34 @@ export function App() {
     }
   };
 
+  const handleSelectZipFile = (file: File | undefined) => {
+    if (!file) return;
+    setModalError(null);
+    const ext = getFileExtension(file.name);
+    const mime = file.type.toLowerCase();
+    const looksLikeZip =
+      ext === ".zip" ||
+      mime === "application/zip" ||
+      mime === "application/x-zip-compressed" ||
+      mime === "application/x-zip";
+    if (!looksLikeZip) {
+      setModalError("请选择 .zip 格式的项目压缩包");
+      return;
+    }
+    if (file.size === 0) {
+      setModalError("选择的 ZIP 文件为空");
+      return;
+    }
+    setZipFile(file);
+  };
+
   const handleDraftIrFileChange = async (file: File | undefined) => {
     if (!file) return;
+    if (getFileExtension(file.name) === ".zip") {
+      setMode("zip");
+      handleSelectZipFile(file);
+      return;
+    }
     setModalError(null);
     try {
       const text = await file.text();
@@ -253,6 +283,7 @@ export function App() {
         const parsed = JSON.parse(text) as { meta?: { title?: string } };
         if (typeof parsed?.meta?.title === "string" && parsed.meta.title.trim()) {
           setTitle(parsed.meta.title.trim());
+          setTitleDirty(true);
         }
       } catch {
         // Parse errors are shown in live draftIrAnalysis
@@ -266,7 +297,7 @@ export function App() {
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (mode !== "zip" && !title.trim()) return;
     setModalError(null);
 
     if (mode === "draft-ir") {
@@ -276,6 +307,11 @@ export function App() {
         );
         return;
       }
+    }
+
+    if (mode === "zip" && !zipFile) {
+      setModalError("请先选择或拖拽一个项目 ZIP 压缩包");
+      return;
     }
 
     if (mode === "ai" && !outline.trim() && materialFiles.length === 0) {
@@ -293,7 +329,7 @@ export function App() {
         .map((m) => m.file);
 
       await createProject({
-        title: title.trim(),
+        title: mode === "zip" ? (titleDirty ? title.trim() : "") : title.trim(),
         sourceInput: outline,
         meta: {
           theme,
@@ -305,6 +341,7 @@ export function App() {
           mode === "draft-ir"
             ? draftIrAnalysis.loadableDraftIR ?? undefined
             : undefined,
+        zipFile: mode === "zip" ? zipFile ?? undefined : undefined,
         useSampleDeck: mode === "sample",
         generateWithAI: mode === "ai",
         textMaterials: textMaterials.length > 0 ? textMaterials : undefined,
@@ -312,6 +349,8 @@ export function App() {
       });
       setMaterialFiles([]);
       setDraftIrText("");
+      setZipFile(null);
+      setTitleDirty(false);
       setModalError(null);
       setNewModalOpen(false);
     } catch (err) {
@@ -575,12 +614,22 @@ export function App() {
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4 text-sm">
           <div className="space-y-1.5">
-            <Label htmlFor="new-proj-title">项目标题 *</Label>
+            <Label htmlFor="new-proj-title">
+              {mode === "zip" ? "项目标题（可选，留空自动使用 ZIP 内标题）" : "项目标题 *"}
+            </Label>
             <Input
               id="new-proj-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
+              value={mode === "zip" && !titleDirty ? "" : title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setTitleDirty(true);
+              }}
+              placeholder={
+                mode === "zip"
+                  ? "留空则自动读取 draft.ir.json 中的 meta.title"
+                  : undefined
+              }
+              required={mode !== "zip"}
             />
           </div>
 
@@ -625,9 +674,22 @@ export function App() {
               />
               <span>直接导入 Draft IR 文件（上传 .json 或粘贴 JSON）</span>
             </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="radio"
+                name="init-mode"
+                checked={mode === "zip"}
+                onChange={() => {
+                  setMode("zip");
+                  setModalError(null);
+                }}
+                className="accent-sky-400"
+              />
+              <span>导入项目 ZIP 压缩包（含 draft.ir.json 与 assets/ 图片目录）</span>
+            </label>
           </fieldset>
 
-          {mode !== "draft-ir" ? (
+          {mode === "sample" || mode === "ai" ? (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -757,7 +819,7 @@ export function App() {
                 </div>
               )}
             </>
-          ) : (
+          ) : mode === "draft-ir" ? (
             <div className="space-y-3 rounded-lg border border-border/80 bg-background/40 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-muted-foreground">
@@ -836,6 +898,79 @@ export function App() {
                 )
               )}
             </div>
+          ) : (
+            <div className="space-y-3 rounded-lg border border-border/80 bg-background/40 p-3">
+              <div className="text-xs text-muted-foreground">
+                上传与项目目录结构一致的 <code className="rounded bg-muted px-1">.zip</code> 压缩包：需包含{" "}
+                <code className="rounded bg-muted px-1">draft.ir.json</code>，可选包含{" "}
+                <code className="rounded bg-muted px-1">assets/</code> 图片目录（PNG/JPEG/WebP/SVG）与{" "}
+                <code className="rounded bg-muted px-1">source.md</code>；脚本中可通过{" "}
+                <code className="rounded bg-muted px-1">"path": "assets/..."</code> 相对路径引用图片。
+              </div>
+
+              <input
+                ref={zipInputRef}
+                type="file"
+                accept=".zip,application/zip,application/x-zip-compressed"
+                className="hidden"
+                onChange={(e) => {
+                  handleSelectZipFile(e.target.files?.[0]);
+                  e.currentTarget.value = "";
+                }}
+              />
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setZipDragOver(true);
+                }}
+                onDragLeave={() => setZipDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setZipDragOver(false);
+                  handleSelectZipFile(e.dataTransfer.files[0]);
+                }}
+                className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-5 text-center transition-colors ${
+                  zipDragOver
+                    ? "border-sky-400 bg-sky-500/10"
+                    : "border-border bg-card/50"
+                }`}
+              >
+                <FileUp className="h-5 w-5 text-sky-400" />
+                {zipFile ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                    <span className="font-mono font-medium text-emerald-300">
+                      {zipFile.name}
+                    </span>
+                    <span className="text-muted-foreground">
+                      ({formatFileSize(zipFile.size)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setZipFile(null)}
+                      aria-label="移除 ZIP 文件"
+                      className="text-muted-foreground hover:text-rose-400"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted-foreground">
+                    拖拽 <code className="rounded bg-muted px-1">.zip</code> 项目包到此处，或点击下方按钮选择文件
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => zipInputRef.current?.click()}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <FileUp className="h-3.5 w-3.5" />
+                  {zipFile ? "重新选择 .zip 文件" : "选择 .zip 文件"}
+                </Button>
+              </div>
+            </div>
           )}
 
           {modalError && (
@@ -859,15 +994,18 @@ export function App() {
               type="submit"
               disabled={
                 creating ||
-                !title.trim() ||
-                (mode === "draft-ir" && !draftIrAnalysis.loadableDraftIR)
+                (mode !== "zip" && !title.trim()) ||
+                (mode === "draft-ir" && !draftIrAnalysis.loadableDraftIR) ||
+                (mode === "zip" && !zipFile)
               }
             >
               {creating
                 ? "创建中..."
                 : mode === "draft-ir"
                   ? "导入并进入预检台"
-                  : "创建并进入工作台"}
+                  : mode === "zip"
+                    ? "导入 ZIP 并进入工作台"
+                    : "创建并进入工作台"}
             </Button>
           </div>
         </form>
