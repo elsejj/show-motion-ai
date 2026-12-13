@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import {
   createDefaultScene,
   createSampleDeckDraftIR,
+  draftIRSchema,
   getDraftIRJsonSchema,
   getSingleSceneJsonSchema,
   type SceneType,
@@ -147,16 +149,25 @@ describe("validator gate error rules", () => {
     ).toBe(true);
   });
 
-  test("draft-ir-guide skill JSON example passes validateDraftIR with 0 issues", async () => {
-    const md = await Bun.file(
-      ".agents/skills/draft-ir-guide/references/examples.md",
-    ).text();
-    const match = /```json\s*([\s\S]*?)\s*```/.exec(md);
-    expect(match).not.toBeNull();
-    const parsed = JSON.parse(match![1]!);
+  test("draft-ir-guide skill example.json passes validateDraftIR and matches createSampleDeckDraftIR", async () => {
+    const parsed = await Bun.file(
+      ".agents/skills/draft-ir-guide/references/example.json",
+    ).json();
     const res = validateDraftIR(parsed);
     expect(res.issues).toEqual([]);
     expect(res.valid).toBe(true);
+    expect(parsed).toEqual(createSampleDeckDraftIR());
+  });
+
+  test("compiled draft-ir.schema.json stays in sync with draftIRSchema", async () => {
+    const compiledFile = await Bun.file(
+      ".agents/skills/draft-ir-guide/references/draft-ir.schema.json",
+    ).json();
+    const expected = z.toJSONSchema(draftIRSchema) as Record<string, unknown>;
+    expect(compiledFile.$schema).toBe(expected.$schema);
+    expect(compiledFile.properties).toEqual(expected.properties);
+    expect(compiledFile.required).toEqual(expected.required);
+    expect(compiledFile.additionalProperties).toBe(expected.additionalProperties);
   });
 
   test("validates designer-extended 7-scene deck and keeps legacy minimal DraftIR compatible", () => {

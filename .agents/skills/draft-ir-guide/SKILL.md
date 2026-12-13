@@ -120,4 +120,4 @@ Every scene shares common top-level fields:
    - All `media` scenes declare matching `assets[].id === content.assetId`.
    - Output raw JSON (or save as `.draft.ir.json`) so the user can import it directly into PPT-to-Video Studio.
 
-For a complete validated 7-scene JSON template and curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).
+For the compiled JSON Schema, read [references/draft-ir.schema.json](./references/draft-ir.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).

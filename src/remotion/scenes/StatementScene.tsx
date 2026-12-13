@@ -85,7 +85,6 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
               color: theme.textMuted,
             }}
           >
-            TEMPLATE // STATEMENT
           </span>
         </>
       )}
@@ -107,7 +106,7 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
       sceneIndex={sceneIndex}
       totalScenes={totalScenes}
       deckTitle={deckTitle}
-      footerTag="STATEMENT / SINGLE FOCUS"
+      footerTag=""
       bgPattern="dots"
       glowVariant="statement"
       topChromeLeft={topChromeLeft}

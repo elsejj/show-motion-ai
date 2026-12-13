@@ -9,7 +9,8 @@
     "build": "bun run build.ts",
     "typecheck": "bun check",
     "test": "bun test",
-    "cli": "bun run src/cli/index.ts"
+    "cli": "bun run src/cli/index.ts",
+    "schema:build": "bun run scripts/compile-ir-schema.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

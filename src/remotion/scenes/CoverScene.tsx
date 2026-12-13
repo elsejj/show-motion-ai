@@ -82,7 +82,6 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
             letterSpacing: st.topChrome.templateTagLetterSpacing,
           }}
         >
-          TEMPLATE // COVER
         </span>
       )}
     </div>
