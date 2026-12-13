@@ -189,7 +189,6 @@ export async function handleHydrateScene(
         ttsProvider: ctx.ttsProvider,
         aligner: ctx.aligner,
         imageProvider: ctx.imageProvider,
-        mermaidRenderer: ctx.mermaidRenderer,
       },
       {
         projectId: project.id,

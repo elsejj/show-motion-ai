@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Img } from "remotion";
 import type {
   AssetRequest,
@@ -14,6 +14,7 @@ import {
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
 import { FitText } from "../primitives/FitText";
+import { MermaidDiagram } from "../primitives/MermaidDiagram";
 import { RevealSlot } from "../primitives/RevealSlot";
 import { SceneContainer, SceneHeader } from "./SceneContainer";
 
@@ -76,6 +77,27 @@ const AssetVisualFrame: React.FC<{
           : "AI GENERATED VISUAL";
 
     const isMermaid = assetReq?.kind === "mermaid";
+    const mermaidSource = isMermaid ? (assetReq?.prompt ?? "").trim() : "";
+    const mermaidKey = isMermaid ? `${theme.id}\0${mermaidSource}` : "";
+    const [mermaidError, setMermaidError] = useState<{
+      key: string;
+      message: string;
+    } | null>(null);
+    const activeMermaidError =
+      isMermaid && mermaidError?.key === mermaidKey ? mermaidError.message : null;
+    const shouldRenderMermaid =
+      isMermaid &&
+      resolved?.status !== "degraded" &&
+      mermaidSource.length > 0 &&
+      activeMermaidError === null;
+    const isDegraded =
+      resolved?.status === "degraded" ||
+      (isMermaid &&
+        (activeMermaidError !== null ||
+          (resolved?.status === "ready" &&
+            mermaidSource.length === 0 &&
+            !resolved.url)));
+
     const showFloatingCaption = Boolean(caption || captionTag);
     const useFixedAspect = !isPortrait && !isHero;
 
@@ -110,7 +132,30 @@ const AssetVisualFrame: React.FC<{
             minHeight: 0,
           }}
         >
-          {resolved?.status === "ready" && resolved.url ? (
+          {shouldRenderMermaid ? (
+            <>
+              <MermaidDiagram
+                source={mermaidSource}
+                theme={theme}
+                borderRadius={s(vf.mermaidRadius)}
+                debounceMs={200}
+                onError={(message) =>
+                  setMermaidError({ key: mermaidKey, message })
+                }
+              />
+              {showFloatingCaption && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    background: vf.captionScrimGradient,
+                    pointerEvents: "none",
+                  }}
+                />
+              )}
+            </>
+          ) : resolved?.status === "ready" && resolved.url ? (
             <>
               <Img
                 src={resolved.url}
@@ -133,7 +178,7 @@ const AssetVisualFrame: React.FC<{
                 />
               )}
             </>
-          ) : resolved?.status === "degraded" ? (
+          ) : isDegraded ? (
             <div
               style={{
                 width: "100%",
@@ -164,7 +209,8 @@ const AssetVisualFrame: React.FC<{
               <FitText
                 text={
                   assetReq?.fallbackText ??
-                  resolved.errorMessage ??
+                  resolved?.errorMessage ??
+                  activeMermaidError ??
                   "视觉资产暂不可用，已启用降级展示"
                 }
                 baseFontSize={s(vf.degradedTextFontSize)}

@@ -13,7 +13,6 @@ import {
 import { MockImageProvider } from "../../src/server/providers/image";
 import { MockLLMProvider } from "../../src/server/providers/llm";
 import { MockTTSProvider } from "../../src/server/providers/tts";
-import { MermaidRenderer } from "../../src/server/services/mermaid-renderer";
 import {
   hydrateProject,
   hydrateSingleScene,
@@ -68,21 +67,7 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
       },
     };
 
-    const mermaidRenderer = new MermaidRenderer();
-    let mermaidCalls = 0;
-    const countingMermaid = {
-      renderToPng: async (
-        src: Parameters<typeof mermaidRenderer.renderToPng>[0],
-        theme: Parameters<typeof mermaidRenderer.renderToPng>[1],
-      ) => {
-        mermaidCalls += 1;
-        return mermaidRenderer.renderToPng(src, theme);
-      },
-      dispose: () => mermaidRenderer.dispose(),
-    } as unknown as MermaidRenderer;
-
     cleanupQueue.push(async () => {
-      await mermaidRenderer.dispose();
       db.close();
       await rm(dir, { recursive: true, force: true });
     });
@@ -141,7 +126,6 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
       ttsProvider: countingTts,
       aligner: null,
       imageProvider: countingImg,
-      mermaidRenderer: countingMermaid,
     };
 
     // 2. First full hydration
@@ -157,7 +141,6 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
     expect(first.stats.assetGenerated).toBe(1);
     expect(ttsCalls).toBeGreaterThanOrEqual(7);
     expect(imgCalls).toBe(1);
-    expect(mermaidCalls).toBe(0);
 
     // Verify FinalIR persisted and audio/assets materialized via hardlink
     const diskFinal = await workspace.readFinalIR(meta.slug);
@@ -211,5 +194,36 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
     });
     expect(single.scene.hydrationState).toBe("real");
     expect(single.hydratedScenes[editedDraft.scenes[0]!.id]).toBeDefined();
+
+    // 5. Mermaid assets resolve client-side without server PNG generation, and empty prompt degrades
+    if (editedDraft.scenes[6]?.type === "media") {
+      editedDraft.scenes[6].assets = [
+        {
+          id: "arch_diagram",
+          kind: "mermaid",
+          prompt: "flowchart LR\n  A[Draft] --> B[Preview]",
+          aspectRatio: "16:9",
+        },
+      ];
+      const mermaidHydrated = await hydrateSingleScene(deps, {
+        projectId: meta.id,
+        projectSlug: meta.slug,
+        draftIR: editedDraft,
+        sceneIndex: 6,
+        force: true,
+      });
+      expect(mermaidHydrated.scene.resolvedAssets["arch_diagram"]?.status).toBe("ready");
+      expect(mermaidHydrated.scene.resolvedAssets["arch_diagram"]?.url).toBeNull();
+
+      editedDraft.scenes[6].assets[0]!.prompt = "   ";
+      const emptyMermaid = await hydrateSingleScene(deps, {
+        projectId: meta.id,
+        projectSlug: meta.slug,
+        draftIR: editedDraft,
+        sceneIndex: 6,
+        force: true,
+      });
+      expect(emptyMermaid.scene.resolvedAssets["arch_diagram"]?.status).toBe("degraded");
+    }
   }, 20_000);
 });

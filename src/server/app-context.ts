@@ -20,7 +20,6 @@ import { createImageProvider, type ImageProvider } from "./providers/image";
 import { createLLMProvider, type LLMProvider } from "./providers/llm";
 import { createTTSProvider, type TTSProvider } from "./providers/tts";
 import { logger } from "./utils/logger";
-import { MermaidRenderer } from "./services/mermaid-renderer";
 import { RenderService } from "./services/render-service";
 import { hydrateProject, hydrateSingleScene } from "./services/scene-hydrator";
 import {
@@ -52,7 +51,6 @@ export class AppContext {
   readonly ttsProvider: TTSProvider;
   readonly aligner: ForcedAligner | null;
   readonly imageProvider: ImageProvider;
-  readonly mermaidRenderer: MermaidRenderer;
 
   private readonly startQueueOnInit: boolean;
 
@@ -67,7 +65,6 @@ export class AppContext {
     this.ttsProvider = createTTSProvider(config);
     this.aligner = createForcedAligner(config);
     this.imageProvider = createImageProvider(config);
-    this.mermaidRenderer = new MermaidRenderer();
   }
 
   async init(): Promise<void> {
@@ -273,7 +270,6 @@ export class AppContext {
           ttsProvider: this.ttsProvider,
           aligner: this.aligner,
           imageProvider: this.imageProvider,
-          mermaidRenderer: this.mermaidRenderer,
         },
         {
           projectId: project.id,
@@ -342,7 +338,6 @@ export class AppContext {
         ttsProvider: this.ttsProvider,
         aligner: this.aligner,
         imageProvider: this.imageProvider,
-        mermaidRenderer: this.mermaidRenderer,
       },
       {
         projectId: project.id,
@@ -383,7 +378,6 @@ export class AppContext {
             ttsProvider: this.ttsProvider,
             aligner: this.aligner,
             imageProvider: this.imageProvider,
-            mermaidRenderer: this.mermaidRenderer,
           },
           {
             projectId: project.id,
@@ -471,7 +465,6 @@ export class AppContext {
         this.db.close();
       } catch {}
     }
-    await this.mermaidRenderer.dispose();
     logger.info("AppContext disposed", { stage: "shutdown" });
   }
 }

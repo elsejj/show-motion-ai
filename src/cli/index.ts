@@ -177,7 +177,6 @@ async function runRender(args: string[]): Promise<number> {
         ttsProvider: ctx.ttsProvider,
         aligner: ctx.aligner,
         imageProvider: ctx.imageProvider,
-        mermaidRenderer: ctx.mermaidRenderer,
       },
       {
         projectId: meta.id,

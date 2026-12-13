@@ -9,7 +9,6 @@ import type { ImageProvider } from "../providers/image";
 import type { TTSProvider } from "../providers/tts";
 import { hydrateSceneAssets } from "./asset-hydrator";
 import { hydrateSceneAudio } from "./audio-hydrator";
-import type { MermaidRenderer } from "./mermaid-renderer";
 import type { WorkspaceService } from "./workspace-service";
 
 export interface SceneHydrationDeps {
@@ -21,7 +20,6 @@ export interface SceneHydrationDeps {
   ttsProvider: TTSProvider;
   aligner: ForcedAligner | null;
   imageProvider: ImageProvider;
-  mermaidRenderer: MermaidRenderer;
 }
 
 export interface HydrationStats {

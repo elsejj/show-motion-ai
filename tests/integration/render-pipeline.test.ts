@@ -154,7 +154,10 @@ describe("M3 Render, FFmpeg BGM ducking & CLI end-to-end smoke", () => {
         title: "No BGM Fallback",
         bgmTrack: "nonexistent-bgm-file.mp3",
       }),
-      scenes: [createDefaultScene("cover", "s1")],
+      scenes: [
+        createDefaultScene("cover", "s1"),
+        createDefaultScene("media", "s2"),
+      ],
     };
 
     const { meta } = await ctx.workspace.createProjectDir({
@@ -175,7 +178,6 @@ describe("M3 Render, FFmpeg BGM ducking & CLI end-to-end smoke", () => {
         ttsProvider: ctx.ttsProvider,
         aligner: ctx.aligner,
         imageProvider: ctx.imageProvider,
-        mermaidRenderer: ctx.mermaidRenderer,
       },
       {
         projectId: meta.id,

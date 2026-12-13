@@ -6,7 +6,6 @@ import type {
   ProjectMeta,
   ResolvedAsset,
 } from "../../shared/ir/types";
-import { getThemeTokens } from "../../shared/theme/tokens";
 import type { StorageAdapter } from "../adapters/storage";
 import type { AppConfig } from "../config";
 import type { CacheRepository, UploadRepository } from "../db/repositories";
@@ -17,7 +16,6 @@ import {
   type SupportedImageMime,
 } from "../utils/image-probe";
 import { logger } from "../utils/logger";
-import type { MermaidRenderer } from "./mermaid-renderer";
 import type { WorkspaceService } from "./workspace-service";
 
 export interface AssetHydrationDeps {
@@ -27,7 +25,6 @@ export interface AssetHydrationDeps {
   cacheRepo: CacheRepository;
   uploadRepo: UploadRepository;
   imageProvider: ImageProvider;
-  mermaidRenderer: MermaidRenderer;
 }
 
 export interface AssetHydrationSummary {
@@ -51,7 +48,6 @@ async function hydrateSingleAsset(
     cacheRepo,
     uploadRepo,
     imageProvider,
-    mermaidRenderer,
   } = deps;
 
   const assetHash = await computeAssetHash(meta, asset, {
@@ -124,7 +120,35 @@ async function hydrateSingleAsset(
     };
   }
 
-  // 2. Check global asset_cache
+  // 2. Mermaid diagrams are rendered directly as vector SVG in Preview & Remotion
+  if (asset.kind === "mermaid") {
+    if (!asset.prompt.trim()) {
+      return {
+        resolved: {
+          id: asset.id,
+          kind: asset.kind,
+          assetHash,
+          status: "degraded",
+          url: null,
+          errorMessage: "Empty Mermaid diagram source",
+        },
+        cacheHit: false,
+      };
+    }
+
+    return {
+      resolved: {
+        id: asset.id,
+        kind: asset.kind,
+        assetHash,
+        status: "ready",
+        url: null,
+      },
+      cacheHit: true,
+    };
+  }
+
+  // 3. Check global asset_cache
   const cached = cacheRepo.getAssetCache(assetHash);
   if (cached) {
     const cacheAbs = path.resolve(workspace.workspaceDir, cached.file_path);
@@ -153,35 +177,16 @@ async function hydrateSingleAsset(
     }
   }
 
-  // 3. Generate AI image or render Mermaid diagram with graceful degradation
+  // 4. Generate AI image with graceful degradation
   try {
-    let bytes: Uint8Array;
-    let mimeType: SupportedImageMime;
-    let width: number | undefined;
-    let height: number | undefined;
-
-    if (asset.kind === "mermaid") {
-      const themeTokens = getThemeTokens(meta.theme);
-      let rendered;
-      try {
-        rendered = await mermaidRenderer.renderToPng(asset.prompt, themeTokens);
-      } catch {
-        rendered = await mermaidRenderer.renderToPng(asset.prompt, themeTokens);
-      }
-      bytes = rendered.pngBytes;
-      mimeType = "image/png";
-      width = rendered.width;
-      height = rendered.height;
-    } else {
-      const generated = await imageProvider.generate({
-        prompt: asset.prompt,
-        aspectRatio: asset.aspectRatio ?? "16:9",
-      });
-      bytes = generated.imageBytes;
-      mimeType = generated.mimeType;
-      width = generated.width;
-      height = generated.height;
-    }
+    const generated = await imageProvider.generate({
+      prompt: asset.prompt,
+      aspectRatio: asset.aspectRatio ?? "16:9",
+    });
+    const bytes: Uint8Array = generated.imageBytes;
+    const mimeType: SupportedImageMime = generated.mimeType;
+    const width: number | undefined = generated.width;
+    const height: number | undefined = generated.height;
 
     const ext = mimeToExt(mimeType);
     const cacheRel = `.ppt2vid/cache/assets/${hashHex}.${ext}`;

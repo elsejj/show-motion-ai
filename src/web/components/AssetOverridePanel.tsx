@@ -6,6 +6,8 @@ import type {
   AssetRequest,
   MediaDraftScene,
 } from "../../shared/ir/types";
+import { getThemeTokens } from "../../shared/theme/tokens";
+import { MermaidDiagram } from "../../remotion/primitives/MermaidDiagram";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
@@ -22,6 +24,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
 }) => {
   const {
     activeProject,
+    draftIR,
     finalIR,
     updateScene,
     hydrateCurrentScene,
@@ -31,6 +34,10 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
 
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [mermaidPreviewError, setMermaidPreviewError] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
   const fileInputId = useId();
 
   const asset: AssetRequest = scene.assets?.find(
@@ -44,6 +51,11 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
 
   const finalScene = finalIR?.scenes.find((s) => s.id === scene.id);
   const resolved = finalScene?.resolvedAssets[asset.id];
+  const themeTokens = getThemeTokens(draftIR?.meta.theme ?? "tech-dark");
+  const mermaidSource = asset.kind === "mermaid" ? asset.prompt.trim() : "";
+  const mermaidKey = `${themeTokens.id}\0${mermaidSource}`;
+  const activeMermaidError =
+    mermaidPreviewError?.key === mermaidKey ? mermaidPreviewError.message : null;
 
   const patchAsset = (patch: Partial<AssetRequest>) => {
     updateScene(scene.id, (prev) => {
@@ -104,14 +116,43 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
         </Button>
       </div>
 
-      {resolved?.status === "ready" && resolved.url && (
-        <div className="overflow-hidden rounded-md border border-border bg-black/40 p-1.5">
-          <img
-            src={resolved.url}
-            alt={asset.id}
-            className="mx-auto max-h-36 rounded object-contain"
-          />
-        </div>
+      {asset.kind === "mermaid" ? (
+        mermaidSource ? (
+          <div
+            className="overflow-hidden rounded-md border border-border p-2"
+            style={{ backgroundColor: themeTokens.bgSurface }}
+          >
+            {activeMermaidError ? (
+              <div className="rounded border border-dashed border-destructive/60 bg-destructive/10 p-2 font-mono text-[11px] text-destructive">
+                Mermaid 语法错误: {activeMermaidError}
+              </div>
+            ) : (
+              <div className="h-36 w-full">
+                <MermaidDiagram
+                  source={mermaidSource}
+                  theme={themeTokens}
+                  borderRadius={6}
+                  debounceMs={250}
+                  enableDelayRender={false}
+                  onError={(message) =>
+                    setMermaidPreviewError({ key: mermaidKey, message })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        ) : null
+      ) : (
+        resolved?.status === "ready" &&
+        resolved.url && (
+          <div className="overflow-hidden rounded-md border border-border bg-black/40 p-1.5">
+            <img
+              src={resolved.url}
+              alt={asset.id}
+              className="mx-auto max-h-36 rounded object-contain"
+            />
+          </div>
+        )
       )}
 
       <div className="grid grid-cols-2 gap-2">

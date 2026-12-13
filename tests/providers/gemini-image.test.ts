@@ -1,8 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { GeminiInteractionsImageProvider } from "../../src/server/providers/image";
-import { MermaidRenderer } from "../../src/server/services/mermaid-renderer";
-import { createSolidPng, probeImageDimensions } from "../../src/server/utils/image-probe";
-import { getThemeTokens } from "../../src/shared/theme/tokens";
+import { createSolidPng } from "../../src/server/utils/image-probe";
 
 function encodeBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -11,12 +9,6 @@ function encodeBase64(bytes: Uint8Array): string {
   }
   return btoa(bin);
 }
-
-const renderer = new MermaidRenderer();
-
-afterAll(async () => {
-  await renderer.dispose();
-});
 
 describe("GeminiInteractionsImageProvider", () => {
   test("sends Api-Revision: 2026-05-20 and response_format, extracts dynamic MIME & searchSuggestionsHtml", async () => {
@@ -108,21 +100,4 @@ describe("GeminiInteractionsImageProvider", () => {
     ).rejects.toThrow("no image block");
     expect(calls).toBe(3);
   });
-});
-
-describe("MermaidRenderer", () => {
-  test("renders Mermaid flowchart to 2x DPR themed PNG", async () => {
-    const theme = getThemeTokens("tech-dark");
-    const result = await renderer.renderToPng(
-      "flowchart LR\n  A[Outline] --> B[DraftIR] --> C[FinalMP4]",
-      theme,
-    );
-
-    expect(result.pngBytes.byteLength).toBeGreaterThan(1000);
-    expect(result.width).toBeGreaterThan(300);
-    expect(result.height).toBeGreaterThan(100);
-    const probed = probeImageDimensions(result.pngBytes, "image/png");
-    expect(probed.width).toBe(result.width);
-    expect(probed.height).toBe(result.height);
-  }, 30_000);
 });
