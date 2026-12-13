@@ -81,8 +81,79 @@
           "minimum": -36,
           "maximum": -6
         },
+        "sfxEnabled": {
+          "type": "boolean"
+        },
+        "sfxVolumeDb": {
+          "type": "number",
+          "minimum": -36,
+          "maximum": -6
+        },
         "burnCaptions": {
           "type": "boolean"
+        },
+        "brandKit": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "primaryColor": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "secondaryColor": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "canvasColor": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "logoUploadId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "logoPath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "logoUrl": {
+              "type": "string",
+              "minLength": 1
+            },
+            "logoPosition": {
+              "type": "string",
+              "enum": [
+                "top-left",
+                "top-right",
+                "bottom-right"
+              ]
+            },
+            "logoOpacity": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 1
+            },
+            "hideLogoOnCover": {
+              "type": "boolean"
+            },
+            "imageStylePrefix": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "fontPreset": {
+              "type": "string",
+              "enum": [
+                "modern-sans",
+                "tech-mono",
+                "editorial-serif"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [

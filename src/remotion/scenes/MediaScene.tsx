@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Img } from "remotion";
 import type {
   AssetRequest,
+  BrandKitConfig,
   MediaContent,
   ResolvedAsset,
   VisualCue,
@@ -30,6 +31,7 @@ export interface MediaSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 const POINT_BADGE_LETTERS = ["A", "B", "C", "D"];
@@ -348,6 +350,7 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.MediaScene;
@@ -528,6 +531,7 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
       templateTag=""
       footerTag=""
       glowVariant="media"
+      brandKit={brandKit}
     >
       {isHero ? (
         <>

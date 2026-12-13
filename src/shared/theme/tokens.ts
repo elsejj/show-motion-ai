@@ -1,4 +1,4 @@
-import type { ThemeId } from "../ir/types";
+import type { BrandKitConfig, ThemeId } from "../ir/types";
 import {
   DEFAULT_DARK_SCENE_THEME,
   DEFAULT_LIGHT_SCENE_THEME,
@@ -159,6 +159,198 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
   },
 };
 
-export function getThemeTokens(themeId: ThemeId): ThemeTokens {
-  return THEMES[themeId] ?? THEMES["tech-dark"];
+interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+  hex: string;
+}
+
+const WHITE_RGB: RgbColor = { r: 255, g: 255, b: 255, hex: "#FFFFFF" };
+const DARK_INK_RGB: RgbColor = { r: 15, g: 23, b: 42, hex: "#0F172A" };
+
+export function parseHexColor(input?: string): RgbColor | null {
+  if (typeof input !== "string") return null;
+  const trimmed = input.trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(trimmed)) return null;
+  const r = Number.parseInt(trimmed.slice(1, 3), 16);
+  const g = Number.parseInt(trimmed.slice(3, 5), 16);
+  const b = Number.parseInt(trimmed.slice(5, 7), 16);
+  return { r, g, b, hex: trimmed.toUpperCase() };
+}
+
+function toHexByte(n: number): string {
+  return Math.max(0, Math.min(255, Math.round(n)))
+    .toString(16)
+    .padStart(2, "0")
+    .toUpperCase();
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+}
+
+function mixRgb(a: RgbColor, b: RgbColor, weightA: number): RgbColor {
+  const wA = Math.max(0, Math.min(1, weightA));
+  const wB = 1 - wA;
+  const r = Math.round(a.r * wA + b.r * wB);
+  const g = Math.round(a.g * wA + b.g * wB);
+  const bl = Math.round(a.b * wA + b.b * wB);
+  return { r, g, b: bl, hex: rgbToHex(r, g, bl) };
+}
+
+function rgbaString(rgb: RgbColor, alpha: number): string {
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+
+export function relativeLuminance(rgb: Pick<RgbColor, "r" | "g" | "b">): number {
+  const linear = [rgb.r, rgb.g, rgb.b].map((ch) => {
+    const s = ch / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+}
+
+export function contrastRatio(
+  a: Pick<RgbColor, "r" | "g" | "b">,
+  b: Pick<RgbColor, "r" | "g" | "b">,
+): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  const lighter = Math.max(la, lb);
+  const darker = Math.min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function ensureContrastWithBackground(
+  fg: RgbColor,
+  bg: RgbColor,
+  isDark: boolean,
+  minRatio: number,
+  initialWeightTowardTarget = 0,
+): RgbColor {
+  const target = isDark ? WHITE_RGB : DARK_INK_RGB;
+  let candidate =
+    initialWeightTowardTarget > 0
+      ? mixRgb(fg, target, 1 - initialWeightTowardTarget)
+      : fg;
+
+  if (contrastRatio(candidate, bg) >= minRatio) {
+    return candidate;
+  }
+
+  for (let step = 1; step <= 10; step++) {
+    const mixWeight = Math.min(
+      1,
+      initialWeightTowardTarget + (1 - initialWeightTowardTarget) * (step / 10),
+    );
+    candidate = mixRgb(fg, target, 1 - mixWeight);
+    if (contrastRatio(candidate, bg) >= minRatio) {
+      return candidate;
+    }
+  }
+
+  return candidate;
+}
+
+export function getThemeTokens(
+  themeId: ThemeId,
+  brandKit?: BrandKitConfig,
+): ThemeTokens {
+  const base = THEMES[themeId] ?? THEMES["tech-dark"];
+  if (!brandKit) return base;
+
+  const rawCanvas = parseHexColor(brandKit.canvasColor);
+  const baseTextPrimary = parseHexColor(base.textPrimary) ?? DARK_INK_RGB;
+  let bgCanvas = base.bgCanvas;
+  if (rawCanvas) {
+    const lum = relativeLuminance(rawCanvas);
+    const textContrast = contrastRatio(rawCanvas, baseTextPrimary);
+    const isValidDarkCanvas = base.isDark && lum <= 0.18 && textContrast >= 4.5;
+    const isValidLightCanvas = !base.isDark && lum >= 0.55 && textContrast >= 4.5;
+    if (isValidDarkCanvas || isValidLightCanvas) {
+      bgCanvas = rawCanvas.hex;
+    }
+  }
+
+  const rawPrimary = parseHexColor(brandKit.primaryColor);
+  const rawSecondary = parseHexColor(brandKit.secondaryColor);
+  if (!rawPrimary && !rawSecondary && bgCanvas === base.bgCanvas) {
+    return base;
+  }
+
+  const bgCanvasRgb = parseHexColor(bgCanvas)!;
+  const bgSurfaceRgb = parseHexColor(base.bgSurface) ?? bgCanvasRgb;
+
+  let accentPrimary = base.accentPrimary;
+  let accentPrimaryLight = base.accentPrimaryLight;
+  let highlightFill = base.highlightFill;
+  let glowPrimary = base.glowPrimary;
+  let borderStrong = base.borderStrong;
+  let dotColor = base.dotColor;
+
+  if (rawPrimary) {
+    const safePrimary = ensureContrastWithBackground(
+      rawPrimary,
+      bgCanvasRgb,
+      base.isDark,
+      3.0,
+    );
+    const safePrimaryLight = ensureContrastWithBackground(
+      safePrimary,
+      bgSurfaceRgb,
+      base.isDark,
+      4.5,
+      base.isDark ? 0.42 : 0.24,
+    );
+    accentPrimary = safePrimary.hex;
+    accentPrimaryLight = safePrimaryLight.hex;
+    highlightFill = rgbaString(safePrimary, base.isDark ? 0.2 : 0.14);
+    glowPrimary = rgbaString(safePrimary, base.isDark ? 0.14 : 0.09);
+    borderStrong = rgbaString(safePrimary, base.isDark ? 0.55 : 0.48);
+    dotColor = rgbaString(safePrimary, 0.09);
+  }
+
+  let accentSecondary = base.accentSecondary;
+  let accentSecondaryLight = base.accentSecondaryLight;
+  let glowSecondary = base.glowSecondary;
+
+  if (rawSecondary) {
+    const safeSecondary = ensureContrastWithBackground(
+      rawSecondary,
+      bgCanvasRgb,
+      base.isDark,
+      3.0,
+    );
+    const safeSecondaryLight = ensureContrastWithBackground(
+      safeSecondary,
+      bgSurfaceRgb,
+      base.isDark,
+      4.5,
+      base.isDark ? 0.42 : 0.24,
+    );
+    accentSecondary = safeSecondary.hex;
+    accentSecondaryLight = safeSecondaryLight.hex;
+    glowSecondary = rgbaString(safeSecondary, base.isDark ? 0.12 : 0.08);
+  }
+
+  const titleGradient =
+    rawPrimary || rawSecondary
+      ? `linear-gradient(90deg, ${accentPrimary} 0%, ${accentPrimaryLight} 55%, ${accentSecondaryLight} 100%)`
+      : base.titleGradient;
+
+  return {
+    ...base,
+    bgCanvas,
+    accentPrimary,
+    accentPrimaryLight,
+    accentSecondary,
+    accentSecondaryLight,
+    highlightFill,
+    glowPrimary,
+    glowSecondary,
+    borderStrong,
+    dotColor,
+    titleGradient,
+  };
 }

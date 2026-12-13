@@ -42,6 +42,42 @@ describe("canonical hash & three-layer cache isolation", () => {
     expect(contentAfter).not.toBe(contentBefore);
     expect(assetAfter).toBe(assetBefore);
   });
+
+  test("changing brandKit.imageStylePrefix changes ai-image hash only and preserves mermaid/local-upload hashes", async () => {
+    const deck = createSampleDeckDraftIR();
+    const aiAsset = {
+      id: "hero_img",
+      kind: "ai-image" as const,
+      prompt: "Futuristic cloud server room",
+      aspectRatio: "16:9" as const,
+    };
+    const mermaidAsset = {
+      id: "arch",
+      kind: "mermaid" as const,
+      prompt: "flowchart LR\n A --> B",
+    };
+    const localAsset = {
+      id: "shot",
+      kind: "local-upload" as const,
+      prompt: "",
+      uploadId: "upl_123",
+    };
+
+    const metaWithStyle = {
+      ...deck.meta,
+      brandKit: { imageStylePrefix: "isometric 3D glassmorphism, neon cyan" },
+    };
+
+    expect(await computeAssetHash(metaWithStyle, aiAsset)).not.toBe(
+      await computeAssetHash(deck.meta, aiAsset),
+    );
+    expect(await computeAssetHash(metaWithStyle, mermaidAsset)).toBe(
+      await computeAssetHash(deck.meta, mermaidAsset),
+    );
+    expect(await computeAssetHash(metaWithStyle, localAsset)).toBe(
+      await computeAssetHash(deck.meta, localAsset),
+    );
+  });
 });
 
 describe("mockHydrate mixed real + mock state", () => {

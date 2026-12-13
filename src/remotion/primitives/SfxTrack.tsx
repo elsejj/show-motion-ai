@@ -1,0 +1,144 @@
+import React from "react";
+import { Audio, Sequence } from "remotion";
+import popSfx from "../../../assets/sfx/pop.wav";
+import tickSfx from "../../../assets/sfx/tick.wav";
+import whooshSfx from "../../../assets/sfx/whoosh.wav";
+import zoomSfx from "../../../assets/sfx/zoom.wav";
+import type { FinalScene } from "../../shared/ir/types";
+
+export type SfxKind = "pop" | "tick" | "zoom" | "whoosh";
+
+export interface SfxEvent {
+  frame: number;
+  kind: SfxKind;
+  targetId?: string;
+}
+
+export interface PlanSceneSfxOptions {
+  sceneIndex?: number;
+  hasIncomingTransition?: boolean;
+  enableTransitionWhoosh?: boolean;
+  cooldownFrames?: number;
+}
+
+const SFX_ASSETS: Record<SfxKind, string> = {
+  pop: popSfx,
+  tick: tickSfx,
+  zoom: zoomSfx,
+  whoosh: whooshSfx,
+};
+
+export const DEFAULT_SFX_VOLUME_DB = -20;
+
+export function dbToLinear(db: number): number {
+  if (!Number.isFinite(db)) return Math.pow(10, DEFAULT_SFX_VOLUME_DB / 20);
+  if (db <= -60) return 0;
+  return Math.min(1, Math.max(0, Math.pow(10, db / 20)));
+}
+
+export function resolveSfxVolumeLinear(sfxVolumeDb?: number): number {
+  const raw = sfxVolumeDb ?? DEFAULT_SFX_VOLUME_DB;
+  const clamped = Number.isFinite(raw)
+    ? Math.max(-36, Math.min(-6, raw))
+    : DEFAULT_SFX_VOLUME_DB;
+  return dbToLinear(clamped);
+}
+
+export function planSceneSfxEvents(
+  scene: Pick<FinalScene, "cues" | "transition" | "durationInFrames">,
+  fps: number,
+  options?: PlanSceneSfxOptions,
+): SfxEvent[] {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const cooldownFrames = Math.max(
+    1,
+    options?.cooldownFrames ?? Math.round(0.4 * safeFps),
+  );
+  const sceneIndex = options?.sceneIndex ?? 0;
+  const enableWhoosh = options?.enableTransitionWhoosh ?? true;
+  const hasIncomingTransition =
+    options?.hasIncomingTransition ??
+    (sceneIndex > 0 && scene.transition !== "none");
+
+  const events: SfxEvent[] = [];
+  if (enableWhoosh && sceneIndex > 0 && hasIncomingTransition) {
+    events.push({ frame: 0, kind: "whoosh" });
+  }
+
+  const sortedCues = [...scene.cues].sort((a, b) => {
+    if (a.frame !== b.frame) return a.frame - b.frame;
+    if (a.action === b.action) return 0;
+    return a.action === "show" ? -1 : 1;
+  });
+
+  const maxFrame = Math.max(0, scene.durationInFrames - 1);
+  let lastCueFrame = Number.NEGATIVE_INFINITY;
+
+  for (const cue of sortedCues) {
+    const frame = Math.round(cue.frame);
+    if (!Number.isFinite(frame) || frame < 0 || frame > maxFrame) {
+      continue;
+    }
+    if (frame - lastCueFrame < cooldownFrames) {
+      continue;
+    }
+
+    const kind: SfxKind =
+      cue.action === "show"
+        ? "pop"
+        : cue.style === "zoom"
+          ? "zoom"
+          : "tick";
+
+    events.push({
+      frame,
+      kind,
+      targetId: cue.targetId,
+    });
+    lastCueFrame = frame;
+  }
+
+  events.sort((a, b) => a.frame - b.frame);
+  return events;
+}
+
+export interface SfxTrackProps {
+  scene: FinalScene;
+  fps: number;
+  sceneIndex: number;
+  hasIncomingTransition: boolean;
+  enabled?: boolean;
+  volumeDb?: number;
+}
+
+export const SfxTrack: React.FC<SfxTrackProps> = ({
+  scene,
+  fps,
+  sceneIndex,
+  hasIncomingTransition,
+  enabled = true,
+  volumeDb = DEFAULT_SFX_VOLUME_DB,
+}) => {
+  if (!enabled) return null;
+
+  const events = planSceneSfxEvents(scene, fps, {
+    sceneIndex,
+    hasIncomingTransition,
+  });
+  if (events.length === 0) return null;
+
+  const volume = resolveSfxVolumeLinear(volumeDb);
+
+  return (
+    <>
+      {events.map((ev, idx) => (
+        <Sequence
+          key={`${scene.id}-sfx-${ev.kind}-${ev.frame}-${idx}`}
+          from={ev.frame}
+        >
+          <Audio src={SFX_ASSETS[ev.kind]} volume={volume} />
+        </Sequence>
+      ))}
+    </>
+  );
+};

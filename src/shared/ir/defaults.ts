@@ -13,6 +13,8 @@ export function createDefaultMeta(overrides?: Partial<ProjectMeta>): ProjectMeta
     speechRate: 1.0,
     bgmTrack: "ambient-tech.mp3",
     bgmVolumeDb: -18,
+    sfxEnabled: true,
+    sfxVolumeDb: -20,
     burnCaptions: false,
     ...overrides,
   };

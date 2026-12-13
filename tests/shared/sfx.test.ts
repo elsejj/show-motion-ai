@@ -1,0 +1,92 @@
+import { describe, expect, test } from "bun:test";
+import {
+  dbToLinear,
+  planSceneSfxEvents,
+  resolveSfxVolumeLinear,
+} from "../../src/remotion/primitives/SfxTrack";
+
+describe("SFX cue scheduler & dB volume math", () => {
+  test("dbToLinear and resolveSfxVolumeLinear convert and clamp dB bounds", () => {
+    expect(dbToLinear(-20)).toBeCloseTo(0.1, 6);
+    expect(dbToLinear(0)).toBeCloseTo(1, 6);
+    expect(dbToLinear(-60)).toBe(0);
+
+    expect(resolveSfxVolumeLinear(undefined)).toBeCloseTo(0.1, 6);
+    expect(resolveSfxVolumeLinear(-20)).toBeCloseTo(0.1, 6);
+    // Clamped to [-36, -6]
+    expect(resolveSfxVolumeLinear(-2)).toBeCloseTo(dbToLinear(-6), 6);
+    expect(resolveSfxVolumeLinear(-50)).toBeCloseTo(dbToLinear(-36), 6);
+  });
+
+  test("planSceneSfxEvents maps show/mark/zoom cues and enforces cooldown deduplication", () => {
+    const events30 = planSceneSfxEvents(
+      {
+        transition: "fade",
+        durationInFrames: 180,
+        cues: [
+          { frame: 10, action: "show", targetId: "step_1" },
+          { frame: 15, action: "show", targetId: "step_2" }, // 5f < 12f cooldown -> skipped
+          { frame: 21, action: "mark", targetId: "m1", style: "highlight" }, // 11f < 12f -> skipped
+          { frame: 22, action: "mark", targetId: "m2", style: "underline" }, // 12f >= 12f -> kept
+          { frame: 40, action: "mark", targetId: "m3", style: "zoom" },
+        ],
+      },
+      30,
+      { sceneIndex: 0 },
+    );
+
+    expect(events30).toEqual([
+      { frame: 10, kind: "pop", targetId: "step_1" },
+      { frame: 22, kind: "tick", targetId: "m2" },
+      { frame: 40, kind: "zoom", targetId: "m3" },
+    ]);
+
+    // At 60fps, cooldown is 24 frames (0.4 * 60)
+    const events60 = planSceneSfxEvents(
+      {
+        transition: "none",
+        durationInFrames: 360,
+        cues: [
+          { frame: 12, action: "show", targetId: "a" },
+          { frame: 35, action: "show", targetId: "b" }, // 23f < 24f -> skipped
+          { frame: 36, action: "show", targetId: "c" }, // 24f >= 24f -> kept
+        ],
+      },
+      60,
+      { sceneIndex: 1, hasIncomingTransition: false },
+    );
+
+    expect(events60).toEqual([
+      { frame: 12, kind: "pop", targetId: "a" },
+      { frame: 36, kind: "pop", targetId: "c" },
+    ]);
+  });
+
+  test("planSceneSfxEvents adds transition whoosh only for sceneIndex > 0 with incoming transition", () => {
+    const baseScene = {
+      transition: "slide-left" as const,
+      durationInFrames: 120,
+      cues: [{ frame: 10, action: "show" as const, targetId: "s1" }],
+    };
+
+    const firstScene = planSceneSfxEvents(baseScene, 30, {
+      sceneIndex: 0,
+      hasIncomingTransition: true,
+    });
+    expect(firstScene.some((e) => e.kind === "whoosh")).toBe(false);
+
+    const secondScene = planSceneSfxEvents(baseScene, 30, {
+      sceneIndex: 1,
+      hasIncomingTransition: true,
+    });
+    expect(secondScene[0]).toEqual({ frame: 0, kind: "whoosh" });
+    expect(secondScene[1]).toEqual({ frame: 10, kind: "pop", targetId: "s1" });
+
+    const disabledWhoosh = planSceneSfxEvents(baseScene, 30, {
+      sceneIndex: 1,
+      hasIncomingTransition: true,
+      enableTransitionWhoosh: false,
+    });
+    expect(disabledWhoosh.some((e) => e.kind === "whoosh")).toBe(false);
+  });
+});

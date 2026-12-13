@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
-import type { CodeContent, CodeHighlight, VisualCue } from "../../shared/ir/types";
+import type { BrandKitConfig, CodeContent, CodeHighlight, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
@@ -18,6 +18,7 @@ export interface CodeSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 function isHighlightRevealed(
@@ -42,6 +43,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const frame = useCurrentFrame();
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
@@ -273,6 +275,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
       templateTag=""
       footerTag="CODE / LINE SPOTLIGHT"
       glowVariant="code"
+      brandKit={brandKit}
     >
       <SceneHeader
         title={content.title}

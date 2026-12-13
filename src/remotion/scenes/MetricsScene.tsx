@@ -1,5 +1,5 @@
 import React from "react";
-import type { MetricCard, MetricsContent, VisualCue } from "../../shared/ir/types";
+import type { BrandKitConfig, MetricCard, MetricsContent, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
@@ -17,6 +17,7 @@ export interface MetricsSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 function resolveCardAccent(
@@ -62,6 +63,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.MetricsScene;
@@ -91,6 +93,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
       footerTag=""
       glowVariant="metrics"
       hideFooter={hasContextStrip}
+      brandKit={brandKit}
     >
       <SceneHeader
         title={content.title}

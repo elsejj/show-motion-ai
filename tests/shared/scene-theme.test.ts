@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  contrastRatio,
   createSceneMetrics,
   getThemeTokens,
+  parseHexColor,
   resolveResponsive,
   scaleThemeValue,
   THEMES,
@@ -72,5 +74,68 @@ describe("SceneTheme integration in ThemeTokens", () => {
       "68%",
     );
     expect(scaleThemeValue(20, false, 0.5)).toBe(10);
+  });
+});
+
+describe("Brand Kit palette derivation in getThemeTokens", () => {
+  test("derives primary/secondary accent tokens and preserves readability on dark & light themes", () => {
+    const darkBranded = getThemeTokens("tech-dark", {
+      primaryColor: "#FF6B00",
+      secondaryColor: "#14B8A6",
+    });
+    expect(darkBranded.accentPrimary).toBe("#FF6B00");
+    expect(darkBranded.accentSecondary).toBe("#14B8A6");
+    expect(darkBranded.accentPrimaryLight).not.toBe("#FF6B00");
+    expect(darkBranded.highlightFill).toContain("rgba(255, 107, 0");
+    expect(darkBranded.glowPrimary).toContain("rgba(255, 107, 0");
+    expect(darkBranded.glowSecondary).toContain("rgba(20, 184, 166");
+    expect(darkBranded.borderStrong).toContain("rgba(255, 107, 0");
+    expect(darkBranded.titleGradient).toContain("#FF6B00");
+
+    // Derived accentPrimaryLight must have >= 4.5:1 contrast against dark bgSurface
+    const lightInk = parseHexColor(darkBranded.accentPrimaryLight)!;
+    const darkSurface = parseHexColor(darkBranded.bgSurface)!;
+    expect(contrastRatio(lightInk, darkSurface)).toBeGreaterThanOrEqual(4.5);
+
+    // Extremely dark user-supplied primary on dark theme gets lifted automatically
+    const liftedDark = getThemeTokens("tech-dark", {
+      primaryColor: "#040812",
+    });
+    const liftedPrimary = parseHexColor(liftedDark.accentPrimary)!;
+    const darkCanvas = parseHexColor(liftedDark.bgCanvas)!;
+    expect(contrastRatio(liftedPrimary, darkCanvas)).toBeGreaterThanOrEqual(3.0);
+
+    // Light theme derives darker accentPrimaryLight for readable text/badges
+    const lightBranded = getThemeTokens("clean-light", {
+      primaryColor: "#0EA5E9",
+      secondaryColor: "#EC4899",
+    });
+    const lightBadgeInk = parseHexColor(lightBranded.accentPrimaryLight)!;
+    const lightSurface = parseHexColor(lightBranded.bgSurface)!;
+    expect(contrastRatio(lightBadgeInk, lightSurface)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("falls back safely on invalid hex colors and incompatible canvasColor luminance", () => {
+    const fallback = getThemeTokens("tech-dark", {
+      primaryColor: "not-hex",
+      secondaryColor: "#123",
+      canvasColor: "#FFFFFF", // Light canvas rejected on dark theme
+    });
+    expect(fallback).toEqual(THEMES["tech-dark"]);
+
+    const lightFallback = getThemeTokens("clean-light", {
+      canvasColor: "#050A14", // Dark canvas rejected on light theme
+    });
+    expect(lightFallback).toEqual(THEMES["clean-light"]);
+
+    const validDarkCanvas = getThemeTokens("tech-dark", {
+      canvasColor: "#091122",
+    });
+    expect(validDarkCanvas.bgCanvas).toBe("#091122");
+
+    const validLightCanvas = getThemeTokens("clean-light", {
+      canvasColor: "#F1F5F9",
+    });
+    expect(validLightCanvas.bgCanvas).toBe("#F1F5F9");
   });
 });

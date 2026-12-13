@@ -9,6 +9,7 @@ import { slide } from "@remotion/transitions/slide";
 import { wipe } from "@remotion/transitions/wipe";
 import { AbsoluteFill, Audio, Sequence } from "remotion";
 import type {
+  BrandKitConfig,
   FinalIR,
   FinalScene,
   TransitionType,
@@ -16,6 +17,7 @@ import type {
 import { getThemeTokens, type ThemeTokens } from "../shared/theme/tokens";
 import { useRemotionFonts } from "./fonts";
 import { CaptionOverlay } from "./primitives/CaptionOverlay";
+import { SfxTrack } from "./primitives/SfxTrack";
 import {
   CodeScene,
   CompareScene,
@@ -58,6 +60,7 @@ export const SceneRenderer: React.FC<{
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }> = ({
   scene,
   theme,
@@ -67,11 +70,13 @@ export const SceneRenderer: React.FC<{
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const chromeProps = {
     sceneIndex,
     totalScenes,
     deckTitle,
+    brandKit,
   };
 
   switch (scene.type) {
@@ -169,7 +174,7 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
   previewShowCaptions = false,
 }) => {
   useRemotionFonts();
-  const theme = getThemeTokens(ir.meta.theme);
+  const theme = getThemeTokens(ir.meta.theme, ir.meta.brandKit);
   const showCaptions = ir.meta.burnCaptions || previewShowCaptions;
 
   return (
@@ -180,45 +185,62 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
       }}
     >
       <TransitionSeries>
-        {ir.scenes.map((scene, index) => (
-          <React.Fragment key={scene.id}>
-            <TransitionSeries.Sequence durationInFrames={scene.durationInFrames}>
-              <SceneRenderer
-                scene={scene}
-                theme={theme}
-                width={ir.meta.width}
-                height={ir.meta.height}
-                burnCaptions={showCaptions}
-                sceneIndex={index}
-                totalScenes={ir.scenes.length}
-                deckTitle={ir.meta.title}
-              />
-              {scene.audio.url && (
-                <Sequence from={scene.audio.leadInFrames}>
-                  <Audio src={scene.audio.url} />
-                </Sequence>
-              )}
-              {showCaptions && (
-                <CaptionOverlay
-                  captions={scene.audio.captions}
+        {ir.scenes.map((scene, index) => {
+          const prevScene = index > 0 ? ir.scenes[index - 1] : undefined;
+          const hasIncomingTransition = Boolean(
+            prevScene &&
+              prevScene.transition !== "none" &&
+              prevScene.transitionDurationFrames > 0,
+          );
+          return (
+            <React.Fragment key={scene.id}>
+              <TransitionSeries.Sequence durationInFrames={scene.durationInFrames}>
+                <SceneRenderer
+                  scene={scene}
                   theme={theme}
                   width={ir.meta.width}
                   height={ir.meta.height}
+                  burnCaptions={showCaptions}
+                  sceneIndex={index}
+                  totalScenes={ir.scenes.length}
+                  deckTitle={ir.meta.title}
+                  brandKit={ir.meta.brandKit}
                 />
-              )}
-            </TransitionSeries.Sequence>
-            {index < ir.scenes.length - 1 &&
-              scene.transition !== "none" &&
-              scene.transitionDurationFrames > 0 && (
-                <TransitionSeries.Transition
-                  presentation={mapPresentation(scene.transition)}
-                  timing={linearTiming({
-                    durationInFrames: scene.transitionDurationFrames,
-                  })}
+                {scene.audio.url && (
+                  <Sequence from={scene.audio.leadInFrames}>
+                    <Audio src={scene.audio.url} />
+                  </Sequence>
+                )}
+                <SfxTrack
+                  scene={scene}
+                  fps={ir.meta.fps}
+                  sceneIndex={index}
+                  hasIncomingTransition={hasIncomingTransition}
+                  enabled={ir.meta.sfxEnabled ?? true}
+                  volumeDb={ir.meta.sfxVolumeDb}
                 />
-              )}
-          </React.Fragment>
-        ))}
+                {showCaptions && (
+                  <CaptionOverlay
+                    captions={scene.audio.captions}
+                    theme={theme}
+                    width={ir.meta.width}
+                    height={ir.meta.height}
+                  />
+                )}
+              </TransitionSeries.Sequence>
+              {index < ir.scenes.length - 1 &&
+                scene.transition !== "none" &&
+                scene.transitionDurationFrames > 0 && (
+                  <TransitionSeries.Transition
+                    presentation={mapPresentation(scene.transition)}
+                    timing={linearTiming({
+                      durationInFrames: scene.transitionDurationFrames,
+                    })}
+                  />
+                )}
+            </React.Fragment>
+          );
+        })}
       </TransitionSeries>
     </AbsoluteFill>
   );

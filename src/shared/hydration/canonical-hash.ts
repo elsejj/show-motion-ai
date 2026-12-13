@@ -182,6 +182,11 @@ function buildAssetPayload(
   asset: AssetRequest,
   config?: AssetHashConfig,
 ) {
+  const imageStylePrefix =
+    asset.kind === "ai-image"
+      ? (meta.brandKit?.imageStylePrefix?.trim() ?? "")
+      : "na";
+
   return {
     kind: asset.kind,
     prompt: asset.prompt,
@@ -189,6 +194,7 @@ function buildAssetPayload(
     theme: asset.kind === "mermaid" ? meta.theme : "na",
     uploadId: asset.kind === "local-upload" ? (asset.uploadId ?? "na") : "na",
     ...(asset.kind === "local-upload" && asset.path ? { path: asset.path } : {}),
+    imageStylePrefix,
     provider:
       asset.kind === "ai-image"
         ? (config?.imageProvider ?? "gemini-interactions")
@@ -223,6 +229,12 @@ export function extractPureDraftScene(scene: DraftScene): DraftScene {
 }
 
 function buildSceneContentPayload(meta: ProjectMeta, scene: DraftScene) {
+  const hasAiImage =
+    scene.assets?.some((asset) => asset.kind === "ai-image") ?? false;
+  const imageStylePrefix = hasAiImage
+    ? (meta.brandKit?.imageStylePrefix?.trim() ?? "")
+    : undefined;
+
   return {
     meta: {
       theme: meta.theme,
@@ -232,6 +244,7 @@ function buildSceneContentPayload(meta: ProjectMeta, scene: DraftScene) {
       language: meta.language,
       voice: meta.voice,
       speechRate: meta.speechRate ?? 1.0,
+      ...(imageStylePrefix !== undefined ? { imageStylePrefix } : {}),
     },
     scene: extractPureDraftScene(scene),
   };

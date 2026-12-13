@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
-import type { StepsContent, VisualCue } from "../../shared/ir/types";
+import type { BrandKitConfig, StepsContent, VisualCue } from "../../shared/ir/types";
 import {
   createSceneMetrics,
   scaleThemeValue,
@@ -22,6 +22,7 @@ export interface StepsSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 interface StepPalette {
@@ -379,6 +380,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const frame = useCurrentFrame();
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
@@ -454,6 +456,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
       templateTag=""
       footerTag={`STEPS / ${content.steps.length}-STAGE PIPELINE`}
       glowVariant="steps"
+      brandKit={brandKit}
     >
       <SceneHeader
         title={content.title}

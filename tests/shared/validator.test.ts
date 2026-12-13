@@ -454,7 +454,7 @@ describe("validator gate error rules", () => {
     expect(res.issues).toEqual([]);
     expect(res.valid).toBe(true);
 
-    // Legacy minimal DraftIR without any optional designer extensions remains valid
+    // Legacy minimal DraftIR without any optional designer extensions or sfx/brandKit remains valid
     const legacyMinimal = {
       schemaVersion: "1.0",
       meta: designerDeck.meta,
@@ -469,6 +469,42 @@ describe("validator gate error rules", () => {
       ],
     };
     expect(validateDraftIR(legacyMinimal).valid).toBe(true);
+
+    // Validated with sfxEnabled, sfxVolumeDb, and brandKit
+    const withWave1Meta = {
+      ...legacyMinimal,
+      meta: {
+        ...designerDeck.meta,
+        sfxEnabled: true,
+        sfxVolumeDb: -20,
+        brandKit: {
+          name: "Acme Cloud",
+          primaryColor: "#FF6B00",
+          secondaryColor: "#14B8A6",
+          logoPosition: "bottom-right" as const,
+          logoOpacity: 0.85,
+          imageStylePrefix: "isometric 3D glassmorphism, clean lighting",
+          fontPreset: "modern-sans" as const,
+        },
+      },
+    };
+    expect(validateDraftIR(withWave1Meta)).toEqual({ valid: true, issues: [] });
+
+    // Invalid sfxVolumeDb or invalid brandKit hex/prefix fails schema check
+    const badWave1Meta = {
+      ...legacyMinimal,
+      meta: {
+        ...designerDeck.meta,
+        sfxVolumeDb: -2,
+        brandKit: {
+          primaryColor: "orange",
+          imageStylePrefix: "x".repeat(301),
+        },
+      },
+    };
+    const badRes = validateDraftIR(badWave1Meta);
+    expect(badRes.valid).toBe(false);
+    expect(badRes.issues.some((i) => i.code === "E_SCHEMA")).toBe(true);
   });
 
   test("catches overflows in extended optional designer fields", () => {

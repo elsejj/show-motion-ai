@@ -1,5 +1,5 @@
 import React from "react";
-import type { StatementContent, VisualCue } from "../../shared/ir/types";
+import type { BrandKitConfig, StatementContent, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics, resolveResponsive } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper, InlineEmphasisText } from "../primitives/EmphasisWrapper";
@@ -17,6 +17,7 @@ export interface StatementSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 const GradientAccentText: React.FC<{
@@ -58,6 +59,7 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const { isPortrait, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.StatementScene;
@@ -110,6 +112,7 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
       bgPattern="dots"
       glowVariant="statement"
       topChromeLeft={topChromeLeft}
+      brandKit={brandKit}
     >
       <div
         style={{

@@ -47,13 +47,35 @@ export function rewriteMediaUrlsForRender(
   const normalizedBase = baseUrl.replace(/\/+$/, "");
   const toAbsolute = (url: string | null): string | null => {
     if (!url) return null;
-    if (url.startsWith("http://") || url.startsWith("https://")) return url;
+    if (
+      url.startsWith("http://") ||
+      url.startsWith("https://") ||
+      url.startsWith("data:")
+    ) {
+      return url;
+    }
     if (url.startsWith("/")) return `${normalizedBase}${url}`;
     return `${normalizedBase}/${url}`;
   };
 
+  const nextBrandKit = finalIR.meta.brandKit
+    ? {
+        ...finalIR.meta.brandKit,
+        ...(finalIR.meta.brandKit.logoUrl
+          ? {
+              logoUrl:
+                toAbsolute(finalIR.meta.brandKit.logoUrl) ?? undefined,
+            }
+          : {}),
+      }
+    : undefined;
+
   return {
     ...finalIR,
+    meta: {
+      ...finalIR.meta,
+      ...(nextBrandKit ? { brandKit: nextBrandKit } : {}),
+    },
     scenes: finalIR.scenes.map((scene) => {
       const nextAssets = Object.fromEntries(
         Object.entries(scene.resolvedAssets).map(([k, asset]) => [

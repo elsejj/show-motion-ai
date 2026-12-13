@@ -5,6 +5,7 @@ import {
   Film,
   FolderSync,
   FolderTree,
+  Palette,
   Redo2,
   RefreshCw,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
   triggerBrowserDownload,
 } from "../lib/fs-sync";
 import { useWorkbenchStore } from "../store/workbench-store";
+import { BrandSfxSettingsModal } from "./BrandSfxSettingsModal";
 import { NativeModal } from "./NativeModal";
 import { VoiceSelect } from "./VoiceSelect";
 
@@ -58,6 +60,7 @@ export const TopToolbar: React.FC = () => {
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [linkedDirName, setLinkedDirName] = useState<string | null>(null);
+  const [brandModalOpen, setBrandModalOpen] = useState(false);
 
   useEffect(() => {
     if (workspaceInfo?.workspaceDir) {
@@ -294,6 +297,30 @@ export const TopToolbar: React.FC = () => {
           />
           <span>烧录硬字幕</span>
         </label>
+
+        {/* SFX & Brand Kit */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setBrandModalOpen(true)}
+          className="h-8 gap-1.5 text-xs"
+        >
+          <Palette className="h-3.5 w-3.5 text-sky-400" />
+          <span>SFX &amp; 品牌</span>
+          {Boolean(
+            meta.brandKit?.primaryColor ||
+              meta.brandKit?.secondaryColor ||
+              meta.brandKit?.canvasColor ||
+              meta.brandKit?.logoUrl ||
+              meta.brandKit?.imageStylePrefix,
+          ) && (
+            <span
+              className="h-2 w-2 rounded-full bg-emerald-400"
+              aria-hidden="true"
+            />
+          )}
+        </Button>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* Validation Badge */}
@@ -562,6 +589,14 @@ export const TopToolbar: React.FC = () => {
           )}
         </div>
       </NativeModal>
+
+      <BrandSfxSettingsModal
+        open={brandModalOpen}
+        onClose={() => setBrandModalOpen(false)}
+        projectId={activeProject.id}
+        meta={meta}
+        onUpdateMeta={updateMeta}
+      />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React from "react";
-import type { CoverContent, VisualCue } from "../../shared/ir/types";
+import type { BrandKitConfig, CoverContent, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics, resolveResponsive } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { FitText } from "../primitives/FitText";
@@ -16,6 +16,7 @@ export interface CoverSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 export const CoverScene: React.FC<CoverSceneProps> = ({
@@ -28,6 +29,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const { isPortrait, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.CoverScene;
@@ -100,6 +102,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
       glowVariant="cover"
       hideFooter
       topChromeLeft={topChromeLeft}
+      brandKit={brandKit}
     >
       {/* Right Decorative Geometric Rings & Floating Telemetry Nodes (Landscape) */}
       {!isPortrait && (

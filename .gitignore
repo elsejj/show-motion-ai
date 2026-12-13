@@ -7,8 +7,6 @@ out
 dist
 *.tgz
 
-# assets
-assets/
 
 # code coverage
 coverage

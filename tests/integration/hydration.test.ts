@@ -17,6 +17,7 @@ import {
   hydrateProject,
   hydrateSingleScene,
 } from "../../src/server/services/scene-hydrator";
+import { composeImagePrompt } from "../../src/server/services/asset-hydrator";
 import { generateDraftIR } from "../../src/server/services/script-generator";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
 
@@ -226,5 +227,122 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
       });
       expect(emptyMermaid.scene.resolvedAssets["arch_diagram"]?.status).toBe("degraded");
     }
+  }, 20_000);
+
+  test("updating brandKit.imageStylePrefix composes prompt, re-renders ai-image, and hits cache when unchanged", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-bk-style-"));
+    const config = loadConfig({
+      WORKSPACE_DIR: dir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+    });
+
+    const workspace = new WorkspaceService(dir);
+    await workspace.ensureInitialized();
+    const db = openWorkspaceDatabase(dir);
+    const storage = new LocalStorageAdapter(workspace);
+    const cacheRepo = new CacheRepository(db);
+    const uploadRepo = new UploadRepository(db);
+
+    const capturedPrompts: string[] = [];
+    const baseImg = new MockImageProvider();
+    const spyImg = {
+      name: baseImg.name,
+      async generate(input: Parameters<typeof baseImg.generate>[0]) {
+        capturedPrompts.push(input.prompt);
+        return baseImg.generate(input);
+      },
+    };
+
+    cleanupQueue.push(async () => {
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    const gen = await generateDraftIR({
+      outline: "# 品牌风格测试\n- 架构",
+      llm: new MockLLMProvider(),
+    });
+    const draft = gen.draftIR;
+    if (draft.scenes[6]?.type === "media") {
+      draft.scenes[6].assets = [
+        {
+          id: "arch_diagram",
+          kind: "ai-image",
+          prompt: "Server cluster topology",
+          aspectRatio: "16:9",
+        },
+      ];
+    }
+
+    const { meta } = await workspace.createProjectDir({
+      id: "proj_bk_style",
+      title: draft.meta.title,
+      sourceMarkdown: "# Brand Style",
+      draftIR: draft,
+      status: "ready_for_review",
+    });
+
+    const deps = {
+      config,
+      workspace,
+      storage,
+      cacheRepo,
+      uploadRepo,
+      ttsProvider: new MockTTSProvider(),
+      aligner: null,
+      imageProvider: spyImg,
+    };
+
+    expect(composeImagePrompt("Server cluster", "isometric glass")).toBe(
+      "Style: isometric glass\n\nSubject: Server cluster",
+    );
+    expect(composeImagePrompt("Server cluster", "  ")).toBe("Server cluster");
+
+    // 1. Hydrate without prefix
+    const res1 = await hydrateProject(deps, {
+      projectId: meta.id,
+      projectSlug: meta.slug,
+      draftIR: draft,
+    });
+    expect(capturedPrompts).toEqual(["Server cluster topology"]);
+    expect(res1.stats.assetGenerated).toBe(1);
+
+    // 2. Re-hydrate with unchanged prefix -> 100% cache hit
+    const res2 = await hydrateProject(deps, {
+      projectId: meta.id,
+      projectSlug: meta.slug,
+      draftIR: draft,
+    });
+    expect(res2.stats.sceneCacheHits).toBe(draft.scenes.length);
+    expect(capturedPrompts).toHaveLength(1);
+
+    // 3. Update imageStylePrefix -> only the scene with ai-image re-hydrates its image (all audio & other scenes stay cached)
+    const styledDraft = structuredClone(draft);
+    styledDraft.meta.brandKit = {
+      imageStylePrefix: "minimalist isometric 3D, cyan lighting",
+    };
+    const res3 = await hydrateProject(deps, {
+      projectId: meta.id,
+      projectSlug: meta.slug,
+      draftIR: styledDraft,
+    });
+    expect(res3.stats.sceneCacheHits).toBe(draft.scenes.length - 1);
+    expect(res3.stats.audioCacheHits).toBe(draft.scenes.length);
+    expect(res3.stats.audioSynthesized).toBe(0);
+    expect(res3.stats.assetGenerated).toBe(1);
+    expect(capturedPrompts[1]).toBe(
+      "Style: minimalist isometric 3D, cyan lighting\n\nSubject: Server cluster topology",
+    );
+
+    // 4. Re-hydrate again with same prefix -> 100% cache hit
+    const res4 = await hydrateProject(deps, {
+      projectId: meta.id,
+      projectSlug: meta.slug,
+      draftIR: styledDraft,
+    });
+    expect(res4.stats.sceneCacheHits).toBe(draft.scenes.length);
+    expect(capturedPrompts).toHaveLength(2);
   }, 20_000);
 });

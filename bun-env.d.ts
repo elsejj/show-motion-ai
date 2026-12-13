@@ -30,3 +30,8 @@ declare module "*.woff2" {
   const fontUrl: string;
   export default fontUrl;
 }
+
+declare module "*.wav" {
+  const sfxUrl: string;
+  export default sfxUrl;
+}

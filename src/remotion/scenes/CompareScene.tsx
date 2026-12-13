@@ -1,5 +1,5 @@
 import React from "react";
-import type { CompareColumn, CompareContent, VisualCue } from "../../shared/ir/types";
+import type { BrandKitConfig, CompareColumn, CompareContent, VisualCue } from "../../shared/ir/types";
 import {
   createSceneMetrics,
   scaleThemeValue,
@@ -21,6 +21,7 @@ export interface CompareSceneProps {
   sceneIndex?: number;
   totalScenes?: number;
   deckTitle?: string;
+  brandKit?: BrandKitConfig;
 }
 
 function resolveToneColor(
@@ -266,6 +267,7 @@ export const CompareScene: React.FC<CompareSceneProps> = ({
   sceneIndex,
   totalScenes,
   deckTitle,
+  brandKit,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.CompareScene;
@@ -283,6 +285,7 @@ export const CompareScene: React.FC<CompareSceneProps> = ({
       templateTag=""
       footerTag=""
       glowVariant="compare"
+      brandKit={brandKit}
     >
       <SceneHeader
         title={content.title}

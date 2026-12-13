@@ -6,7 +6,7 @@ import { openBrowser, renderStill, selectComposition } from "@remotion/renderer"
 import { loadConfig } from "../../src/server/config";
 import { RenderService } from "../../src/server/services/render-service";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
-import { probeImageDimensions } from "../../src/server/utils/image-probe";
+import { createSolidPng, probeImageDimensions } from "../../src/server/utils/image-probe";
 import { mockHydrate } from "../../src/shared/hydration/mock-hydrator";
 import { createDefaultMeta } from "../../src/shared/ir/defaults";
 import type { DraftIR, DraftScene, ThemeId } from "../../src/shared/ir/types";
@@ -264,6 +264,57 @@ describe("T4.5 Visual anti-overflow regression matrix (7 scenes × 3 themes × 1
           expect(dims.width).toBe(ratio.width);
           expect(dims.height).toBe(ratio.height);
         }
+      }
+    }
+
+    // Verify Brand Kit logo rendering across top-left, top-right, bottom-right in 16:9 & 9:16
+    const logoPng = createSolidPng(120, 40, [255, 107, 0, 255]);
+    const logoDataUrl = `data:image/png;base64,${Buffer.from(logoPng).toString("base64")}`;
+    for (const ratio of ratios) {
+      for (const logoPosition of ["top-left", "top-right", "bottom-right"] as const) {
+        const brandedDraft: DraftIR = {
+          schemaVersion: "1.0",
+          meta: createDefaultMeta({
+            title: `Branded ${logoPosition}`,
+            theme: "tech-dark",
+            width: ratio.width,
+            height: ratio.height,
+            burnCaptions: true,
+            brandKit: {
+              name: "Acme",
+              primaryColor: "#FF6B00",
+              secondaryColor: "#14B8A6",
+              logoUrl: logoDataUrl,
+              logoPosition,
+              logoOpacity: 0.85,
+            },
+          }),
+          scenes: [maxScenes[0]!, maxScenes[2]!],
+        };
+        const brandedFinal = mockHydrate(brandedDraft);
+        const composition = await selectComposition({
+          serveUrl,
+          id: "DeckVideo",
+          inputProps: { ir: brandedFinal, previewShowCaptions: true },
+          puppeteerInstance: browser,
+        });
+        const outPng = path.join(tmpDir, `brand_${ratio.label}_${logoPosition}.png`);
+        await renderStill({
+          composition,
+          serveUrl,
+          output: outPng,
+          frame: Math.min(
+            brandedFinal.meta.totalDurationInFrames - 1,
+            brandedFinal.scenes[1]!.startFrame + 15,
+          ),
+          inputProps: { ir: brandedFinal, previewShowCaptions: true },
+          puppeteerInstance: browser,
+        });
+        const pngBytes = new Uint8Array(await Bun.file(outPng).arrayBuffer());
+        expect(pngBytes.byteLength).toBeGreaterThan(5_000);
+        const dims = probeImageDimensions(pngBytes, "image/png");
+        expect(dims.width).toBe(ratio.width);
+        expect(dims.height).toBe(ratio.height);
       }
     }
   }, 180_000);

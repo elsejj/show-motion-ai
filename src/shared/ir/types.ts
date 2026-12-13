@@ -36,6 +36,25 @@ export type AlignmentSource =
   | "weighted-interpolation"
   | "mock";
 
+export type BrandLogoPosition = "top-left" | "top-right" | "bottom-right";
+
+export type BrandFontPreset = "modern-sans" | "tech-mono" | "editorial-serif";
+
+export interface BrandKitConfig {
+  name?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  canvasColor?: string;
+  logoUploadId?: string;
+  logoPath?: string;
+  logoUrl?: string;
+  logoPosition?: BrandLogoPosition;
+  logoOpacity?: number;
+  hideLogoOnCover?: boolean;
+  imageStylePrefix?: string;
+  fontPreset?: BrandFontPreset;
+}
+
 export interface ProjectMeta {
   title: string;
   theme: ThemeId;
@@ -49,7 +68,10 @@ export interface ProjectMeta {
   pronunciationDict?: string[];
   bgmTrack?: string;
   bgmVolumeDb?: number;
+  sfxEnabled?: boolean;
+  sfxVolumeDb?: number;
   burnCaptions: boolean;
+  brandKit?: BrandKitConfig;
 }
 
 export interface EmphasisMark {

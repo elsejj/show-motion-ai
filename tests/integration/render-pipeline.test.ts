@@ -7,7 +7,8 @@ import {
   postProcessVideo,
   probeMediaInfo,
 } from "../../src/server/services/ffmpeg-post";
-import { RenderService } from "../../src/server/services/render-service";
+import { RenderService, rewriteMediaUrlsForRender } from "../../src/server/services/render-service";
+import { createSolidPng } from "../../src/server/utils/image-probe";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
 import { createDefaultMeta, createDefaultScene } from "../../src/shared/ir/defaults";
 import type { DraftIR } from "../../src/shared/ir/types";
@@ -218,5 +219,105 @@ describe("M3 Render, FFmpeg BGM ducking & CLI end-to-end smoke", () => {
     expect(info.hasVideo).toBe(true);
     expect(info.hasAudio).toBe(true);
     expect(info.audioCodec).toBe("aac");
+  }, 90_000);
+
+  test("renders MP4 with SFX cues, Brand Kit colors & uploaded logo watermark, and rewrites logoUrl for loopback", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-wave1-render-"));
+    cleanups.push(() => rm(tmpDir, { recursive: true, force: true }));
+
+    const config = loadConfig({
+      WORKSPACE_DIR: tmpDir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+      RENDER_FRAME_CONCURRENCY: "2",
+    });
+
+    const ctx = new AppContext(config, { startQueue: false });
+    await ctx.init();
+    cleanups.push(() => ctx.dispose());
+
+    const logoBytes = createSolidPng(120, 40, [255, 107, 0, 255]);
+    const draft: DraftIR = {
+      schemaVersion: "1.0",
+      meta: createDefaultMeta({
+        title: "Wave 1 Brand & SFX Smoke",
+        burnCaptions: true,
+        sfxEnabled: true,
+        sfxVolumeDb: -20,
+        brandKit: {
+          name: "Acme Brand",
+          primaryColor: "#FF6B00",
+          secondaryColor: "#14B8A6",
+          logoPath: "./assets/brand-logo.png",
+          logoPosition: "bottom-right",
+          logoOpacity: 0.9,
+        },
+      }),
+      scenes: [
+        createDefaultScene("cover", "s1"),
+        createDefaultScene("steps", "s2"),
+      ],
+    };
+
+    const { meta } = await ctx.workspace.createProjectDir({
+      id: "proj_wave1",
+      title: draft.meta.title,
+      sourceMarkdown: "# Wave 1",
+      draftIR: draft,
+      status: "ready_for_review",
+    });
+    await ctx.workspace.atomicWriteBytes(
+      path.join(
+        ctx.workspace.getProjectSubPaths(meta.slug).assetsDir,
+        "brand-logo.png",
+      ),
+      logoBytes,
+    );
+
+    const hydrated = await hydrateProject(
+      {
+        config: ctx.config,
+        workspace: ctx.workspace,
+        storage: ctx.storage,
+        cacheRepo: ctx.cacheRepo,
+        uploadRepo: ctx.uploadRepo,
+        ttsProvider: ctx.ttsProvider,
+        aligner: ctx.aligner,
+        imageProvider: ctx.imageProvider,
+      },
+      {
+        projectId: meta.id,
+        projectSlug: meta.slug,
+        draftIR: draft,
+      },
+    );
+
+    expect(hydrated.finalIR.meta.brandKit?.logoUrl).toBe(
+      `/api/media/projects/${meta.slug}/assets/brand-logo.png`,
+    );
+
+    const rewritten = rewriteMediaUrlsForRender(
+      hydrated.finalIR,
+      "http://127.0.0.1:45678",
+    );
+    expect(rewritten.meta.brandKit?.logoUrl).toBe(
+      `http://127.0.0.1:45678/api/media/projects/${meta.slug}/assets/brand-logo.png`,
+    );
+
+    const renderService = new RenderService(ctx.config, ctx.workspace);
+    const result = await renderService.renderProject({
+      projectSlug: meta.slug,
+      finalIR: hydrated.finalIR,
+    });
+
+    expect(await Bun.file(result.outputMp4Path).exists()).toBe(true);
+    expect(result.usedBgm).toBe(true);
+    const info = await probeMediaInfo(result.outputMp4Path);
+    expect(info.hasVideo).toBe(true);
+    expect(info.hasAudio).toBe(true);
+    expect(info.audioCodec).toBe("aac");
+    expect(info.audioSampleRate).toBe(48000);
+    expect(info.audioChannels).toBe(2);
   }, 90_000);
 });

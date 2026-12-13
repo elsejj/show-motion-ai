@@ -20,6 +20,17 @@ import {
 import { logger } from "../utils/logger";
 import type { WorkspaceService } from "./workspace-service";
 
+export function composeImagePrompt(
+  prompt: string,
+  imageStylePrefix?: string,
+): string {
+  const prefix = imageStylePrefix?.trim() ?? "";
+  const subject = prompt.trim();
+  if (!prefix) return prompt;
+  if (!subject) return prefix;
+  return `Style: ${prefix}\n\nSubject: ${subject}`;
+}
+
 export interface AssetHydrationDeps {
   config: AppConfig;
   workspace: WorkspaceService;
@@ -252,7 +263,7 @@ async function hydrateSingleAsset(
   // 4. Generate AI image with graceful degradation
   try {
     const generated = await imageProvider.generate({
-      prompt: asset.prompt,
+      prompt: composeImagePrompt(asset.prompt, meta.brandKit?.imageStylePrefix),
       aspectRatio: asset.aspectRatio ?? "16:9",
     });
     const bytes: Uint8Array = generated.imageBytes;

@@ -1,6 +1,8 @@
+import path from "node:path";
 import { computeSceneContentHash } from "../../shared/hydration/canonical-hash";
 import { computeDeckTimeline } from "../../shared/hydration/timeline";
-import type { DraftIR, FinalIR, FinalScene } from "../../shared/ir/types";
+import { normalizeRelativeAssetPath } from "../../shared/ir/asset-path";
+import type { DraftIR, FinalIR, FinalScene, ProjectMeta } from "../../shared/ir/types";
 import type { StorageAdapter } from "../adapters/storage";
 import type { AppConfig } from "../config";
 import type { CacheRepository, UploadRepository } from "../db/repositories";
@@ -166,6 +168,55 @@ export async function hydrateSingleScene(
   };
 }
 
+async function resolveBrandKitLogoForMeta(
+  deps: SceneHydrationDeps,
+  projectSlug: string,
+  meta: ProjectMeta,
+): Promise<ProjectMeta> {
+  const bk = meta.brandKit;
+  if (!bk) return meta;
+  if (bk.logoUrl) return meta;
+
+  if (bk.logoUploadId) {
+    const upload = deps.uploadRepo.findById(bk.logoUploadId);
+    if (upload) {
+      const absUpload = path.resolve(deps.workspace.workspaceDir, upload.file_path);
+      if (await Bun.file(absUpload).exists()) {
+        return {
+          ...meta,
+          brandKit: {
+            ...bk,
+            logoUrl: deps.storage.getPublicOrProxyUrl(upload.file_path),
+          },
+        };
+      }
+    }
+  }
+
+  if (bk.logoPath) {
+    const normalized = normalizeRelativeAssetPath(bk.logoPath);
+    if (normalized) {
+      const workspaceRel = `projects/${projectSlug}/${normalized}`;
+      try {
+        const abs = await deps.workspace.resolveSafeWorkspacePath(workspaceRel);
+        if (await Bun.file(abs).exists()) {
+          return {
+            ...meta,
+            brandKit: {
+              ...bk,
+              logoUrl: deps.storage.getPublicOrProxyUrl(workspaceRel),
+            },
+          };
+        }
+      } catch {
+        // Ignore invalid relative logoPath
+      }
+    }
+  }
+
+  return meta;
+}
+
 export async function hydrateProject(
   deps: SceneHydrationDeps,
   input: {
@@ -221,7 +272,12 @@ export async function hydrateProject(
     },
   );
 
-  const finalIR = computeDeckTimeline(input.draftIR.meta, rawScenes);
+  const resolvedMeta = await resolveBrandKitLogoForMeta(
+    deps,
+    input.projectSlug,
+    input.draftIR.meta,
+  );
+  const finalIR = computeDeckTimeline(resolvedMeta, rawScenes);
 
   const nextHydratedMap: Record<string, FinalScene> = {};
   for (const s of finalIR.scenes) {

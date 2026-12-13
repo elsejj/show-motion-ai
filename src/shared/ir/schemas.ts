@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type {
   AssetRequest,
+  BrandKitConfig,
   CodeContent,
   CompareContent,
   CoverContent,
@@ -61,6 +62,39 @@ export const alignmentSourceSchema = z.enum([
   "mock",
 ]);
 
+export const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+export const hexColorSchema = z.string().regex(HEX_COLOR_PATTERN, {
+  message: "Color must be a 6-digit hex string (#RRGGBB)",
+});
+
+export const brandLogoPositionSchema = z.enum([
+  "top-left",
+  "top-right",
+  "bottom-right",
+]);
+
+export const brandFontPresetSchema = z.enum([
+  "modern-sans",
+  "tech-mono",
+  "editorial-serif",
+]);
+
+export const brandKitSchema: z.ZodType<BrandKitConfig> = z.strictObject({
+  name: z.string().min(1).max(60).optional(),
+  primaryColor: hexColorSchema.optional(),
+  secondaryColor: hexColorSchema.optional(),
+  canvasColor: hexColorSchema.optional(),
+  logoUploadId: z.string().min(1).optional(),
+  logoPath: z.string().min(1).optional(),
+  logoUrl: z.string().min(1).optional(),
+  logoPosition: brandLogoPositionSchema.optional(),
+  logoOpacity: z.number().min(0.2).max(1.0).optional(),
+  hideLogoOnCover: z.boolean().optional(),
+  imageStylePrefix: z.string().max(300).optional(),
+  fontPreset: brandFontPresetSchema.optional(),
+});
+
 export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
   title: z.string().min(1),
   theme: themeIdSchema,
@@ -74,7 +108,10 @@ export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
   pronunciationDict: z.array(z.string().min(1)).optional(),
   bgmTrack: z.string().optional(),
   bgmVolumeDb: z.number().min(-36).max(-6).optional(),
+  sfxEnabled: z.boolean().optional(),
+  sfxVolumeDb: z.number().min(-36).max(-6).optional(),
   burnCaptions: z.boolean(),
+  brandKit: brandKitSchema.optional(),
 });
 
 export const emphasisMarkSchema: z.ZodType<EmphasisMark> = z.strictObject({
@@ -422,7 +459,10 @@ export const finalMetaSchema = z.strictObject({
   pronunciationDict: z.array(z.string().min(1)).optional(),
   bgmTrack: z.string().optional(),
   bgmVolumeDb: z.number().min(-36).max(-6).optional(),
+  sfxEnabled: z.boolean().optional(),
+  sfxVolumeDb: z.number().min(-36).max(-6).optional(),
   burnCaptions: z.boolean(),
+  brandKit: brandKitSchema.optional(),
   totalDurationInFrames: z.number().int().min(1),
   isMock: z.boolean(),
 });

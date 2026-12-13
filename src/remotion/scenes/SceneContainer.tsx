@@ -1,6 +1,6 @@
 import React from "react";
-import { AbsoluteFill } from "remotion";
-import type { SceneType } from "../../shared/ir/types";
+import { AbsoluteFill, Img } from "remotion";
+import type { BrandKitConfig, SceneType } from "../../shared/ir/types";
 import {
   createSceneMetrics,
   resolveResponsive,
@@ -26,6 +26,7 @@ export interface SceneContainerProps {
   glowVariant?: SceneType;
   hideFooter?: boolean;
   topChromeLeft?: React.ReactNode;
+  brandKit?: BrandKitConfig;
   children: React.ReactNode;
 }
 
@@ -71,6 +72,7 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
   glowVariant = "cover",
   hideFooter = false,
   topChromeLeft,
+  brandKit,
   children,
 }) => {
   const { isPortrait, s } = createSceneMetrics(width, height);
@@ -82,8 +84,46 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
     burnCaptions ? st.padding.bottomWithCaptions : st.padding.bottom,
   );
 
+  const logoUrl = brandKit?.logoUrl?.trim();
+  const isCover = glowVariant === "cover";
+  const shouldShowLogo = Boolean(logoUrl) && !(isCover && brandKit?.hideLogoOnCover);
+  const logoPosition = brandKit?.logoPosition ?? "top-right";
+  const logoOpacity = Math.max(0.2, Math.min(1, brandKit?.logoOpacity ?? 0.85));
+
+  const brandLogoNode =
+    shouldShowLogo && logoUrl ? (
+      <div
+        data-brand-logo={logoPosition}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          flexShrink: 0,
+          opacity: logoOpacity,
+        }}
+      >
+        <Img
+          src={logoUrl}
+          alt={brandKit?.name ?? "Brand Logo"}
+          style={{
+            maxHeight: s(isPortrait ? 32 : 36),
+            maxWidth: s(isPortrait ? 110 : 140),
+            width: "auto",
+            height: "auto",
+            objectFit: "contain",
+            display: "block",
+          }}
+        />
+      </div>
+    ) : null;
+
   const slideCounter = formatSlideIndex(sceneIndex, totalScenes);
-  const showTopChrome = Boolean(topChromeLeft || badgeLabel || templateTag || slideCounter);
+  const showTopChrome = Boolean(
+    topChromeLeft ||
+      badgeLabel ||
+      templateTag ||
+      slideCounter ||
+      ((logoPosition === "top-left" || logoPosition === "top-right") && brandLogoNode),
+  );
   const showBottomChrome = !hideFooter && !burnCaptions && Boolean(deckTitle || footerTag);
 
   const gridSize = s(st.pattern.gridSize);
@@ -175,65 +215,80 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
               flexShrink: 0,
             }}
           >
-            {topChromeLeft ? (
-              topChromeLeft
-            ) : (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: s(st.topChrome.leftGap),
+                minWidth: 0,
+              }}
+            >
+              {logoPosition === "top-left" && brandLogoNode}
+              {topChromeLeft ? (
+                topChromeLeft
+              ) : (
+                <>
+                  {badgeLabel && (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        padding: `${s(st.topChrome.badgePaddingY)}px ${s(st.topChrome.badgePaddingX)}px`,
+                        borderRadius: s(st.topChrome.badgeRadius),
+                        backgroundColor: theme.bgElevated,
+                        border: `1px solid ${theme.borderStrong}`,
+                        fontFamily: theme.fontMono,
+                        fontSize: s(st.topChrome.badgeFontSize),
+                        fontWeight: st.topChrome.badgeFontWeight,
+                        color: theme.accentPrimaryLight,
+                        letterSpacing: st.topChrome.badgeLetterSpacing,
+                        textTransform: "uppercase",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {badgeLabel}
+                    </span>
+                  )}
+                  {!isPortrait && templateTag && (
+                    <span
+                      style={{
+                        fontFamily: theme.fontMono,
+                        fontSize: s(st.topChrome.templateTagFontSize),
+                        color: theme.textMuted,
+                        letterSpacing: st.topChrome.templateTagLetterSpacing,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {templateTag}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+
+            {(slideCounter || (logoPosition === "top-right" && brandLogoNode)) && (
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: s(st.topChrome.leftGap),
-                  minWidth: 0,
-                }}
-              >
-                {badgeLabel && (
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      padding: `${s(st.topChrome.badgePaddingY)}px ${s(st.topChrome.badgePaddingX)}px`,
-                      borderRadius: s(st.topChrome.badgeRadius),
-                      backgroundColor: theme.bgElevated,
-                      border: `1px solid ${theme.borderStrong}`,
-                      fontFamily: theme.fontMono,
-                      fontSize: s(st.topChrome.badgeFontSize),
-                      fontWeight: st.topChrome.badgeFontWeight,
-                      color: theme.accentPrimaryLight,
-                      letterSpacing: st.topChrome.badgeLetterSpacing,
-                      textTransform: "uppercase",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {badgeLabel}
-                  </span>
-                )}
-                {!isPortrait && templateTag && (
-                  <span
-                    style={{
-                      fontFamily: theme.fontMono,
-                      fontSize: s(st.topChrome.templateTagFontSize),
-                      color: theme.textMuted,
-                      letterSpacing: st.topChrome.templateTagLetterSpacing,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {templateTag}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {slideCounter && (
-              <div
-                style={{
-                  fontFamily: theme.fontMono,
-                  fontSize: s(st.topChrome.slideCounterFontSize),
-                  color: theme.textSecondary,
-                  letterSpacing: st.topChrome.slideCounterLetterSpacing,
                   flexShrink: 0,
                 }}
               >
-                {slideCounter}
+                {logoPosition === "top-right" && brandLogoNode}
+                {slideCounter && (
+                  <div
+                    style={{
+                      fontFamily: theme.fontMono,
+                      fontSize: s(st.topChrome.slideCounterFontSize),
+                      color: theme.textSecondary,
+                      letterSpacing: st.topChrome.slideCounterLetterSpacing,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {slideCounter}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -279,12 +334,37 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
             >
               {deckTitle ?? "PRESENTATION DECK"}
             </span>
-            {!isPortrait && footerTag && (
-              <span style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{footerTag}</span>
-            )}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: s(st.bottomChrome.gap),
+                flexShrink: 0,
+              }}
+            >
+              {!isPortrait && footerTag && (
+                <span style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{footerTag}</span>
+              )}
+              {logoPosition === "bottom-right" && brandLogoNode}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Floating bottom-right logo when footer is hidden or hard captions are enabled */}
+      {logoPosition === "bottom-right" && !showBottomChrome && brandLogoNode && (
+        <div
+          style={{
+            position: "absolute",
+            right: padX,
+            bottom: burnCaptions ? s(st.padding.bottomWithCaptions) + s(10) : s(16),
+            zIndex: 5,
+            pointerEvents: "none",
+          }}
+        >
+          {brandLogoNode}
+        </div>
+      )}
     </AbsoluteFill>
   );
 };
