@@ -331,21 +331,20 @@ export function App() {
           <div className="flex items-center gap-2.5 font-semibold tracking-tight">
             <img
               src={appLogo}
-              alt="show-motion-ai (演动AI)"
+              alt="Show Motion Studio "
               className="h-7 w-7 shrink-0 select-none object-contain"
             />
-            <span>show-motion-ai (演动AI)</span>
+            <span>Show Motion Studio</span>
           </div>
 
           <nav aria-label="主导航" className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setView("projects")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                view === "projects"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${view === "projects"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
             >
               项目列表
             </button>
@@ -353,22 +352,20 @@ export function App() {
               type="button"
               disabled={!activeProject}
               onClick={() => setView("editor")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
-                view === "editor"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${view === "editor"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
             >
               预检工作台
             </button>
             <button
               type="button"
               onClick={() => setView("batches")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                view === "batches"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${view === "batches"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
             >
               批量任务中心
             </button>
@@ -487,13 +484,12 @@ export function App() {
                               {proj.title}
                             </CardTitle>
                             <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] ${
-                                isRunning
-                                  ? "bg-sky-500/15 text-sky-300"
-                                  : isFailed
-                                    ? "bg-rose-500/15 text-rose-300"
-                                    : "bg-muted"
-                              }`}
+                              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] ${isRunning
+                                ? "bg-sky-500/15 text-sky-300"
+                                : isFailed
+                                  ? "bg-rose-500/15 text-rose-300"
+                                  : "bg-muted"
+                                }`}
                             >
                               {isRunning
                                 ? `${liveJob.jobType} ${liveJob.progress}%`
