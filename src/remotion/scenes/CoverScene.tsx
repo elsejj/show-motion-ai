@@ -1,5 +1,6 @@
 import React from "react";
 import type { CoverContent, VisualCue } from "../../shared/ir/types";
+import { createSceneMetrics, resolveResponsive } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { FitText } from "../primitives/FitText";
 import { RevealSlot } from "../primitives/RevealSlot";
@@ -28,11 +29,10 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
   totalScenes,
   deckTitle,
 }) => {
-  const isPortrait = height > width;
-  const scale = Math.min(width, height) / 1080;
-  const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+  const { isPortrait, s } = createSceneMetrics(width, height);
+  const st = theme.sceneTheme.CoverScene;
 
-  const ringSize = px(540);
+  const ringSize = s(st.rings.size);
   const metadataItems: Array<{ label: string; value: string; bold?: boolean }> = [];
   if (content.author) {
     metadataItems.push({ label: "Speaker", value: content.author, bold: true });
@@ -45,28 +45,28 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
   }
 
   const topChromeLeft = (
-    <div style={{ display: "flex", alignItems: "center", gap: px(12) }}>
+    <div style={{ display: "flex", alignItems: "center", gap: s(st.topChrome.gap) }}>
       <span
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: px(8),
-          padding: `${px(6)}px ${px(14)}px`,
+          gap: s(st.topChrome.badgeGap),
+          padding: `${s(st.topChrome.badgePaddingY)}px ${s(st.topChrome.badgePaddingX)}px`,
           borderRadius: 999,
           backgroundColor: theme.bgElevated,
           border: `1px solid ${theme.borderStrong}`,
           color: theme.accentPrimaryLight,
           fontFamily: theme.fontMono,
-          fontSize: Math.round((isPortrait ? 22 : 18) * scale),
-          fontWeight: 600,
-          letterSpacing: "0.08em",
+          fontSize: s(st.topChrome.badgeFontSize),
+          fontWeight: st.topChrome.badgeFontWeight,
+          letterSpacing: st.topChrome.badgeLetterSpacing,
           textTransform: "uppercase",
         }}
       >
         <span
           style={{
-            width: px(7),
-            height: px(7),
+            width: s(st.topChrome.badgeDotSize),
+            height: s(st.topChrome.badgeDotSize),
             borderRadius: "50%",
             backgroundColor: theme.accentPrimary,
           }}
@@ -77,9 +77,9 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
         <span
           style={{
             fontFamily: theme.fontMono,
-            fontSize: Math.round(17 * scale),
+            fontSize: s(st.topChrome.templateTagFontSize),
             color: theme.textMuted,
-            letterSpacing: "0.06em",
+            letterSpacing: st.topChrome.templateTagLetterSpacing,
           }}
         >
           TEMPLATE // COVER
@@ -108,13 +108,13 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
           aria-hidden="true"
           style={{
             position: "absolute",
-            right: -px(160),
+            right: s(st.rings.rightOffset),
             top: "50%",
             transform: "translateY(-50%)",
             width: ringSize,
             height: ringSize,
             pointerEvents: "none",
-            opacity: 0.9,
+            opacity: st.rings.opacity,
             zIndex: 0,
           }}
         >
@@ -129,27 +129,25 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
           <div
             style={{
               position: "absolute",
-              inset: px(40),
+              inset: s(st.rings.innerDashedInset),
               borderRadius: "50%",
               border: `1px dashed ${theme.accentSecondary}`,
-              opacity: 0.35,
+              opacity: st.rings.innerDashedOpacity,
             }}
           />
           <div
             style={{
               position: "absolute",
-              inset: px(96),
+              inset: s(st.rings.middleInset),
               borderRadius: "50%",
               border: `1px solid ${theme.borderStrong}`,
-              backgroundColor: theme.isDark
-                ? "rgba(11, 28, 48, 0.55)"
-                : "rgba(255, 255, 255, 0.55)",
+              backgroundColor: st.rings.middleBackground,
             }}
           />
           <div
             style={{
               position: "absolute",
-              inset: px(160),
+              inset: s(st.rings.coreInset),
               borderRadius: "50%",
               background: `linear-gradient(135deg, ${theme.glowPrimary}, ${theme.glowSecondary})`,
               border: `1px solid ${theme.borderStrong}`,
@@ -160,11 +158,11 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
           >
             <div
               style={{
-                width: px(16),
-                height: px(16),
+                width: s(st.rings.coreDotSize),
+                height: s(st.rings.coreDotSize),
                 borderRadius: "50%",
                 backgroundColor: theme.accentPrimary,
-                boxShadow: `0 0 ${px(24)}px ${theme.accentPrimary}`,
+                boxShadow: `0 0 ${s(st.rings.coreDotGlowBlur)}px ${theme.accentPrimary}`,
               }}
             />
           </div>
@@ -173,20 +171,20 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
             <div
               style={{
                 position: "absolute",
-                top: px(64),
-                left: px(24),
-                padding: `${px(9)}px ${px(14)}px`,
-                borderRadius: px(10),
+                top: s(st.rings.highlightCard.firstTop),
+                left: s(st.rings.highlightCard.firstLeft),
+                padding: `${s(st.rings.highlightCard.paddingY)}px ${s(st.rings.highlightCard.paddingX)}px`,
+                borderRadius: s(st.rings.highlightCard.borderRadius),
                 backgroundColor: theme.bgSurface,
                 border: `1px solid ${theme.borderStrong}`,
-                boxShadow: "0 16px 36px rgba(0, 0, 0, 0.25)",
+                boxShadow: st.rings.highlightCard.shadow,
               }}
             >
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: px(10),
-                  letterSpacing: "0.14em",
+                  fontSize: s(st.rings.highlightCard.labelFontSize),
+                  letterSpacing: st.rings.highlightCard.labelLetterSpacing,
                   color: theme.accentPrimaryLight,
                   textTransform: "uppercase",
                 }}
@@ -196,10 +194,10 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: px(16),
+                  fontSize: s(st.rings.highlightCard.valueFontSize),
                   fontWeight: 700,
                   color: theme.accentPositive,
-                  marginTop: px(2),
+                  marginTop: s(st.rings.highlightCard.valueMarginTop),
                 }}
               >
                 {content.highlights[0].value}
@@ -211,20 +209,20 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
             <div
               style={{
                 position: "absolute",
-                bottom: px(96),
-                left: px(48),
-                padding: `${px(9)}px ${px(14)}px`,
-                borderRadius: px(10),
+                bottom: s(st.rings.highlightCard.secondBottom),
+                left: s(st.rings.highlightCard.secondLeft),
+                padding: `${s(st.rings.highlightCard.paddingY)}px ${s(st.rings.highlightCard.paddingX)}px`,
+                borderRadius: s(st.rings.highlightCard.borderRadius),
                 backgroundColor: theme.bgSurface,
                 border: `1px solid ${theme.borderSubtle}`,
-                boxShadow: "0 16px 36px rgba(0, 0, 0, 0.25)",
+                boxShadow: st.rings.highlightCard.shadow,
               }}
             >
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: px(10),
-                  letterSpacing: "0.14em",
+                  fontSize: s(st.rings.highlightCard.labelFontSize),
+                  letterSpacing: st.rings.highlightCard.labelLetterSpacing,
                   color: theme.accentSecondaryLight,
                   textTransform: "uppercase",
                 }}
@@ -234,10 +232,10 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: px(16),
+                  fontSize: s(st.rings.highlightCard.valueFontSize),
                   fontWeight: 700,
                   color: theme.textHeading,
-                  marginTop: px(2),
+                  marginTop: s(st.rings.highlightCard.valueMarginTop),
                 }}
               >
                 {content.highlights[1].value}
@@ -257,7 +255,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
           flexDirection: "column",
           justifyContent: "center",
           alignItems: "flex-start",
-          maxWidth: isPortrait ? "100%" : "68%",
+          maxWidth: resolveResponsive(st.hero.maxWidth, isPortrait),
           minHeight: 0,
         }}
       >
@@ -266,14 +264,14 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
             style={{
               display: "flex",
               alignItems: "center",
-              gap: px(12),
-              marginBottom: Math.round((isPortrait ? 24 : 28) * scale),
+              gap: s(st.hero.eyebrowGap),
+              marginBottom: s(st.hero.eyebrowMarginBottom),
             }}
           >
             <div
               style={{
-                height: px(2),
-                width: px(40),
+                height: s(st.hero.eyebrowBarHeight),
+                width: s(st.hero.eyebrowBarWidth),
                 background: `linear-gradient(90deg, ${theme.accentPrimary}, ${theme.accentSecondary})`,
                 flexShrink: 0,
               }}
@@ -281,10 +279,10 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
             <span
               style={{
                 fontFamily: theme.fontMono,
-                fontSize: Math.round((isPortrait ? 26 : 21) * scale),
-                letterSpacing: "0.16em",
+                fontSize: s(st.hero.eyebrowFontSize),
+                letterSpacing: st.hero.eyebrowLetterSpacing,
                 textTransform: "uppercase",
-                fontWeight: 600,
+                fontWeight: st.hero.eyebrowFontWeight,
                 color: theme.accentPrimaryLight,
               }}
             >
@@ -295,11 +293,11 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
 
         <FitText
           text={content.title}
-          baseFontSize={Math.round((isPortrait ? 78 : 88) * scale)}
-          maxWeightedLength={20}
-          maxLines={3}
-          lineHeight={1.12}
-          fontWeight={800}
+          baseFontSize={s(st.hero.titleFontSize)}
+          maxWeightedLength={st.hero.titleMaxWeightedLength}
+          maxLines={st.hero.titleMaxLines}
+          lineHeight={st.hero.titleLineHeight}
+          fontWeight={st.hero.titleFontWeight}
           fontFamily={theme.fontDisplay}
           color={theme.textHeading}
           textAlign="left"
@@ -308,15 +306,15 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
         {content.titleAccent && (
           <FitText
             text={content.titleAccent}
-            baseFontSize={Math.round((isPortrait ? 72 : 84) * scale)}
-            maxWeightedLength={18}
-            maxLines={2}
-            lineHeight={1.14}
-            fontWeight={800}
+            baseFontSize={s(st.hero.titleAccentFontSize)}
+            maxWeightedLength={st.hero.titleAccentMaxWeightedLength}
+            maxLines={st.hero.titleAccentMaxLines}
+            lineHeight={st.hero.titleAccentLineHeight}
+            fontWeight={st.hero.titleAccentFontWeight}
             fontFamily={theme.fontDisplay}
             textAlign="left"
             style={{
-              marginTop: Math.round(4 * scale),
+              marginTop: s(st.hero.titleAccentMarginTop),
               backgroundImage: theme.titleGradient,
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
@@ -330,18 +328,18 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
           id={content.badgeId}
           cues={cues}
           style={{
-            marginTop: Math.round((isPortrait ? 28 : 30) * scale),
-            maxWidth: isPortrait ? "100%" : "90%",
+            marginTop: s(st.hero.subtitleMarginTop),
+            maxWidth: resolveResponsive(st.hero.subtitleMaxWidth, isPortrait),
           }}
         >
           {content.subtitle && (
             <FitText
               text={content.subtitle}
-              baseFontSize={Math.round((isPortrait ? 36 : 33) * scale)}
-              maxWeightedLength={40}
-              maxLines={3}
-              lineHeight={1.48}
-              fontWeight={400}
+              baseFontSize={s(st.hero.subtitleFontSize)}
+              maxWeightedLength={st.hero.subtitleMaxWeightedLength}
+              maxLines={st.hero.subtitleMaxLines}
+              lineHeight={st.hero.subtitleLineHeight}
+              fontWeight={st.hero.subtitleFontWeight}
               fontFamily={theme.fontBody}
               color={theme.textSecondary}
               textAlign="left"
@@ -356,14 +354,14 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
           style={{
             position: "relative",
             zIndex: 1,
-            marginTop: Math.round(18 * scale),
-            paddingTop: Math.round(22 * scale),
+            marginTop: s(st.metadataBar.marginTop),
+            paddingTop: s(st.metadataBar.paddingTop),
             borderTop: `1px solid ${theme.borderSubtle}`,
             display: "flex",
             flexWrap: isPortrait ? "wrap" : "nowrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: px(18),
+            gap: s(st.metadataBar.gap),
             flexShrink: 0,
           }}
         >
@@ -372,7 +370,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
               display: "flex",
               flexWrap: isPortrait ? "wrap" : "nowrap",
               alignItems: "center",
-              gap: px(isPortrait ? 18 : 32),
+              gap: s(st.metadataBar.itemsGap),
               minWidth: 0,
             }}
           >
@@ -382,7 +380,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
                   <div
                     style={{
                       width: 1,
-                      height: px(28),
+                      height: s(st.metadataBar.dividerHeight),
                       backgroundColor: theme.borderSubtle,
                       flexShrink: 0,
                     }}
@@ -392,11 +390,11 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
                   <div
                     style={{
                       fontFamily: theme.fontMono,
-                      fontSize: Math.round((isPortrait ? 18 : 15) * scale),
+                      fontSize: s(st.metadataBar.labelFontSize),
                       textTransform: "uppercase",
-                      letterSpacing: "0.12em",
+                      letterSpacing: st.metadataBar.labelLetterSpacing,
                       color: theme.textMuted,
-                      marginBottom: px(3),
+                      marginBottom: s(st.metadataBar.labelMarginBottom),
                     }}
                   >
                     {item.label}
@@ -404,7 +402,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
                   <div
                     style={{
                       fontFamily: item.label === "Date" ? theme.fontMono : theme.fontBody,
-                      fontSize: Math.round((isPortrait ? 24 : 21) * scale),
+                      fontSize: s(st.metadataBar.valueFontSize),
                       fontWeight: item.bold ? 600 : 500,
                       color: item.bold ? theme.textHeading : theme.textPrimary,
                       whiteSpace: "nowrap",
@@ -424,17 +422,17 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: px(10),
+                gap: s(st.metadataBar.rightTagGap),
                 fontFamily: theme.fontMono,
-                fontSize: Math.round(17 * scale),
+                fontSize: s(st.metadataBar.rightTagFontSize),
                 color: theme.textMuted,
                 flexShrink: 0,
               }}
             >
               <span
                 style={{
-                  padding: `${px(4)}px ${px(10)}px`,
-                  borderRadius: px(6),
+                  padding: `${s(st.metadataBar.ratioPillPaddingY)}px ${s(st.metadataBar.ratioPillPaddingX)}px`,
+                  borderRadius: s(st.metadataBar.ratioPillRadius),
                   backgroundColor: theme.bgSurface,
                   border: `1px solid ${theme.borderSubtle}`,
                   color: theme.accentPrimaryLight,

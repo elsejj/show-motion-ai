@@ -1,6 +1,11 @@
 import React, { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import type { StepsContent, VisualCue } from "../../shared/ir/types";
+import {
+  createSceneMetrics,
+  scaleThemeValue,
+  type ResponsiveValue,
+} from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper, useMarkProgress } from "../primitives/EmphasisWrapper";
 import { FitText } from "../primitives/FitText";
@@ -73,13 +78,15 @@ const StepCard: React.FC<{
   isDenseLandscape,
   isAutoActive,
 }) => {
-    const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+    const st = theme.sceneTheme.StepsScene;
+    const s = (value: ResponsiveValue<number>) => scaleThemeValue(value, isPortrait, scale);
     const markProgress = useMarkProgress(step.emphasis, cues);
     const isHighlighted = Boolean(step.highlighted || isAutoActive || markProgress > 0.2);
     const palette = getStepBadgePalette(index, theme);
     const badgeText = step.label ?? `0${index + 1}`;
 
     if (isHorizontal) {
+      const ht = st.horizontal;
       return (
         <RevealSlot id={step.id} cues={cues} style={{ height: "100%" }}>
           <EmphasisWrapper
@@ -90,10 +97,10 @@ const StepCard: React.FC<{
               height: "100%",
               backgroundColor: isHighlighted ? theme.bgElevated : theme.bgSurface,
               border: `1px solid ${isHighlighted ? theme.borderStrong : theme.borderSubtle}`,
-              borderRadius: px(16),
-              padding: px(24),
+              borderRadius: s(ht.cardRadius),
+              padding: s(ht.cardPadding),
               boxShadow: isHighlighted
-                ? `0 0 ${px(36)}px ${theme.glowPrimary}`
+                ? `0 0 ${s(ht.cardHighlightGlowBlur)}px ${theme.glowPrimary}`
                 : undefined,
               display: "flex",
               flexDirection: "column",
@@ -107,30 +114,26 @@ const StepCard: React.FC<{
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: px(10),
-                  marginBottom: px(20),
+                  gap: s(ht.headerGap),
+                  marginBottom: s(ht.headerMarginBottom),
                 }}
               >
                 <div
                   style={{
-                    minWidth: px(50),
-                    height: px(50),
-                    padding: `0 ${px(12)}px`,
-                    borderRadius: px(12),
+                    minWidth: s(ht.badgeSize),
+                    height: s(ht.badgeSize),
+                    padding: `0 ${s(ht.badgePaddingX)}px`,
+                    borderRadius: s(ht.badgeRadius),
                     backgroundColor: isHighlighted ? theme.accentPrimary : palette.bg,
                     border: `1.5px solid ${isHighlighted ? theme.accentPrimary : palette.border}`,
-                    color: isHighlighted
-                      ? theme.isDark
-                        ? "#001E2C"
-                        : "#FFFFFF"
-                      : palette.text,
+                    color: isHighlighted ? st.activeBadgeTextColor : palette.text,
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round(28 * scale),
-                    fontWeight: 800,
+                    fontSize: s(ht.badgeFontSize),
+                    fontWeight: ht.badgeFontWeight,
                     letterSpacing: "0.02em",
                     boxShadow: isHighlighted
-                      ? `0 0 ${px(22)}px ${theme.glowPrimary}`
-                      : `0 4px ${px(14)}px ${palette.shadow}`,
+                      ? `0 0 ${s(ht.badgeHighlightGlowBlur)}px ${theme.glowPrimary}`
+                      : `0 4px ${s(ht.badgeShadowBlur)}px ${palette.shadow}`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -143,8 +146,10 @@ const StepCard: React.FC<{
                 {step.tag && (
                   <span
                     style={{
-                      padding: isHighlighted ? `${px(3)}px ${px(8)}px` : 0,
-                      borderRadius: px(6),
+                      padding: isHighlighted
+                        ? `${s(ht.tagPaddingY)}px ${s(ht.tagPaddingX)}px`
+                        : 0,
+                      borderRadius: s(ht.tagRadius),
                       backgroundColor: isHighlighted
                         ? theme.highlightFill
                         : "transparent",
@@ -152,8 +157,8 @@ const StepCard: React.FC<{
                         ? `1px solid ${theme.borderStrong}`
                         : "none",
                       fontFamily: theme.fontMono,
-                      fontSize: Math.round(16 * scale),
-                      letterSpacing: "0.1em",
+                      fontSize: s(ht.tagFontSize),
+                      letterSpacing: ht.tagLetterSpacing,
                       textTransform: "uppercase",
                       color: isHighlighted ? theme.accentPrimaryLight : theme.textMuted,
                       fontWeight: isHighlighted ? 600 : 500,
@@ -166,11 +171,11 @@ const StepCard: React.FC<{
 
               <FitText
                 text={step.title}
-                baseFontSize={Math.round(33 * scale)}
-                maxWeightedLength={16}
-                maxLines={2}
-                lineHeight={1.25}
-                fontWeight={700}
+                baseFontSize={s(ht.titleFontSize)}
+                maxWeightedLength={ht.titleMaxWeightedLength}
+                maxLines={ht.titleMaxLines}
+                lineHeight={ht.titleLineHeight}
+                fontWeight={ht.titleFontWeight}
                 fontFamily={theme.fontDisplay}
                 color={theme.textHeading}
                 emphasis={step.emphasis}
@@ -181,16 +186,16 @@ const StepCard: React.FC<{
               {step.description && (
                 <FitText
                   text={step.description}
-                  baseFontSize={Math.round(23 * scale)}
-                  maxWeightedLength={32}
-                  maxLines={4}
-                  lineHeight={1.55}
+                  baseFontSize={s(ht.descriptionFontSize)}
+                  maxWeightedLength={ht.descriptionMaxWeightedLength}
+                  maxLines={ht.descriptionMaxLines}
+                  lineHeight={ht.descriptionLineHeight}
                   fontWeight={400}
                   color={isHighlighted ? theme.textPrimary : theme.textSecondary}
                   emphasis={step.emphasis}
                   cues={cues}
                   theme={theme}
-                  style={{ marginTop: px(12) }}
+                  style={{ marginTop: s(ht.descriptionMarginTop) }}
                 />
               )}
             </div>
@@ -198,19 +203,19 @@ const StepCard: React.FC<{
             {(step.metricLabel || step.metricValue) && (
               <div
                 style={{
-                  paddingTop: px(14),
-                  marginTop: px(14),
+                  paddingTop: s(ht.footerPaddingTop),
+                  marginTop: s(ht.footerMarginTop),
                   borderTop: `1px solid ${isHighlighted ? theme.borderStrong : theme.borderSubtle}`,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: px(8),
+                  gap: s(ht.footerGap),
                 }}
               >
                 <span
                   style={{
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round(17 * scale),
+                    fontSize: s(ht.metricLabelFontSize),
                     color: isHighlighted ? theme.accentPrimaryLight : theme.textMuted,
                   }}
                 >
@@ -220,7 +225,7 @@ const StepCard: React.FC<{
                   <span
                     style={{
                       fontFamily: theme.fontMono,
-                      fontSize: Math.round(20 * scale),
+                      fontSize: s(ht.metricValueFontSize),
                       fontWeight: 700,
                       color: isHighlighted ? theme.accentPositive : palette.text,
                     }}
@@ -235,6 +240,7 @@ const StepCard: React.FC<{
       );
     }
 
+    const vt = st.vertical;
     return (
       <RevealSlot id={step.id} cues={cues}>
         <EmphasisWrapper
@@ -244,36 +250,32 @@ const StepCard: React.FC<{
           style={{
             backgroundColor: isHighlighted ? theme.bgElevated : theme.bgSurface,
             border: `1px solid ${isHighlighted ? theme.borderStrong : theme.borderSubtle}`,
-            borderRadius: px(14),
-            padding: `${Math.round((isPortrait ? 24 : isDenseLandscape ? 14 : 20) * scale)}px ${Math.round((isPortrait ? 28 : 26) * scale)}px`,
+            borderRadius: s(vt.cardRadius),
+            padding: `${s(isDenseLandscape ? vt.denseCardPaddingY : vt.cardPaddingY)}px ${s(vt.cardPaddingX)}px`,
             display: "flex",
             flexDirection: "row",
             alignItems: "center",
-            gap: Math.round(20 * scale),
+            gap: s(vt.cardGap),
             boxShadow: isHighlighted
-              ? `0 0 ${px(28)}px ${theme.glowPrimary}`
+              ? `0 0 ${s(vt.cardHighlightGlowBlur)}px ${theme.glowPrimary}`
               : undefined,
           }}
         >
           <div
             style={{
-              minWidth: Math.round((isPortrait ? 94 : 82) * scale),
-              height: Math.round((isPortrait ? 64 : isDenseLandscape ? 50 : 58) * scale),
-              padding: `0 ${Math.round(14 * scale)}px`,
-              borderRadius: px(11),
+              minWidth: s(vt.badgeMinWidth),
+              height: s(isDenseLandscape ? vt.denseBadgeHeight : vt.badgeHeight),
+              padding: `0 ${s(vt.badgePaddingX)}px`,
+              borderRadius: s(vt.badgeRadius),
               backgroundColor: isHighlighted ? theme.accentPrimary : palette.bg,
               border: `1.5px solid ${isHighlighted ? theme.accentPrimary : palette.border}`,
-              color: isHighlighted
-                ? theme.isDark
-                  ? "#001E2C"
-                  : "#FFFFFF"
-                : palette.text,
+              color: isHighlighted ? st.activeBadgeTextColor : palette.text,
               fontFamily: theme.fontMono,
-              fontSize: Math.round((isPortrait ? 28 : 25) * scale),
-              fontWeight: 800,
+              fontSize: s(vt.badgeFontSize),
+              fontWeight: vt.badgeFontWeight,
               boxShadow: isHighlighted
-                ? `0 0 ${px(20)}px ${theme.glowPrimary}`
-                : `0 4px ${px(12)}px ${palette.shadow}`,
+                ? `0 0 ${s(vt.badgeHighlightGlowBlur)}px ${theme.glowPrimary}`
+                : `0 4px ${s(vt.badgeShadowBlur)}px ${palette.shadow}`,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -284,14 +286,14 @@ const StepCard: React.FC<{
           </div>
 
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: px(10) }}>
+            <div style={{ display: "flex", alignItems: "center", gap: s(vt.titleRowGap) }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <FitText
                   text={step.title}
-                  baseFontSize={Math.round((isPortrait ? 38 : 34) * scale)}
-                  maxWeightedLength={16}
-                  maxLines={2}
-                  fontWeight={700}
+                  baseFontSize={s(vt.titleFontSize)}
+                  maxWeightedLength={vt.titleMaxWeightedLength}
+                  maxLines={vt.titleMaxLines}
+                  fontWeight={vt.titleFontWeight}
                   fontFamily={theme.fontDisplay}
                   color={theme.textHeading}
                   emphasis={step.emphasis}
@@ -303,10 +305,10 @@ const StepCard: React.FC<{
                 <span
                   style={{
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round((isPortrait ? 18 : 16) * scale),
+                    fontSize: s(vt.tagFontSize),
                     color: isHighlighted ? theme.accentPrimaryLight : theme.textMuted,
                     textTransform: "uppercase",
-                    letterSpacing: "0.08em",
+                    letterSpacing: vt.tagLetterSpacing,
                     flexShrink: 0,
                   }}
                 >
@@ -317,15 +319,15 @@ const StepCard: React.FC<{
             {step.description && (
               <FitText
                 text={step.description}
-                baseFontSize={Math.round((isPortrait ? 29 : 25) * scale)}
-                maxWeightedLength={32}
-                maxLines={2}
+                baseFontSize={s(vt.descriptionFontSize)}
+                maxWeightedLength={vt.descriptionMaxWeightedLength}
+                maxLines={vt.descriptionMaxLines}
                 fontWeight={400}
                 color={isHighlighted ? theme.textPrimary : theme.textSecondary}
                 emphasis={step.emphasis}
                 cues={cues}
                 theme={theme}
-                style={{ marginTop: Math.round(6 * scale) }}
+                style={{ marginTop: s(vt.descriptionMarginTop) }}
               />
             )}
           </div>
@@ -333,7 +335,7 @@ const StepCard: React.FC<{
           {!isPortrait && step.metricValue && (
             <div
               style={{
-                paddingLeft: px(16),
+                paddingLeft: s(vt.metricBoxPaddingLeft),
                 borderLeft: `1px solid ${theme.borderSubtle}`,
                 textAlign: "right",
                 flexShrink: 0,
@@ -343,7 +345,7 @@ const StepCard: React.FC<{
                 <div
                   style={{
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round(15 * scale),
+                    fontSize: s(vt.metricLabelFontSize),
                     color: theme.textMuted,
                   }}
                 >
@@ -353,7 +355,7 @@ const StepCard: React.FC<{
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round(20 * scale),
+                  fontSize: s(vt.metricValueFontSize),
                   fontWeight: 700,
                   color: isHighlighted ? theme.accentPositive : palette.text,
                 }}
@@ -379,9 +381,8 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
   deckTitle,
 }) => {
   const frame = useCurrentFrame();
-  const isPortrait = height > width;
-  const scale = Math.min(width, height) / 1080;
-  const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+  const { isPortrait, scale, s } = createSceneMetrics(width, height);
+  const st = theme.sceneTheme.StepsScene;
 
   const isHorizontal =
     !isPortrait &&
@@ -390,7 +391,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
   const isDenseLandscape =
     !isPortrait && !isHorizontal && content.steps.length >= 5;
 
-  const hasExplicitHighlight = content.steps.some((s) => Boolean(s.highlighted));
+  const hasExplicitHighlight = content.steps.some((step) => Boolean(step.highlighted));
 
   const activeCueStepId = useMemo(() => {
     if (hasExplicitHighlight) return null;
@@ -398,7 +399,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
     for (const cue of cues) {
       if (cue.frame > frame) continue;
       const step = content.steps.find(
-        (s) => s.id === cue.targetId || s.emphasis?.id === cue.targetId,
+        (item) => item.id === cue.targetId || item.emphasis?.id === cue.targetId,
       );
       if (step && (!latest || cue.frame >= latest.frame)) {
         latest = { frame: cue.frame, stepId: step.id };
@@ -407,26 +408,27 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
     return latest?.stepId ?? null;
   }, [content.steps, cues, frame, hasExplicitHighlight]);
 
-  const hasAnyMetrics = content.steps.some((s) =>
-    Boolean(s.metricLabel || s.metricValue),
+  const hasAnyMetrics = content.steps.some((step) =>
+    Boolean(step.metricLabel || step.metricValue),
   );
-  const horizontalCardHeight = px(
+  const ht = st.horizontal;
+  const horizontalCardHeight = s(
     burnCaptions
       ? hasAnyMetrics
-        ? 315
-        : 275
+        ? ht.cardHeight.withCaptionsAndMetrics
+        : ht.cardHeight.withCaptionsNoMetrics
       : hasAnyMetrics
-        ? 350
-        : 305,
+        ? ht.cardHeight.noCaptionsWithMetrics
+        : ht.cardHeight.noCaptionsNoMetrics,
   );
 
   const summaryPill = content.summary ? (
     <div
       style={{
         fontFamily: theme.fontMono,
-        fontSize: Math.round((isPortrait ? 20 : 18) * scale),
-        padding: `${px(8)}px ${px(14)}px`,
-        borderRadius: px(8),
+        fontSize: s(st.summaryPill.fontSize),
+        padding: `${s(st.summaryPill.paddingY)}px ${s(st.summaryPill.paddingX)}px`,
+        borderRadius: s(st.summaryPill.borderRadius),
         backgroundColor: theme.bgSurface,
         border: `1px solid ${theme.borderSubtle}`,
         color: theme.textPrimary,
@@ -477,7 +479,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
               width: "100%",
               display: "grid",
               gridTemplateColumns: `repeat(${content.steps.length}, minmax(0, 1fr))`,
-              gap: px(22),
+              gap: s(ht.gridGap),
               alignItems: "stretch",
             }}
           >
@@ -487,12 +489,12 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
                 aria-hidden="true"
                 style={{
                   position: "absolute",
-                  top: px(24 + 25),
-                  left: px(48),
-                  right: px(48),
-                  height: px(2),
+                  top: s(ht.trackTop),
+                  left: s(ht.trackInsetX),
+                  right: s(ht.trackInsetX),
+                  height: s(ht.trackHeight),
                   background: `linear-gradient(90deg, ${theme.accentPrimary}, ${theme.accentSecondary}, ${theme.accentPositive})`,
-                  opacity: 0.42,
+                  opacity: ht.trackOpacity,
                   pointerEvents: "none",
                   zIndex: 0,
                 }}
@@ -530,9 +532,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
-            gap: Math.round(
-              (isPortrait ? 22 : isDenseLandscape ? 12 : 18) * scale,
-            ),
+            gap: s(isDenseLandscape ? st.vertical.denseListGap : st.vertical.listGap),
             minHeight: 0,
           }}
         >

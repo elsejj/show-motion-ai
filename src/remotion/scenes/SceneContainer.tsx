@@ -1,6 +1,13 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
 import type { SceneType } from "../../shared/ir/types";
+import {
+  createSceneMetrics,
+  resolveResponsive,
+  scaleThemeValue,
+  type ResponsiveValue,
+  type SceneGlowSpotlightTheme,
+} from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { FitText } from "../primitives/FitText";
 
@@ -31,6 +38,24 @@ function formatSlideIndex(sceneIndex?: number, totalScenes?: number): string | n
   return `${cur} / ${tot}`;
 }
 
+function resolveGlowOffset(
+  value: ResponsiveValue<number> | string | undefined,
+  s: (v: ResponsiveValue<number>) => number,
+): number | string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") return value;
+  return s(value);
+}
+
+function resolveGlowColor(
+  tone: SceneGlowSpotlightTheme["tone"],
+  theme: ThemeTokens,
+): string {
+  if (tone === "secondary") return theme.glowSecondary;
+  if (tone === "positive") return theme.glowPositive;
+  return theme.glowPrimary;
+}
+
 export const SceneContainer: React.FC<SceneContainerProps> = ({
   theme,
   width,
@@ -48,32 +73,35 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
   topChromeLeft,
   children,
 }) => {
-  const isPortrait = height > width;
-  const scale = Math.min(width, height) / 1080;
-  const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+  const { isPortrait, s } = createSceneMetrics(width, height);
+  const st = theme.sceneTheme;
 
-  const padX = Math.round((isPortrait ? 52 : 96) * scale);
-  const padTop = Math.round((isPortrait ? 56 : 56) * scale);
-  const padBottom = Math.round(
-    (burnCaptions ? (isPortrait ? 200 : 150) : isPortrait ? 64 : 56) * scale,
+  const padX = s(st.padding.x);
+  const padTop = s(st.padding.top);
+  const padBottom = s(
+    burnCaptions ? st.padding.bottomWithCaptions : st.padding.bottom,
   );
 
   const slideCounter = formatSlideIndex(sceneIndex, totalScenes);
   const showTopChrome = Boolean(topChromeLeft || badgeLabel || templateTag || slideCounter);
   const showBottomChrome = !hideFooter && !burnCaptions && Boolean(deckTitle || footerTag);
 
+  const gridSize = s(st.pattern.gridSize);
+  const dotsSize = s(st.pattern.dotsSize);
   const patternStyle: React.CSSProperties | null =
     bgPattern === "grid"
       ? {
           backgroundImage: `linear-gradient(to right, ${theme.gridColor} 1px, transparent 1px), linear-gradient(to bottom, ${theme.gridColor} 1px, transparent 1px)`,
-          backgroundSize: `${px(48)}px ${px(48)}px`,
+          backgroundSize: `${gridSize}px ${gridSize}px`,
         }
       : bgPattern === "dots"
         ? {
             backgroundImage: `radial-gradient(${theme.dotColor} 1px, transparent 1px)`,
-            backgroundSize: `${px(28)}px ${px(28)}px`,
+            backgroundSize: `${dotsSize}px ${dotsSize}px`,
           }
         : null;
+
+  const glowSpotlights = st.glow[glowVariant] ?? [];
 
   return (
     <AbsoluteFill
@@ -104,150 +132,25 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
       )}
 
       {/* Ambient radial spotlights matching each template */}
-      {glowVariant === "cover" && (
-        <>
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              top: -px(160),
-              right: -px(120),
-              width: px(680),
-              height: px(680),
-              borderRadius: "50%",
-              background: `radial-gradient(circle, ${theme.glowPrimary} 0%, transparent 68%)`,
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              bottom: -px(190),
-              left: px(64),
-              width: px(520),
-              height: px(520),
-              borderRadius: "50%",
-              background: `radial-gradient(circle, ${theme.glowSecondary} 0%, transparent 68%)`,
-              pointerEvents: "none",
-            }}
-          />
-        </>
-      )}
-
-      {glowVariant === "statement" && (
-        <>
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              width: px(780),
-              height: px(460),
-              borderRadius: "50%",
-              background: `radial-gradient(circle, ${theme.glowPrimary} 0%, transparent 70%)`,
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              width: px(480),
-              height: px(280),
-              borderRadius: "50%",
-              background: `radial-gradient(circle, ${theme.glowSecondary} 0%, transparent 70%)`,
-              pointerEvents: "none",
-            }}
-          />
-        </>
-      )}
-
-      {glowVariant === "steps" && (
+      {glowSpotlights.map((spot, idx) => (
         <div
+          key={`${glowVariant}-glow-${idx}`}
           aria-hidden="true"
           style={{
             position: "absolute",
-            top: -px(60),
-            right: "20%",
-            width: px(540),
-            height: px(380),
+            top: resolveGlowOffset(spot.top, s),
+            right: resolveGlowOffset(spot.right, s),
+            bottom: resolveGlowOffset(spot.bottom, s),
+            left: resolveGlowOffset(spot.left, s),
+            transform: spot.transform,
+            width: s(spot.width),
+            height: s(spot.height),
             borderRadius: "50%",
-            background: `radial-gradient(circle, ${theme.glowPrimary} 0%, transparent 70%)`,
+            background: `radial-gradient(circle, ${resolveGlowColor(spot.tone, theme)} 0%, transparent ${spot.stopPercent}%)`,
             pointerEvents: "none",
           }}
         />
-      )}
-
-      {glowVariant === "compare" && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            bottom: -px(130),
-            right: px(96),
-            width: px(520),
-            height: px(520),
-            borderRadius: "50%",
-            background: `radial-gradient(circle, ${theme.glowPrimary} 0%, transparent 70%)`,
-            pointerEvents: "none",
-          }}
-        />
-      )}
-
-      {glowVariant === "code" && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: "25%",
-            left: "20%",
-            width: px(540),
-            height: px(380),
-            borderRadius: "50%",
-            background: `radial-gradient(circle, ${theme.glowPrimary} 0%, transparent 70%)`,
-            pointerEvents: "none",
-          }}
-        />
-      )}
-
-      {glowVariant === "metrics" && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: -px(100),
-            left: "30%",
-            width: px(560),
-            height: px(380),
-            borderRadius: "50%",
-            background: `radial-gradient(circle, ${theme.glowPositive} 0%, transparent 70%)`,
-            pointerEvents: "none",
-          }}
-        />
-      )}
-
-      {glowVariant === "media" && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: "50%",
-            right: px(64),
-            transform: "translateY(-50%)",
-            width: px(560),
-            height: px(460),
-            borderRadius: "50%",
-            background: `radial-gradient(circle, ${theme.glowPrimary} 0%, transparent 70%)`,
-            pointerEvents: "none",
-          }}
-        />
-      )}
+      ))}
 
       <div
         style={{
@@ -267,29 +170,36 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: px(16),
-              marginBottom: Math.round((isPortrait ? 20 : 18) * scale),
+              gap: s(st.topChrome.gap),
+              marginBottom: s(st.topChrome.marginBottom),
               flexShrink: 0,
             }}
           >
             {topChromeLeft ? (
               topChromeLeft
             ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: px(12), minWidth: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: s(st.topChrome.leftGap),
+                  minWidth: 0,
+                }}
+              >
                 {badgeLabel && (
                   <span
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
-                      padding: `${px(4)}px ${px(10)}px`,
-                      borderRadius: px(6),
+                      padding: `${s(st.topChrome.badgePaddingY)}px ${s(st.topChrome.badgePaddingX)}px`,
+                      borderRadius: s(st.topChrome.badgeRadius),
                       backgroundColor: theme.bgElevated,
                       border: `1px solid ${theme.borderStrong}`,
                       fontFamily: theme.fontMono,
-                      fontSize: Math.round((isPortrait ? 22 : 17) * scale),
-                      fontWeight: 600,
+                      fontSize: s(st.topChrome.badgeFontSize),
+                      fontWeight: st.topChrome.badgeFontWeight,
                       color: theme.accentPrimaryLight,
-                      letterSpacing: "0.08em",
+                      letterSpacing: st.topChrome.badgeLetterSpacing,
                       textTransform: "uppercase",
                       whiteSpace: "nowrap",
                     }}
@@ -301,9 +211,9 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
                   <span
                     style={{
                       fontFamily: theme.fontMono,
-                      fontSize: Math.round(17 * scale),
+                      fontSize: s(st.topChrome.templateTagFontSize),
                       color: theme.textMuted,
-                      letterSpacing: "0.06em",
+                      letterSpacing: st.topChrome.templateTagLetterSpacing,
                       whiteSpace: "nowrap",
                     }}
                   >
@@ -317,9 +227,9 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round((isPortrait ? 22 : 18) * scale),
+                  fontSize: s(st.topChrome.slideCounterFontSize),
                   color: theme.textSecondary,
-                  letterSpacing: "0.1em",
+                  letterSpacing: st.topChrome.slideCounterLetterSpacing,
                   flexShrink: 0,
                 }}
               >
@@ -345,17 +255,17 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
         {showBottomChrome && (
           <div
             style={{
-              marginTop: Math.round(18 * scale),
-              paddingTop: Math.round(16 * scale),
+              marginTop: s(st.bottomChrome.marginTop),
+              paddingTop: s(st.bottomChrome.paddingTop),
               borderTop: `1px solid ${theme.borderSubtle}`,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: px(16),
+              gap: s(st.bottomChrome.gap),
               fontFamily: theme.fontMono,
-              fontSize: Math.round((isPortrait ? 20 : 17) * scale),
+              fontSize: s(st.bottomChrome.fontSize),
               color: theme.textMuted,
-              letterSpacing: "0.06em",
+              letterSpacing: st.bottomChrome.letterSpacing,
               flexShrink: 0,
             }}
           >
@@ -398,10 +308,13 @@ export const SceneHeader: React.FC<SceneHeaderProps> = ({
   isPortrait,
   eyebrow,
 }) => {
+  const st = theme.sceneTheme;
+  const s = (value: ResponsiveValue<number>) => scaleThemeValue(value, isPortrait, scale);
+
   return (
     <div
       style={{
-        marginBottom: Math.round((isPortrait ? 24 : 26) * scale),
+        marginBottom: s(st.header.marginBottom),
         flexShrink: 0,
       }}
     >
@@ -409,12 +322,12 @@ export const SceneHeader: React.FC<SceneHeaderProps> = ({
         <div
           style={{
             fontFamily: theme.fontMono,
-            fontSize: Math.round((isPortrait ? 24 : 20) * scale),
-            fontWeight: 700,
-            letterSpacing: "0.1em",
+            fontSize: s(st.eyebrowFontSize),
+            fontWeight: st.eyebrowFontWeight,
+            letterSpacing: st.eyebrowLetterSpacing,
             textTransform: "uppercase",
             color: theme.accentPrimary,
-            marginBottom: Math.round(8 * scale),
+            marginBottom: s(st.eyebrowMarginBottom),
           }}
         >
           {eyebrow}
@@ -426,31 +339,31 @@ export const SceneHeader: React.FC<SceneHeaderProps> = ({
           flexDirection: isPortrait ? "column" : "row",
           alignItems: isPortrait ? "flex-start" : "flex-end",
           justifyContent: "space-between",
-          gap: Math.round((isPortrait ? 12 : 24) * scale),
+          gap: s(st.header.rowGap),
         }}
       >
         <div style={{ flex: 1, minWidth: 0 }}>
           <FitText
             text={title}
-            baseFontSize={Math.round((isPortrait ? 52 : 56) * scale)}
-            maxWeightedLength={20}
-            maxLines={2}
-            lineHeight={1.15}
-            fontWeight={800}
+            baseFontSize={s(st.titleFontSize)}
+            maxWeightedLength={st.titleMaxWeightedLength}
+            maxLines={st.titleMaxLines}
+            lineHeight={st.titleLineHeight}
+            fontWeight={st.titleFontWeight}
             fontFamily={theme.fontDisplay}
             color={theme.textHeading}
           />
           {subtitle && (
             <FitText
               text={subtitle}
-              baseFontSize={Math.round((isPortrait ? 28 : 25) * scale)}
-              maxWeightedLength={42}
-              maxLines={2}
-              lineHeight={1.4}
-              fontWeight={400}
+              baseFontSize={s(st.subtitleFontSize)}
+              maxWeightedLength={st.subtitleMaxWeightedLength}
+              maxLines={st.subtitleMaxLines}
+              lineHeight={st.subtitleLineHeight}
+              fontWeight={st.subtitleFontWeight}
               fontFamily={theme.fontBody}
               color={theme.textSecondary}
-              style={{ marginTop: Math.round(8 * scale) }}
+              style={{ marginTop: s(st.subtitleMarginTop) }}
             />
           )}
         </div>
@@ -459,3 +372,5 @@ export const SceneHeader: React.FC<SceneHeaderProps> = ({
     </div>
   );
 };
+
+export { resolveResponsive };

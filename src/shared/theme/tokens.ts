@@ -1,4 +1,9 @@
 import type { ThemeId } from "../ir/types";
+import {
+  DEFAULT_DARK_SCENE_THEME,
+  DEFAULT_LIGHT_SCENE_THEME,
+  type SceneTheme,
+} from "./scene-theme";
 
 export type ShikiThemeName = "github-dark" | "github-light" | "vitesse-light";
 export type MermaidThemeName = "dark" | "neutral" | "base";
@@ -36,6 +41,7 @@ export interface ThemeTokens {
   fontDisplay: string;
   fontBody: string;
   fontMono: string;
+  sceneTheme: SceneTheme;
 }
 
 const FONT_DISPLAY =
@@ -79,6 +85,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     fontDisplay: FONT_DISPLAY,
     fontBody: FONT_SANS,
     fontMono: FONT_MONO,
+    sceneTheme: DEFAULT_DARK_SCENE_THEME,
   },
   "clean-light": {
     id: "clean-light",
@@ -113,6 +120,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     fontDisplay: FONT_DISPLAY,
     fontBody: FONT_SANS,
     fontMono: FONT_MONO,
+    sceneTheme: DEFAULT_LIGHT_SCENE_THEME,
   },
   editorial: {
     id: "editorial",
@@ -147,6 +155,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     fontDisplay: FONT_DISPLAY,
     fontBody: FONT_SANS,
     fontMono: FONT_MONO,
+    sceneTheme: DEFAULT_LIGHT_SCENE_THEME,
   },
 };
 

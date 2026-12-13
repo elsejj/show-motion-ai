@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import type { CodeContent, CodeHighlight, VisualCue } from "../../shared/ir/types";
+import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
 import { FitText } from "../primitives/FitText";
@@ -43,9 +44,8 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
   deckTitle,
 }) => {
   const frame = useCurrentFrame();
-  const isPortrait = height > width;
-  const scale = Math.min(width, height) / 1080;
-  const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+  const { isPortrait, scale, s } = createSceneMetrics(width, height);
+  const st = theme.sceneTheme.CodeScene;
 
   const highlighted = useMemo(
     () => highlightCodeLines(content.code, content.language, theme.codeTheme),
@@ -87,22 +87,24 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
   );
 
   const hasSideCallouts = !isPortrait && content.highlights.length > 0;
-  const codeFontSize = Math.round(
-    (isPortrait
+  const fs = st.codeWindow.fontSize;
+  const codeFontSize = s(
+    isPortrait
       ? maxLineChars <= 38 && highlighted.lines.length <= 12
-        ? 26
+        ? fs.portraitShort
         : maxLineChars <= 50
-          ? 22
-          : 18
+          ? fs.portraitMedium
+          : fs.portraitLong
       : highlighted.lines.length > 13
-        ? 18
+        ? fs.landscapeDense
         : hasSideCallouts && maxLineChars > 52
-          ? 18
-          : 21) * scale,
+          ? fs.landscapeWideCallout
+          : fs.landscapeDefault,
   );
 
   const activeRange = triggeredHighlight?.highlight.lines ?? null;
-  const visibleHighlights = content.highlights.slice(0, 4);
+  const visibleHighlights = content.highlights.slice(0, st.maxVisibleHighlights);
+  const cw = st.codeWindow;
 
   const codeWindow = (
     <div
@@ -110,11 +112,11 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
         height: "100%",
         backgroundColor: theme.isDark ? theme.bgCode : highlighted.bg,
         border: `1px solid ${theme.borderSubtle}`,
-        borderRadius: px(16),
+        borderRadius: s(cw.borderRadius),
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
-        boxShadow: "0 24px 56px rgba(0, 0, 0, 0.32)",
+        boxShadow: cw.shadow,
         minHeight: 0,
       }}
     >
@@ -124,34 +126,34 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: `${px(12)}px ${px(20)}px`,
+          padding: `${s(cw.headerPaddingY)}px ${s(cw.headerPaddingX)}px`,
           borderBottom: `1px solid ${theme.borderSubtle}`,
           backgroundColor: theme.bgSurface,
           flexShrink: 0,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: px(14) }}>
-          <div style={{ display: "flex", gap: px(8) }}>
+        <div style={{ display: "flex", alignItems: "center", gap: s(cw.headerGap) }}>
+          <div style={{ display: "flex", gap: s(cw.trafficLightsGap) }}>
             <span
               style={{
-                width: px(11),
-                height: px(11),
+                width: s(cw.trafficLightSize),
+                height: s(cw.trafficLightSize),
                 borderRadius: "50%",
-                backgroundColor: "#FB7185",
+                backgroundColor: cw.trafficLightCloseColor,
               }}
             />
             <span
               style={{
-                width: px(11),
-                height: px(11),
+                width: s(cw.trafficLightSize),
+                height: s(cw.trafficLightSize),
                 borderRadius: "50%",
-                backgroundColor: "#FBBF24",
+                backgroundColor: cw.trafficLightMinimizeColor,
               }}
             />
             <span
               style={{
-                width: px(11),
-                height: px(11),
+                width: s(cw.trafficLightSize),
+                height: s(cw.trafficLightSize),
                 borderRadius: "50%",
                 backgroundColor: theme.accentPositive,
               }}
@@ -160,7 +162,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
           <span
             style={{
               fontFamily: theme.fontMono,
-              fontSize: Math.round((isPortrait ? 22 : 18) * scale),
+              fontSize: s(cw.filenameFontSize),
               color: theme.textPrimary,
             }}
           >
@@ -170,12 +172,12 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
 
         <span
           style={{
-            padding: `${px(3)}px ${px(8)}px`,
-            borderRadius: px(6),
+            padding: `${s(cw.langBadgePaddingY)}px ${s(cw.langBadgePaddingX)}px`,
+            borderRadius: s(cw.langBadgeRadius),
             backgroundColor: theme.bgElevated,
             border: `1px solid ${theme.borderStrong}`,
             fontFamily: theme.fontMono,
-            fontSize: Math.round((isPortrait ? 18 : 16) * scale),
+            fontSize: s(cw.langBadgeFontSize),
             color: theme.accentPrimaryLight,
             textTransform: "uppercase",
           }}
@@ -188,10 +190,10 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
       <div
         style={{
           flex: 1,
-          padding: `${px(16)}px 0`,
+          padding: `${s(cw.bodyPaddingY)}px 0`,
           fontFamily: theme.fontMono,
           fontSize: codeFontSize,
-          lineHeight: 1.72,
+          lineHeight: cw.lineHeight,
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
@@ -204,6 +206,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
             activeRange === null ||
             (lineNo >= activeRange[0] && lineNo <= activeRange[1]);
           const isActiveSpotlight = activeRange !== null && isFocused;
+          const borderWidth = s(cw.activeBorderWidth);
 
           return (
             <div
@@ -211,26 +214,26 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
               style={{
                 display: "flex",
                 alignItems: "baseline",
-                padding: `${px(1)}px ${px(20)}px`,
-                opacity: isFocused ? 1 : 0.4,
+                padding: `${s(cw.linePaddingY)}px ${s(cw.linePaddingX)}px`,
+                opacity: isFocused ? 1 : cw.dimmedLineOpacity,
                 backgroundColor: isActiveSpotlight
                   ? theme.highlightFill
                   : "transparent",
                 borderLeft: isActiveSpotlight
-                  ? `${px(3)}px solid ${theme.accentPrimary}`
-                  : `${px(3)}px solid transparent`,
+                  ? `${borderWidth}px solid ${theme.accentPrimary}`
+                  : `${borderWidth}px solid transparent`,
               }}
             >
               <span
                 style={{
-                  width: px(36),
+                  width: s(cw.lineNumberWidth),
                   flexShrink: 0,
                   color: isActiveSpotlight
                     ? theme.accentPrimary
                     : theme.textMuted,
                   fontWeight: isActiveSpotlight ? 700 : 400,
                   userSelect: "none",
-                  fontSize: Math.round(codeFontSize * 0.88),
+                  fontSize: Math.round(codeFontSize * cw.lineNumberFontRatio),
                 }}
               >
                 {String(lineNo).padStart(2, "0")}
@@ -252,6 +255,10 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
       </div>
     </div>
   );
+
+  const cp = st.calloutPanel;
+  const fn = st.footerNote;
+  const bc = st.bottomCallout;
 
   return (
     <SceneContainer
@@ -280,8 +287,8 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
           style={{
             flex: 1,
             display: "grid",
-            gridTemplateColumns: "1.35fr 1fr",
-            gap: px(28),
+            gridTemplateColumns: st.gridColumns,
+            gap: s(st.gridGap),
             minHeight: 0,
             alignItems: "stretch",
           }}
@@ -294,7 +301,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              gap: px(16),
+              gap: s(cp.gap),
               minHeight: 0,
             }}
           >
@@ -304,7 +311,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "center",
-                gap: px(16),
+                gap: s(cp.gap),
                 minHeight: 0,
               }}
             >
@@ -317,7 +324,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                   <div
                     key={hl.id}
                     style={{
-                      opacity: revealed ? 1 : 0.32,
+                      opacity: revealed ? 1 : cp.dimmedCardOpacity,
                     }}
                   >
                     <EmphasisWrapper
@@ -329,10 +336,10 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                           ? theme.bgElevated
                           : theme.bgSurface,
                         border: `1px solid ${isActive ? theme.borderStrong : theme.borderSubtle}`,
-                        borderRadius: px(16),
-                        padding: `${px(18)}px ${px(22)}px`,
+                        borderRadius: s(cp.cardRadius),
+                        padding: `${s(cp.cardPaddingY)}px ${s(cp.cardPaddingX)}px`,
                         boxShadow: isActive
-                          ? `0 0 ${px(28)}px ${theme.glowPrimary}`
+                          ? `0 0 ${s(cp.activeGlowBlur)}px ${theme.glowPrimary}`
                           : undefined,
                       }}
                     >
@@ -341,14 +348,14 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
-                          gap: px(10),
-                          marginBottom: px(10),
+                          gap: s(cp.cardHeaderGap),
+                          marginBottom: s(cp.cardHeaderMarginBottom),
                         }}
                       >
                         <span
                           style={{
-                            padding: `${px(4)}px ${px(10)}px`,
-                            borderRadius: px(6),
+                            padding: `${s(cp.tagPaddingY)}px ${s(cp.tagPaddingX)}px`,
+                            borderRadius: s(cp.tagRadius),
                             backgroundColor: isActive
                               ? theme.highlightFill
                               : theme.bgBadge,
@@ -356,7 +363,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                               ? `1px solid ${theme.borderStrong}`
                               : "none",
                             fontFamily: theme.fontMono,
-                            fontSize: Math.round(17 * scale),
+                            fontSize: s(cp.tagFontSize),
                             fontWeight: 600,
                             color: isActive
                               ? theme.accentPrimaryLight
@@ -371,7 +378,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                           <span
                             style={{
                               fontFamily: theme.fontMono,
-                              fontSize: Math.round(18 * scale),
+                              fontSize: s(cp.metricFontSize),
                               fontWeight: 600,
                               color: theme.accentPositive,
                             }}
@@ -384,9 +391,9 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                       {hl.label && (
                         <FitText
                           text={hl.label}
-                          baseFontSize={Math.round(29 * scale)}
-                          maxWeightedLength={24}
-                          maxLines={2}
+                          baseFontSize={s(cp.labelFontSize)}
+                          maxWeightedLength={cp.labelMaxWeightedLength}
+                          maxLines={cp.labelMaxLines}
                           fontWeight={700}
                           fontFamily={theme.fontDisplay}
                           color={theme.textHeading}
@@ -399,15 +406,15 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                       {hl.description && (
                         <FitText
                           text={hl.description}
-                          baseFontSize={Math.round(21 * scale)}
-                          maxWeightedLength={52}
-                          maxLines={3}
-                          lineHeight={1.55}
+                          baseFontSize={s(cp.descriptionFontSize)}
+                          maxWeightedLength={cp.descriptionMaxWeightedLength}
+                          maxLines={cp.descriptionMaxLines}
+                          lineHeight={cp.descriptionLineHeight}
                           color={isActive ? theme.textPrimary : theme.textSecondary}
                           emphasis={hl.emphasis}
                           cues={cues}
                           theme={theme}
-                          style={{ marginTop: px(8) }}
+                          style={{ marginTop: s(cp.descriptionMarginTop) }}
                         />
                       )}
                     </EmphasisWrapper>
@@ -419,20 +426,20 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
             {content.footerNote && (
               <div
                 style={{
-                  padding: `${px(14)}px ${px(18)}px`,
-                  borderRadius: px(12),
+                  padding: `${s(fn.paddingY)}px ${s(fn.paddingX)}px`,
+                  borderRadius: s(fn.borderRadius),
                   backgroundColor: theme.bgSurface,
                   border: `1px solid ${theme.borderSubtle}`,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: px(12),
+                  gap: s(fn.gap),
                   flexShrink: 0,
                 }}
               >
                 <span
                   style={{
-                    fontSize: Math.round(21 * scale),
+                    fontSize: s(fn.labelFontSize),
                     color: theme.textSecondary,
                   }}
                 >
@@ -441,7 +448,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
                 <span
                   style={{
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round(18 * scale),
+                    fontSize: s(fn.valueFontSize),
                     fontWeight: 600,
                     color: theme.accentPositive,
                     flexShrink: 0,
@@ -459,7 +466,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
             flex: 1,
             display: "flex",
             flexDirection: "column",
-            gap: px(18),
+            gap: s(st.stackedGap),
             minHeight: 0,
           }}
         >
@@ -473,23 +480,23 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
               style={{
                 backgroundColor: theme.bgElevated,
                 border: `1px solid ${theme.borderStrong}`,
-                borderRadius: px(14),
-                padding: `${px(14)}px ${px(20)}px`,
+                borderRadius: s(bc.borderRadius),
+                padding: `${s(bc.paddingY)}px ${s(bc.paddingX)}px`,
                 display: "flex",
                 alignItems: "center",
-                gap: px(14),
+                gap: s(bc.gap),
                 flexShrink: 0,
               }}
             >
               <span
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round((isPortrait ? 23 : 19) * scale),
+                  fontSize: s(bc.badgeFontSize),
                   fontWeight: 700,
                   color: theme.accentPrimaryLight,
                   backgroundColor: theme.highlightFill,
-                  padding: `${px(5)}px ${px(10)}px`,
-                  borderRadius: px(8),
+                  padding: `${s(bc.badgePaddingY)}px ${s(bc.badgePaddingX)}px`,
+                  borderRadius: s(bc.badgeRadius),
                   flexShrink: 0,
                 }}
               >
@@ -498,9 +505,9 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
               </span>
               <FitText
                 text={triggeredHighlight.highlight.label}
-                baseFontSize={Math.round((isPortrait ? 30 : 26) * scale)}
-                maxWeightedLength={24}
-                maxLines={2}
+                baseFontSize={s(bc.labelFontSize)}
+                maxWeightedLength={bc.labelMaxWeightedLength}
+                maxLines={bc.labelMaxLines}
                 fontWeight={600}
                 color={theme.textHeading}
                 emphasis={triggeredHighlight.highlight.emphasis}

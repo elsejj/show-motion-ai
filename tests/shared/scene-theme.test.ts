@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createSceneMetrics,
+  getThemeTokens,
+  resolveResponsive,
+  scaleThemeValue,
+  THEMES,
+} from "../../src/shared/theme";
+
+describe("SceneTheme integration in ThemeTokens", () => {
+  test("all themes include shared SceneTheme config and all 7 scene configs", () => {
+    for (const id of Object.keys(THEMES) as Array<keyof typeof THEMES>) {
+      const theme = getThemeTokens(id);
+      expect(theme.sceneTheme).toBeDefined();
+      expect(theme.sceneTheme.padding).toBeDefined();
+      expect(theme.sceneTheme.titleFontSize).toEqual({
+        portrait: 52,
+        landscape: 56,
+      });
+      expect(theme.sceneTheme.CoverScene).toBeDefined();
+      expect(theme.sceneTheme.StatementScene).toBeDefined();
+      expect(theme.sceneTheme.StepsScene).toBeDefined();
+      expect(theme.sceneTheme.CompareScene).toBeDefined();
+      expect(theme.sceneTheme.CodeScene).toBeDefined();
+      expect(theme.sceneTheme.MetricsScene).toBeDefined();
+      expect(theme.sceneTheme.MediaScene).toBeDefined();
+    }
+  });
+
+  test("dark and light themes preserve distinct overlay and contrast tokens", () => {
+    const dark = getThemeTokens("tech-dark");
+    const light = getThemeTokens("clean-light");
+    const editorial = getThemeTokens("editorial");
+
+    expect(dark.sceneTheme.StepsScene.activeBadgeTextColor).toBe("#001E2C");
+    expect(light.sceneTheme.StepsScene.activeBadgeTextColor).toBe("#FFFFFF");
+    expect(editorial.sceneTheme.StepsScene.activeBadgeTextColor).toBe("#FFFFFF");
+
+    expect(dark.sceneTheme.MediaScene.visualFrame.floatingCaptionBg).not.toBe(
+      light.sceneTheme.MediaScene.visualFrame.floatingCaptionBg,
+    );
+  });
+
+  test("createSceneMetrics and scaleThemeValue preserve responsive and 1.5x px parity", () => {
+    const theme = getThemeTokens("tech-dark");
+    const metricsTheme = theme.sceneTheme.MetricsScene;
+
+    const landscape = createSceneMetrics(1920, 1080);
+    expect(landscape.isPortrait).toBe(false);
+    expect(landscape.scale).toBe(1);
+    expect(landscape.s(metricsTheme.contextStrip.itemFontSize)).toBe(17);
+    expect(landscape.s(metricsTheme.contextStrip.dotSize)).toBe(11);
+    expect(landscape.s(metricsTheme.contextStrip.dividerHeight)).toBe(24);
+    expect(landscape.s(theme.sceneTheme.padding.x)).toBe(96);
+
+    const portrait = createSceneMetrics(1080, 1920);
+    expect(portrait.isPortrait).toBe(true);
+    expect(portrait.scale).toBe(1);
+    expect(portrait.s(metricsTheme.contextStrip.itemFontSize)).toBe(18);
+    expect(portrait.s(theme.sceneTheme.padding.x)).toBe(52);
+    expect(portrait.s(theme.sceneTheme.padding.bottomWithCaptions)).toBe(200);
+
+    const hd720 = createSceneMetrics(1280, 720);
+    expect(hd720.isPortrait).toBe(false);
+    expect(hd720.s(metricsTheme.contextStrip.dotSize)).toBe(7);
+    expect(hd720.s(metricsTheme.contextStrip.dividerHeight)).toBe(16);
+
+    expect(resolveResponsive({ portrait: "100%", landscape: "68%" }, true)).toBe(
+      "100%",
+    );
+    expect(resolveResponsive({ portrait: "100%", landscape: "68%" }, false)).toBe(
+      "68%",
+    );
+    expect(scaleThemeValue(20, false, 0.5)).toBe(10);
+  });
+});

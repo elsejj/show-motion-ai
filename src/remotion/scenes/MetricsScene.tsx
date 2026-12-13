@@ -1,5 +1,6 @@
 import React from "react";
 import type { MetricCard, MetricsContent, VisualCue } from "../../shared/ir/types";
+import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
 import { FitText } from "../primitives/FitText";
@@ -62,9 +63,10 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
   totalScenes,
   deckTitle,
 }) => {
-  const isPortrait = height > width;
-  const scale = Math.min(width, height) / 1080;
-  const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+  const { isPortrait, scale, s } = createSceneMetrics(width, height);
+  const st = theme.sceneTheme.MetricsScene;
+  const ct = st.card;
+  const cs = st.contextStrip;
 
   const cols = isPortrait ? 2 : content.cards.length;
   const hasContextStrip = Boolean(content.contextItems && content.contextItems.length > 0);
@@ -105,7 +107,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
           display: "grid",
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           alignContent: "center",
-          gap: px(24),
+          gap: s(st.gridGap),
           minHeight: 0,
         }}
       >
@@ -132,18 +134,18 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                 theme={theme}
                 style={{
                   height: "100%",
-                  minHeight: isPortrait ? px(240) : px(290),
+                  minHeight: s(ct.minHeight),
                   backgroundColor: isHighlighted ? theme.bgElevated : theme.bgSurface,
                   border: `1px solid ${isHighlighted ? accent.border : theme.borderSubtle}`,
-                  borderRadius: px(16),
-                  padding: `${px(28)}px ${px(28)}px`,
+                  borderRadius: s(ct.borderRadius),
+                  padding: `${s(ct.padding)}px ${s(ct.padding)}px`,
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
-                  gap: px(16),
+                  gap: s(ct.gap),
                   boxShadow: isHighlighted
-                    ? `0 0 ${px(32)}px ${theme.glowSecondary}`
-                    : "0 14px 36px rgba(0, 0, 0, 0.16)",
+                    ? `0 0 ${s(ct.highlightGlowBlur)}px ${theme.glowSecondary}`
+                    : ct.defaultShadow,
                 }}
               >
                 {/* Card Top Row: Eyebrow + Trend Pill */}
@@ -152,14 +154,14 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: px(8),
+                    gap: s(ct.topRowGap),
                   }}
                 >
                   <span
                     style={{
                       fontFamily: theme.fontMono,
-                      fontSize: Math.round((isPortrait ? 18 : 17) * scale),
-                      letterSpacing: "0.1em",
+                      fontSize: s(ct.eyebrowFontSize),
+                      letterSpacing: ct.eyebrowLetterSpacing,
                       textTransform: "uppercase",
                       color: accent.text,
                       overflow: "hidden",
@@ -175,15 +177,15 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: px(4),
-                        padding: `${px(4)}px ${px(10)}px`,
+                        gap: s(ct.deltaGap),
+                        padding: `${s(ct.deltaPaddingY)}px ${s(ct.deltaPaddingX)}px`,
                         borderRadius: 999,
                         backgroundColor:
                           card.trend === "flat" ? theme.highlightFill : theme.glowPositive,
                         border: `1px solid ${card.trend === "flat" ? theme.borderStrong : theme.borderSubtle}`,
                         color: trendColor,
                         fontFamily: theme.fontMono,
-                        fontSize: Math.round((isPortrait ? 18 : 17) * scale),
+                        fontSize: s(ct.deltaFontSize),
                         fontWeight: 600,
                         flexShrink: 0,
                       }}
@@ -201,15 +203,15 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                       display: "flex",
                       alignItems: "baseline",
                       flexWrap: "wrap",
-                      gap: px(6),
+                      gap: s(ct.valueGroupGap),
                     }}
                   >
                     <FitText
                       text={card.value}
-                      baseFontSize={Math.round((isPortrait ? 64 : 92) * scale)}
-                      maxWeightedLength={12}
-                      maxLines={1}
-                      lineHeight={1.0}
+                      baseFontSize={s(ct.valueFontSize)}
+                      maxWeightedLength={ct.valueMaxWeightedLength}
+                      maxLines={ct.valueMaxLines}
+                      lineHeight={ct.valueLineHeight}
                       fontWeight={800}
                       fontFamily={theme.fontDisplay}
                       color={theme.textHeading}
@@ -219,7 +221,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                       <span
                         style={{
                           fontFamily: theme.fontDisplay,
-                          fontSize: Math.round((isPortrait ? 32 : 42) * scale),
+                          fontSize: s(ct.unitFontSize),
                           fontWeight: 700,
                           color: accent.text,
                         }}
@@ -231,12 +233,12 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
 
                   <FitText
                     text={card.label}
-                    baseFontSize={Math.round((isPortrait ? 28 : 27) * scale)}
-                    maxWeightedLength={14}
-                    maxLines={2}
+                    baseFontSize={s(ct.labelFontSize)}
+                    maxWeightedLength={ct.labelMaxWeightedLength}
+                    maxLines={ct.labelMaxLines}
                     fontWeight={600}
                     color={theme.textPrimary}
-                    style={{ marginTop: px(12) }}
+                    style={{ marginTop: s(ct.labelMarginTop) }}
                   />
                 </div>
 
@@ -244,16 +246,16 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                 {card.caption && (
                   <div
                     style={{
-                      paddingTop: px(14),
+                      paddingTop: s(ct.captionPaddingTop),
                       borderTop: `1px solid ${theme.borderSubtle}`,
                     }}
                   >
                     <FitText
                       text={card.caption}
-                      baseFontSize={Math.round((isPortrait ? 23 : 21) * scale)}
-                      maxWeightedLength={24}
-                      maxLines={2}
-                      lineHeight={1.45}
+                      baseFontSize={s(ct.captionFontSize)}
+                      maxWeightedLength={ct.captionMaxWeightedLength}
+                      maxLines={ct.captionMaxLines}
+                      lineHeight={ct.captionLineHeight}
                       fontWeight={400}
                       color={theme.textSecondary}
                       emphasis={card.emphasis}
@@ -272,16 +274,16 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
       {hasContextStrip && (
         <div
           style={{
-            marginTop: px(18),
-            padding: `${px(14)}px ${px(22)}px`,
-            borderRadius: px(12),
+            marginTop: s(cs.marginTop),
+            padding: `${s(cs.paddingY)}px ${s(cs.paddingX)}px`,
+            borderRadius: s(cs.borderRadius),
             backgroundColor: theme.bgSurface,
             border: `1px solid ${theme.borderSubtle}`,
             display: "flex",
             flexWrap: isPortrait ? "wrap" : "nowrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: px(16),
+            gap: s(cs.gap),
             flexShrink: 0,
           }}
         >
@@ -290,7 +292,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
               display: "flex",
               flexWrap: "wrap",
               alignItems: "center",
-              gap: px(isPortrait ? 16 : 24),
+              gap: s(cs.itemsGap),
               minWidth: 0,
             }}
           >
@@ -300,7 +302,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                   <div
                     style={{
                       width: 1,
-                      height: px(16),
+                      height: s(cs.dividerHeight),
                       backgroundColor: theme.borderSubtle,
                     }}
                   />
@@ -309,15 +311,15 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: px(8),
+                    gap: s(cs.itemGap),
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round((isPortrait ? 18 : 17) * scale),
+                    fontSize: s(cs.itemFontSize),
                   }}
                 >
                   <span
                     style={{
-                      width: px(7),
-                      height: px(7),
+                      width: s(cs.dotSize),
+                      height: s(cs.dotSize),
                       borderRadius: "50%",
                       backgroundColor: dotColors[idx % dotColors.length],
                       flexShrink: 0,
@@ -335,7 +337,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
             <span
               style={{
                 fontFamily: theme.fontMono,
-                fontSize: Math.round(17 * scale),
+                fontSize: s(cs.rightTagFontSize),
                 color: theme.textMuted,
                 flexShrink: 0,
               }}

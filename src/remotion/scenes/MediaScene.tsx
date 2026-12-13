@@ -6,6 +6,11 @@ import type {
   ResolvedAsset,
   VisualCue,
 } from "../../shared/ir/types";
+import {
+  createSceneMetrics,
+  scaleThemeValue,
+  type ResponsiveValue,
+} from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { EmphasisWrapper } from "../primitives/EmphasisWrapper";
 import { FitText } from "../primitives/FitText";
@@ -61,7 +66,8 @@ const AssetVisualFrame: React.FC<{
   isPortrait,
   isHero,
 }) => {
-    const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+    const vf = theme.sceneTheme.MediaScene.visualFrame;
+    const s = (value: ResponsiveValue<number>) => scaleThemeValue(value, isPortrait, scale);
     const kindLabel =
       assetReq?.kind === "mermaid"
         ? "MERMAID DIAGRAM"
@@ -94,13 +100,13 @@ const AssetVisualFrame: React.FC<{
             maxHeight: "100%",
             backgroundColor: theme.bgSurface,
             border: `1px solid ${theme.borderStrong}`,
-            borderRadius: px(16),
+            borderRadius: s(vf.borderRadius),
             overflow: "hidden",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: resolved?.status === "ready" && !isMermaid ? 0 : px(18),
-            boxShadow: "0 24px 60px rgba(0, 0, 0, 0.45)",
+            padding: resolved?.status === "ready" && !isMermaid ? 0 : s(vf.fallbackPadding),
+            boxShadow: vf.shadow,
             minHeight: 0,
           }}
         >
@@ -112,7 +118,7 @@ const AssetVisualFrame: React.FC<{
                   width: "100%",
                   height: "100%",
                   objectFit: isMermaid ? "contain" : "cover",
-                  borderRadius: isMermaid ? px(10) : 0,
+                  borderRadius: isMermaid ? s(vf.mermaidRadius) : 0,
                 }}
               />
               {showFloatingCaption && (
@@ -121,9 +127,7 @@ const AssetVisualFrame: React.FC<{
                   style={{
                     position: "absolute",
                     inset: 0,
-                    background: theme.isDark
-                      ? "linear-gradient(to top, rgba(3, 20, 39, 0.85) 0%, transparent 45%)"
-                      : "linear-gradient(to top, rgba(15, 23, 42, 0.55) 0%, transparent 45%)",
+                    background: vf.captionScrimGradient,
                     pointerEvents: "none",
                   }}
                 />
@@ -135,24 +139,24 @@ const AssetVisualFrame: React.FC<{
                 width: "100%",
                 height: "100%",
                 backgroundColor: theme.bgElevated,
-                borderRadius: px(12),
+                borderRadius: s(vf.degradedRadius),
                 border: `1px dashed ${theme.accentNegative}`,
-                padding: px(28),
+                padding: s(vf.degradedPadding),
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "center",
                 alignItems: "center",
                 textAlign: "center",
-                gap: px(14),
+                gap: s(vf.degradedGap),
               }}
             >
               <span
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round((isPortrait ? 22 : 18) * scale),
+                  fontSize: s(vf.degradedLabelFontSize),
                   fontWeight: 700,
                   color: theme.accentNegative,
-                  letterSpacing: "0.08em",
+                  letterSpacing: vf.degradedLabelLetterSpacing,
                 }}
               >
                 ASSET FALLBACK
@@ -163,9 +167,9 @@ const AssetVisualFrame: React.FC<{
                   resolved.errorMessage ??
                   "视觉资产暂不可用，已启用降级展示"
                 }
-                baseFontSize={Math.round((isPortrait ? 30 : 26) * scale)}
-                maxWeightedLength={36}
-                maxLines={4}
+                baseFontSize={s(vf.degradedTextFontSize)}
+                maxWeightedLength={vf.degradedTextMaxWeightedLength}
+                maxLines={vf.degradedTextMaxLines}
                 color={theme.textHeading}
                 textAlign="center"
               />
@@ -176,26 +180,26 @@ const AssetVisualFrame: React.FC<{
                 width: "100%",
                 height: "100%",
                 backgroundColor: theme.bgElevated,
-                borderRadius: px(12),
+                borderRadius: s(vf.mockRadius),
                 border: `1px dashed ${theme.accentPrimary}`,
-                padding: px(24),
+                padding: s(vf.mockPadding),
                 display: "flex",
                 flexDirection: "column",
                 justifyContent: "center",
-                gap: px(14),
+                gap: s(vf.mockGap),
               }}
             >
               <div
                 style={{
                   display: "inline-flex",
                   alignSelf: "flex-start",
-                  padding: `${px(5)}px ${px(12)}px`,
+                  padding: `${s(vf.mockBadgePaddingY)}px ${s(vf.mockBadgePaddingX)}px`,
                   borderRadius: 999,
                   backgroundColor: theme.bgSurface,
                   border: `1px solid ${theme.borderStrong}`,
                   color: theme.accentPrimaryLight,
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round((isPortrait ? 22 : 18) * scale),
+                  fontSize: s(vf.mockBadgeFontSize),
                   fontWeight: 700,
                 }}
               >
@@ -204,13 +208,13 @@ const AssetVisualFrame: React.FC<{
               <div
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round((isPortrait ? 24 : 20) * scale),
-                  lineHeight: 1.5,
+                  fontSize: s(vf.mockPromptFontSize),
+                  lineHeight: vf.mockPromptLineHeight,
                   color: theme.textSecondary,
                   whiteSpace: "pre-wrap",
                   overflow: "hidden",
                   display: "-webkit-box",
-                  WebkitLineClamp: 6,
+                  WebkitLineClamp: vf.mockPromptMaxLines,
                   WebkitBoxOrient: "vertical",
                 }}
               >
@@ -224,18 +228,16 @@ const AssetVisualFrame: React.FC<{
             <div
               style={{
                 position: "absolute",
-                bottom: px(14),
-                left: px(14),
-                right: px(14),
+                bottom: s(vf.floatingCaptionOffset),
+                left: s(vf.floatingCaptionOffset),
+                right: s(vf.floatingCaptionOffset),
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: px(12),
-                padding: `${px(9)}px ${px(14)}px`,
-                borderRadius: px(10),
-                backgroundColor: theme.isDark
-                  ? "rgba(3, 20, 39, 0.88)"
-                  : "rgba(255, 255, 255, 0.92)",
+                gap: s(vf.floatingCaptionGap),
+                padding: `${s(vf.floatingCaptionPaddingY)}px ${s(vf.floatingCaptionPaddingX)}px`,
+                borderRadius: s(vf.floatingCaptionRadius),
+                backgroundColor: vf.floatingCaptionBg,
                 border: `1px solid ${theme.borderStrong}`,
                 backdropFilter: "blur(8px)",
               }}
@@ -244,14 +246,14 @@ const AssetVisualFrame: React.FC<{
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: px(10),
+                  gap: s(vf.floatingCaptionInnerGap),
                   minWidth: 0,
                 }}
               >
                 <span
                   style={{
-                    width: px(7),
-                    height: px(7),
+                    width: s(vf.floatingCaptionDotSize),
+                    height: s(vf.floatingCaptionDotSize),
                     borderRadius: "50%",
                     backgroundColor: theme.accentPositive,
                     flexShrink: 0,
@@ -260,8 +262,8 @@ const AssetVisualFrame: React.FC<{
                 {caption && (
                   <FitText
                     text={caption}
-                    baseFontSize={Math.round((isPortrait ? 22 : 18) * scale)}
-                    maxWeightedLength={28}
+                    baseFontSize={s(vf.floatingCaptionFontSize)}
+                    maxWeightedLength={vf.floatingCaptionMaxWeightedLength}
                     maxLines={1}
                     fontFamily={theme.fontMono}
                     color={theme.textHeading}
@@ -272,7 +274,7 @@ const AssetVisualFrame: React.FC<{
                 <span
                   style={{
                     fontFamily: theme.fontMono,
-                    fontSize: Math.round(16 * scale),
+                    fontSize: s(vf.floatingCaptionTagFontSize),
                     color: theme.accentPrimaryLight,
                     whiteSpace: "nowrap",
                     flexShrink: 0,
@@ -301,9 +303,10 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
   totalScenes,
   deckTitle,
 }) => {
-  const isPortrait = height > width;
-  const scale = Math.min(width, height) / 1080;
-  const px = (htmlPx: number) => Math.round(htmlPx * 1.5 * scale);
+  const { isPortrait, scale, s } = createSceneMetrics(width, height);
+  const st = theme.sceneTheme.MediaScene;
+  const ptTheme = st.points;
+  const snTheme = st.splitNarrative;
 
   const assetReq = assets?.find((a) => a.id === content.assetId);
   const resolved = resolvedAssets[content.assetId];
@@ -328,7 +331,7 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: Math.round((isPortrait ? 18 : 20) * scale),
+        gap: s(ptTheme.listGap),
       }}
     >
       {content.points.map((pt, idx) => {
@@ -344,24 +347,24 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
               style={{
                 display: "flex",
                 alignItems: "flex-start",
-                gap: px(16),
-                padding: `${px(6)}px ${px(8)}px`,
-                borderRadius: px(12),
+                gap: s(ptTheme.rowGap),
+                padding: `${s(ptTheme.rowPaddingY)}px ${s(ptTheme.rowPaddingX)}px`,
+                borderRadius: s(ptTheme.rowRadius),
               }}
             >
               <div
                 style={{
-                  marginTop: px(3),
-                  width: px(28),
-                  height: px(28),
-                  borderRadius: px(8),
+                  marginTop: s(ptTheme.badgeMarginTop),
+                  width: s(ptTheme.badgeSize),
+                  height: s(ptTheme.badgeSize),
+                  borderRadius: s(ptTheme.badgeRadius),
                   backgroundColor: badgeAccent.bg,
                   border: `1px solid ${badgeAccent.border}`,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   fontFamily: theme.fontMono,
-                  fontSize: Math.round((isPortrait ? 20 : 18) * scale),
+                  fontSize: s(ptTheme.badgeFontSize),
                   fontWeight: 700,
                   color: badgeAccent.color,
                   flexShrink: 0,
@@ -374,9 +377,9 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
                 {pt.title && (
                   <FitText
                     text={pt.title}
-                    baseFontSize={Math.round((isPortrait ? 30 : 25) * scale)}
-                    maxWeightedLength={18}
-                    maxLines={1}
+                    baseFontSize={s(ptTheme.titleFontSize)}
+                    maxWeightedLength={ptTheme.titleMaxWeightedLength}
+                    maxLines={ptTheme.titleMaxLines}
                     fontWeight={700}
                     fontFamily={theme.fontDisplay}
                     color={theme.textHeading}
@@ -387,18 +390,18 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
                 )}
                 <FitText
                   text={pt.text}
-                  baseFontSize={Math.round(
-                    (pt.title ? (isPortrait ? 25 : 21) : isPortrait ? 30 : 26) * scale,
+                  baseFontSize={s(
+                    pt.title ? ptTheme.textFontSizeWithTitle : ptTheme.textFontSizeWithoutTitle,
                   )}
-                  maxWeightedLength={26}
-                  maxLines={3}
-                  lineHeight={1.55}
+                  maxWeightedLength={ptTheme.textMaxWeightedLength}
+                  maxLines={ptTheme.textMaxLines}
+                  lineHeight={ptTheme.textLineHeight}
                   fontWeight={pt.title ? 400 : 500}
                   color={pt.title ? theme.textSecondary : theme.textPrimary}
                   emphasis={pt.emphasis}
                   cues={cues}
                   theme={theme}
-                  style={pt.title ? { marginTop: px(4) } : undefined}
+                  style={pt.title ? { marginTop: s(ptTheme.textMarginTopWithTitle) } : undefined}
                 />
               </div>
             </EmphasisWrapper>
@@ -417,25 +420,33 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
         minHeight: 0,
       }}
     >
-      <div style={{ marginBottom: px(content.subtitle ? 14 : 26) }}>
+      <div
+        style={{
+          marginBottom: s(
+            content.subtitle
+              ? snTheme.headerMarginBottomWithSubtitle
+              : snTheme.headerMarginBottomWithoutSubtitle,
+          ),
+        }}
+      >
         <FitText
           text={content.title}
-          baseFontSize={Math.round(52 * scale)}
-          maxWeightedLength={20}
-          maxLines={2}
-          lineHeight={1.18}
-          fontWeight={800}
+          baseFontSize={s(snTheme.titleFontSize)}
+          maxWeightedLength={snTheme.titleMaxWeightedLength}
+          maxLines={snTheme.titleMaxLines}
+          lineHeight={snTheme.titleLineHeight}
+          fontWeight={snTheme.titleFontWeight}
           fontFamily={theme.fontDisplay}
           color={theme.textHeading}
         />
         {content.titleAccent && (
           <FitText
             text={content.titleAccent}
-            baseFontSize={Math.round(52 * scale)}
-            maxWeightedLength={16}
-            maxLines={1}
-            lineHeight={1.18}
-            fontWeight={800}
+            baseFontSize={s(snTheme.titleAccentFontSize)}
+            maxWeightedLength={snTheme.titleAccentMaxWeightedLength}
+            maxLines={snTheme.titleAccentMaxLines}
+            lineHeight={snTheme.titleAccentLineHeight}
+            fontWeight={snTheme.titleFontWeight}
             fontFamily={theme.fontDisplay}
             color={theme.accentPrimaryLight}
           />
@@ -445,12 +456,12 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
       {content.subtitle && (
         <FitText
           text={content.subtitle}
-          baseFontSize={Math.round(24 * scale)}
-          maxWeightedLength={48}
-          maxLines={3}
-          lineHeight={1.55}
+          baseFontSize={s(snTheme.subtitleFontSize)}
+          maxWeightedLength={snTheme.subtitleMaxWeightedLength}
+          maxLines={snTheme.subtitleMaxLines}
+          lineHeight={snTheme.subtitleLineHeight}
           color={theme.textSecondary}
-          style={{ marginBottom: px(28) }}
+          style={{ marginBottom: s(snTheme.subtitleMarginBottom) }}
         />
       )}
 
@@ -489,8 +500,8 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
             style={{
               flex: 1,
               display: "grid",
-              gridTemplateRows: "minmax(0, 1.15fr) auto",
-              gap: Math.round(22 * scale),
+              gridTemplateRows: st.layout.heroRows,
+              gap: s(st.layout.heroGap),
               minHeight: 0,
             }}
           >
@@ -505,9 +516,9 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
             display: "grid",
             gridTemplateColumns:
               content.layout === "split-left-text"
-                ? "5fr 7fr"
-                : "7fr 5fr",
-            gap: px(38),
+                ? st.layout.splitLeftColumns
+                : st.layout.splitRightColumns,
+            gap: s(st.layout.splitGap),
             alignItems: "center",
             minHeight: 0,
           }}
