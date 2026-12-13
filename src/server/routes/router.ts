@@ -16,7 +16,11 @@ import {
   handleRetryProject,
   handleRewriteScene,
 } from "./pipeline";
-import { handlePreviewDraft, handlePreviewProjectScene } from "./preview";
+import {
+  handlePreviewDraft,
+  handlePreviewProjectDeck,
+  handlePreviewProjectScene,
+} from "./preview";
 import {
   handleCreateProject,
   handleCreateProjectScene,
@@ -167,6 +171,16 @@ export async function handleApiRequest(
       return await handlePatchProjectDraft(
         ctx,
         decodeURIComponent(match[1]!),
+        req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/preview$/.exec(pathname);
+    if (match && (method === "GET" || method === "POST")) {
+      return await handlePreviewProjectDeck(
+        ctx,
+        decodeURIComponent(match[1]!),
+        url,
         req,
       );
     }

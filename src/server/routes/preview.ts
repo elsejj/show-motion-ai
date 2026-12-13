@@ -1,15 +1,14 @@
 import { mockHydrate } from "../../shared/hydration/mock-hydrator";
 import { draftIRSchema, draftSceneSchema } from "../../shared/ir/schemas";
-import type { DraftIR, DraftScene } from "../../shared/ir/types";
+import type { DraftIR, DraftScene, FinalIR } from "../../shared/ir/types";
 import { validateDraftIR } from "../../shared/validator/validate";
 import type { AppContext } from "../app-context";
-import type { PreviewFrameMode } from "../services/render-service";
+import {
+  parsePreviewFrameMode,
+  PreviewArgumentError,
+  type PreviewFrameMode,
+} from "../services/render-service";
 import { resolveLocalAssetsForPreview } from "../services/scene-hydrator";
-
-function parseFrameMode(raw: string | null | undefined): PreviewFrameMode {
-  if (raw === "start" || raw === "mid" || raw === "end") return raw;
-  return "end";
-}
 
 function parseOptionalBool(val: unknown): boolean | undefined {
   if (typeof val === "boolean") return val;
@@ -29,7 +28,7 @@ function parseOptionalInt(val: unknown): number | undefined {
   return undefined;
 }
 
-function formatPreviewResponse(input: {
+function formatSinglePreviewResponse(input: {
   format: string;
   still: {
     pngBytes: Uint8Array;
@@ -79,6 +78,95 @@ function formatPreviewResponse(input: {
   });
 }
 
+function formatDeckPreviewResponse(input: {
+  format: string;
+  finalIR: FinalIR;
+  deckPreview: {
+    thumbnails: Array<{
+      pngBytes: Uint8Array;
+      sceneId: string;
+      sceneIndex: number;
+      type: string;
+      frame: number;
+      durationInFrames: number;
+      durationSec: number;
+      width: number;
+      height: number;
+      hydrationState: "real" | "mock";
+    }>;
+    sheetPngBytes?: Uint8Array;
+    sheetWidth?: number;
+    sheetHeight?: number;
+    columns: number;
+    rows: number;
+  };
+  valid: boolean;
+  issues: unknown[];
+}): Response {
+  const { format, finalIR, deckPreview, valid, issues } = input;
+  const totalDurationSec =
+    Math.round(
+      (finalIR.meta.totalDurationInFrames / Math.max(1, finalIR.meta.fps)) * 10,
+    ) / 10;
+
+  if (format === "json") {
+    return Response.json({
+      mimeType: "image/png",
+      sceneCount: deckPreview.thumbnails.length,
+      totalDurationInFrames: finalIR.meta.totalDurationInFrames,
+      totalDurationSec,
+      columns: deckPreview.columns,
+      rows: deckPreview.rows,
+      ...(deckPreview.sheetPngBytes
+        ? {
+            sheetImageBase64: Buffer.from(deckPreview.sheetPngBytes).toString(
+              "base64",
+            ),
+            sheetWidth: deckPreview.sheetWidth,
+            sheetHeight: deckPreview.sheetHeight,
+          }
+        : {}),
+      scenes: deckPreview.thumbnails.map((t) => ({
+        sceneId: t.sceneId,
+        sceneIndex: t.sceneIndex,
+        type: t.type,
+        frame: t.frame,
+        durationInFrames: t.durationInFrames,
+        durationSec: t.durationSec,
+        width: t.width,
+        height: t.height,
+        hydrationState: t.hydrationState,
+        imageBase64: Buffer.from(t.pngBytes).toString("base64"),
+      })),
+      valid,
+      issues,
+    });
+  }
+
+  if (!deckPreview.sheetPngBytes) {
+    return Response.json(
+      { error: "Contact sheet PNG was not generated" },
+      { status: 500 },
+    );
+  }
+
+  return new Response(new Uint8Array(deckPreview.sheetPngBytes), {
+    status: 200,
+    headers: {
+      "Content-Type": "image/png",
+      "Cache-Control": "no-store",
+      "X-Scene-Count": String(deckPreview.thumbnails.length),
+      "X-Columns": String(deckPreview.columns),
+      "X-Rows": String(deckPreview.rows),
+      "X-Width": String(deckPreview.sheetWidth ?? 0),
+      "X-Height": String(deckPreview.sheetHeight ?? 0),
+      "X-Total-Duration-Sec": String(totalDurationSec),
+      "X-Validation-Valid": String(valid),
+      "X-Validation-Issues-Count": String(issues.length),
+    },
+  });
+}
+
 export async function handlePreviewDraft(
   ctx: AppContext,
   url: URL,
@@ -116,6 +204,23 @@ export async function handlePreviewDraft(
   const draftIR = structural.data as DraftIR;
   const validation = validateDraftIR(draftIR);
 
+  let frameMode: PreviewFrameMode;
+  try {
+    frameMode = parsePreviewFrameMode(
+      (typeof rawBody.frameMode === "string" ? rawBody.frameMode : undefined) ??
+        url.searchParams.get("frameMode"),
+    );
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Invalid frameMode" },
+      { status: 400 },
+    );
+  }
+
+  const all =
+    parseOptionalBool(rawBody.all) ??
+    parseOptionalBool(url.searchParams.get("all")) ??
+    false;
   const sceneId =
     (typeof rawBody.sceneId === "string" ? rawBody.sceneId : undefined) ??
     url.searchParams.get("sceneId") ??
@@ -123,10 +228,6 @@ export async function handlePreviewDraft(
   const sceneIndex =
     parseOptionalInt(rawBody.sceneIndex) ??
     parseOptionalInt(url.searchParams.get("sceneIndex"));
-  const frameMode = parseFrameMode(
-    (typeof rawBody.frameMode === "string" ? rawBody.frameMode : undefined) ??
-      url.searchParams.get("frameMode"),
-  );
   const frame =
     parseOptionalInt(rawBody.frame) ??
     parseOptionalInt(url.searchParams.get("frame"));
@@ -135,10 +236,21 @@ export async function handlePreviewDraft(
     parseOptionalBool(rawBody.captions) ??
     parseOptionalBool(url.searchParams.get("showCaptions")) ??
     parseOptionalBool(url.searchParams.get("captions"));
+  const thumbWidth =
+    parseOptionalInt(rawBody.thumbWidth) ??
+    parseOptionalInt(url.searchParams.get("thumbWidth")) ??
+    480;
+  const columns =
+    parseOptionalInt(rawBody.columns) ??
+    parseOptionalInt(url.searchParams.get("columns"));
   const format =
     (typeof rawBody.format === "string" ? rawBody.format : undefined) ??
     url.searchParams.get("format") ??
-    "png";
+    (all ? "sheet" : "png");
+  const includeSheet =
+    parseOptionalBool(rawBody.includeSheet) ??
+    parseOptionalBool(url.searchParams.get("includeSheet")) ??
+    format !== "json";
 
   let finalIR = mockHydrate(draftIR);
 
@@ -163,6 +275,25 @@ export async function handlePreviewDraft(
   }
 
   try {
+    if (all) {
+      const deckPreview = await ctx.renderService.renderDeckPreview({
+        finalIR,
+        frameMode,
+        frame,
+        previewShowCaptions: showCaptions,
+        thumbWidth,
+        columns,
+        includeSheet,
+      });
+      return formatDeckPreviewResponse({
+        format,
+        finalIR,
+        deckPreview,
+        valid: validation.valid,
+        issues: validation.issues,
+      });
+    }
+
     const still = await ctx.renderService.renderSceneStill({
       finalIR,
       sceneId,
@@ -171,7 +302,7 @@ export async function handlePreviewDraft(
       frame,
       previewShowCaptions: showCaptions,
     });
-    return formatPreviewResponse({
+    return formatSinglePreviewResponse({
       format,
       still,
       valid: validation.valid,
@@ -179,7 +310,147 @@ export async function handlePreviewDraft(
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const status = /not found|out of bounds/i.test(message) ? 404 : 500;
+    const status =
+      err instanceof PreviewArgumentError
+        ? 400
+        : /not found|out of bounds/i.test(message)
+          ? 404
+          : 500;
+    return Response.json({ error: message }, { status });
+  }
+}
+
+export async function handlePreviewProjectDeck(
+  ctx: AppContext,
+  idOrSlug: string,
+  url: URL,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  let body: Record<string, unknown> = {};
+  if (req.method.toUpperCase() === "POST") {
+    const raw = await req.text();
+    if (raw.trim().length > 0) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          body = parsed as Record<string, unknown>;
+        } else {
+          return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+        }
+      } catch {
+        return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+      }
+    }
+  }
+
+  let candidateDraft: DraftIR = draftRead.draftIR;
+  if ("draftIR" in body && body.draftIR !== undefined) {
+    const parsedDraft = draftIRSchema.safeParse(body.draftIR);
+    if (!parsedDraft.success) {
+      return Response.json(
+        {
+          error: "DraftIR structural schema validation failed",
+          issues: parsedDraft.error.issues.map((iss) => ({
+            code: "E_SCHEMA",
+            fieldPath: iss.path.join(".") || "root",
+            message: iss.message,
+          })),
+        },
+        { status: 400 },
+      );
+    }
+    candidateDraft = parsedDraft.data as DraftIR;
+  }
+
+  const validation = validateDraftIR(candidateDraft);
+
+  let frameMode: PreviewFrameMode;
+  try {
+    frameMode = parsePreviewFrameMode(
+      (typeof body.frameMode === "string" ? body.frameMode : undefined) ??
+        url.searchParams.get("frameMode"),
+    );
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Invalid frameMode" },
+      { status: 400 },
+    );
+  }
+
+  const frame =
+    parseOptionalInt(body.frame) ??
+    parseOptionalInt(url.searchParams.get("frame"));
+  const showCaptions =
+    parseOptionalBool(body.showCaptions) ??
+    parseOptionalBool(body.captions) ??
+    parseOptionalBool(url.searchParams.get("showCaptions")) ??
+    parseOptionalBool(url.searchParams.get("captions"));
+  const hydratedMode =
+    (typeof body.hydrated === "string" ? body.hydrated : undefined) ??
+    url.searchParams.get("hydrated") ??
+    "auto";
+  const thumbWidth =
+    parseOptionalInt(body.thumbWidth) ??
+    parseOptionalInt(url.searchParams.get("thumbWidth")) ??
+    480;
+  const columns =
+    parseOptionalInt(body.columns) ??
+    parseOptionalInt(url.searchParams.get("columns"));
+  const format =
+    (typeof body.format === "string" ? body.format : undefined) ??
+    url.searchParams.get("format") ??
+    "sheet";
+  const includeSheet =
+    parseOptionalBool(body.includeSheet) ??
+    parseOptionalBool(url.searchParams.get("includeSheet")) ??
+    format !== "json";
+
+  const hydratedScenes =
+    hydratedMode === "mock"
+      ? undefined
+      : await ctx.workspace.readHydratedScenes(project.slug);
+
+  let finalIR = mockHydrate(candidateDraft, hydratedScenes);
+  finalIR = await resolveLocalAssetsForPreview(
+    {
+      workspace: ctx.workspace,
+      storage: ctx.storage,
+      uploadRepo: ctx.uploadRepo,
+    },
+    project.slug,
+    finalIR,
+  );
+
+  try {
+    const deckPreview = await ctx.renderService.renderDeckPreview({
+      finalIR,
+      frameMode,
+      frame,
+      previewShowCaptions: showCaptions,
+      thumbWidth,
+      columns,
+      includeSheet,
+    });
+    return formatDeckPreviewResponse({
+      format,
+      finalIR,
+      deckPreview,
+      valid: validation.valid,
+      issues: validation.issues,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const status = err instanceof PreviewArgumentError ? 400 : 500;
     return Response.json({ error: message }, { status });
   }
 }
@@ -277,10 +548,19 @@ export async function handlePreviewProjectScene(
 
   const validation = validateDraftIR(candidateDraft);
 
-  const frameMode = parseFrameMode(
-    (typeof body.frameMode === "string" ? body.frameMode : undefined) ??
-      url.searchParams.get("frameMode"),
-  );
+  let frameMode: PreviewFrameMode;
+  try {
+    frameMode = parsePreviewFrameMode(
+      (typeof body.frameMode === "string" ? body.frameMode : undefined) ??
+        url.searchParams.get("frameMode"),
+    );
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Invalid frameMode" },
+      { status: 400 },
+    );
+  }
+
   const frame =
     parseOptionalInt(body.frame) ??
     parseOptionalInt(url.searchParams.get("frame"));
@@ -314,19 +594,25 @@ export async function handlePreviewProjectScene(
     finalIR,
   );
 
-  const still = await ctx.renderService.renderSceneStill({
-    finalIR,
-    sceneId,
-    sceneIndex: targetIndex,
-    frameMode,
-    frame,
-    previewShowCaptions: showCaptions,
-  });
+  try {
+    const still = await ctx.renderService.renderSceneStill({
+      finalIR,
+      sceneId,
+      sceneIndex: targetIndex,
+      frameMode,
+      frame,
+      previewShowCaptions: showCaptions,
+    });
 
-  return formatPreviewResponse({
-    format,
-    still,
-    valid: validation.valid,
-    issues: validation.issues,
-  });
+    return formatSinglePreviewResponse({
+      format,
+      still,
+      valid: validation.valid,
+      issues: validation.issues,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const status = err instanceof PreviewArgumentError ? 400 : 500;
+    return Response.json({ error: message }, { status });
+  }
 }

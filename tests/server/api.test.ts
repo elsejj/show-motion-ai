@@ -8,9 +8,14 @@ import {
   DEFAULT_PORT_MAX,
   loadConfig,
 } from "../../src/server/config";
+import {
+  parsePreviewFrameMode,
+  resolvePreviewLocalFrame,
+} from "../../src/server/services/render-service";
 import { startServer } from "../../src/server/server";
 import { createSolidPng, probeImageDimensions } from "../../src/server/utils/image-probe";
 import { createZipArchive } from "../../src/server/utils/zip";
+import { mockHydrate } from "../../src/shared/hydration/mock-hydrator";
 import {
   createDefaultMeta,
   createDefaultScene,
@@ -1274,7 +1279,101 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     );
     expect(decodedProjectPng.byteLength).toBeGreaterThan(5_000);
 
+    // 5. Extended frameMode (afterReveal:<k>, pct:<0..100>, invalid -> 400) & whole-deck Contact Sheet
+    const afterRevealRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s2_media/preview?format=json&frameMode=afterReveal:0`,
+    );
+    expect(afterRevealRes.status).toBe(200);
+    const afterRevealJson = (await afterRevealRes.json()) as { frame: number };
+    expect(afterRevealJson.frame).toBeGreaterThanOrEqual(6);
+
+    const pctRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s2_media/preview?format=json&frameMode=pct:50`,
+    );
+    expect(pctRes.status).toBe(200);
+
+    const badModeRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s2_media/preview?frameMode=bogus`,
+    );
+    expect(badModeRes.status).toBe(400);
+
+    const outOfRangeRevealRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/scenes/s1_cover/preview?frameMode=afterReveal:99`,
+    );
+    expect(outOfRangeRevealRes.status).toBe(400);
+
+    // Whole-deck Contact Sheet PNG via GET /api/projects/:id/preview
+    const sheetRes = await fetch(
+      `${base}/api/projects/fixed-slug-deck/preview?thumbWidth=320&columns=2`,
+    );
+    expect(sheetRes.status).toBe(200);
+    expect(sheetRes.headers.get("Content-Type")).toBe("image/png");
+    expect(sheetRes.headers.get("X-Scene-Count")).toBe("2");
+    expect(sheetRes.headers.get("X-Columns")).toBe("2");
+    expect(sheetRes.headers.get("X-Rows")).toBe("1");
+    const sheetBytes = new Uint8Array(await sheetRes.arrayBuffer());
+    const sheetDims = probeImageDimensions(sheetBytes, "image/png");
+    expect(sheetDims.width).toBeGreaterThan(640);
+    expect(sheetDims.height).toBeGreaterThan(180);
+
+    // Whole-deck batch JSON via POST /api/preview?all=true&format=json
+    const batchDraftRes = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        all: true,
+        format: "json",
+        thumbWidth: 320,
+        frameMode: "progress:0.75",
+        draftIR: {
+          schemaVersion: "1.0",
+          meta: createDefaultMeta({ title: "Batch Sheet", width: 1280, height: 720 }),
+          scenes: [
+            createDefaultScene("cover", "b1_cover"),
+            createDefaultScene("statement", "b2_stmt"),
+          ],
+        },
+      }),
+    });
+    expect(batchDraftRes.status).toBe(200);
+    const batchJson = (await batchDraftRes.json()) as {
+      sceneCount: number;
+      scenes: Array<{ sceneId: string; width: number; height: number; imageBase64: string }>;
+    };
+    expect(batchJson.sceneCount).toBe(2);
+    expect(batchJson.scenes[0]?.width).toBe(320);
+    expect(batchJson.scenes[0]?.height).toBe(180);
+    expect(batchJson.scenes[1]?.sceneId).toBe("b2_stmt");
+
     // Ensure temp workspace still exists cleanly
     expect(dir.length).toBeGreaterThan(0);
   }, 120_000);
+
+  test("parsePreviewFrameMode and resolvePreviewLocalFrame handle afterReveal, pct, progress, and invalid inputs", () => {
+    expect(parsePreviewFrameMode(undefined)).toBe("end");
+    expect(parsePreviewFrameMode("afterReveal:2")).toBe("afterReveal:2");
+    expect(parsePreviewFrameMode("pct:45")).toBe("pct:45");
+    expect(parsePreviewFrameMode("progress:0.5")).toBe("progress:0.5");
+    expect(() => parsePreviewFrameMode("unknown")).toThrow();
+    expect(() => parsePreviewFrameMode("pct:120")).toThrow();
+    expect(() => parsePreviewFrameMode("afterReveal:-1")).toThrow();
+
+    const finalIR = mockHydrate({
+      schemaVersion: "1.0",
+      meta: createDefaultMeta({ title: "Frame Math" }),
+      scenes: [createDefaultScene("steps", "s_steps")],
+    });
+    const scene = finalIR.scenes[0]!;
+    expect(scene.cues.length).toBeGreaterThanOrEqual(2);
+    const f0 = resolvePreviewLocalFrame(scene, "afterReveal:0", undefined, 30);
+    const f1 = resolvePreviewLocalFrame(scene, "afterReveal:1", undefined, 30);
+    expect(f0).toBeGreaterThanOrEqual(scene.cues[0]!.frame);
+    expect(f0).toBeLessThan(scene.cues[1]!.frame);
+    expect(f1).toBeGreaterThanOrEqual(scene.cues[1]!.frame);
+
+    const p0 = resolvePreviewLocalFrame(scene, "pct:0", undefined, 30);
+    const p100 = resolvePreviewLocalFrame(scene, "pct:100", undefined, 30);
+    expect(p0).toBe(scene.audio.leadInFrames);
+    expect(p100).toBe(scene.durationInFrames - scene.audio.tailPaddingFrames - 1);
+  });
 });

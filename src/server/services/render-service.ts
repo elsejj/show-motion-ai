@@ -107,12 +107,62 @@ export function rewriteMediaUrlsForRender(
   };
 }
 
-export type PreviewFrameMode = "start" | "mid" | "end";
+export type PreviewFrameMode =
+  | "start"
+  | "mid"
+  | "end"
+  | `afterReveal:${number}`
+  | `pct:${number}`
+  | `progress:${number}`;
+
+export class PreviewArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PreviewArgumentError";
+  }
+}
+
+export function parsePreviewFrameMode(
+  raw: string | null | undefined,
+): PreviewFrameMode {
+  if (raw === undefined || raw === null || raw.trim() === "") {
+    return "end";
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "start" || trimmed === "mid" || trimmed === "end") {
+    return trimmed;
+  }
+  const revealMatch = /^afterReveal:(\d+)$/.exec(trimmed);
+  if (revealMatch) {
+    const idx = Number.parseInt(revealMatch[1]!, 10);
+    if (Number.isSafeInteger(idx) && idx >= 0) {
+      return `afterReveal:${idx}`;
+    }
+  }
+  const pctMatch = /^pct:(\d+(?:\.\d+)?)$/.exec(trimmed);
+  if (pctMatch) {
+    const pct = Number(pctMatch[1]!);
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+      return `pct:${pct}`;
+    }
+  }
+  const progressMatch = /^progress:(\d+(?:\.\d+)?)$/.exec(trimmed);
+  if (progressMatch) {
+    const prog = Number(progressMatch[1]!);
+    if (Number.isFinite(prog) && prog >= 0 && prog <= 1) {
+      return `progress:${prog}`;
+    }
+  }
+  throw new PreviewArgumentError(
+    `Invalid frameMode "${raw}". Expected "start", "mid", "end", "afterReveal:<0-based-index>", "pct:<0..100>", or "progress:<0..1>"`,
+  );
+}
 
 export function resolvePreviewLocalFrame(
   scene: FinalIR["scenes"][number],
   frameMode: PreviewFrameMode = "end",
   explicitFrame?: number,
+  fps = 30,
 ): number {
   const maxLocalFrame = Math.max(0, scene.durationInFrames - 1);
   if (explicitFrame !== undefined && Number.isFinite(explicitFrame)) {
@@ -130,6 +180,45 @@ export function resolvePreviewLocalFrame(
       ),
     );
   }
+  if (frameMode.startsWith("afterReveal:")) {
+    const k = Number.parseInt(frameMode.slice("afterReveal:".length), 10);
+    if (!Number.isInteger(k) || k < 0 || k >= scene.cues.length) {
+      throw new PreviewArgumentError(
+        `Scene "${scene.id}" has ${scene.cues.length} cue(s); frameMode "${frameMode}" is out of range`,
+      );
+    }
+    const cue = scene.cues[k]!;
+    const nextLaterCue = scene.cues.find(
+      (c, idx) => idx > k && c.frame > cue.frame,
+    );
+    const settleFrames = Math.max(1, Math.round(0.4 * Math.max(1, fps)));
+    const activeEnd = Math.max(
+      0,
+      Math.min(
+        maxLocalFrame,
+        scene.durationInFrames - scene.audio.tailPaddingFrames - 1,
+      ),
+    );
+    const upperBound = nextLaterCue
+      ? Math.max(cue.frame, Math.min(maxLocalFrame, nextLaterCue.frame - 1))
+      : Math.max(cue.frame, activeEnd);
+    return Math.max(0, Math.min(upperBound, cue.frame + settleFrames));
+  }
+  if (frameMode.startsWith("pct:") || frameMode.startsWith("progress:")) {
+    const rawVal = frameMode.startsWith("pct:")
+      ? Number(frameMode.slice("pct:".length)) / 100
+      : Number(frameMode.slice("progress:".length));
+    const ratio = Math.max(0, Math.min(1, Number.isFinite(rawVal) ? rawVal : 1));
+    const activeStart = Math.min(maxLocalFrame, scene.audio.leadInFrames);
+    const activeEnd = Math.max(
+      activeStart,
+      Math.min(
+        maxLocalFrame,
+        scene.durationInFrames - scene.audio.tailPaddingFrames - 1,
+      ),
+    );
+    return Math.round(activeStart + ratio * (activeEnd - activeStart));
+  }
   // "end": right before tail padding / outgoing transition so all cues and charts are complete
   return Math.max(
     0,
@@ -138,6 +227,105 @@ export function resolvePreviewLocalFrame(
       scene.durationInFrames - scene.audio.tailPaddingFrames - 1,
     ),
   );
+}
+
+function escapeDrawtext(text: string): string {
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/:/g, "\\:")
+    .replace(/'/g, "\\'")
+    .replace(/%/g, "\\%")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]");
+}
+
+async function composeContactSheetWithFfmpeg(input: {
+  tilePaths: string[];
+  labels: string[];
+  thumbWidth: number;
+  thumbHeight: number;
+  columns: number;
+  outputPath: string;
+}): Promise<{ width: number; height: number; rows: number }> {
+  const { tilePaths, labels, thumbWidth, thumbHeight, columns, outputPath } =
+    input;
+  const count = tilePaths.length;
+  const cols = Math.max(1, Math.min(columns, count));
+  const rows = Math.ceil(count / cols);
+  const padX = 8;
+  const padY = 8;
+  const headerH = Math.max(24, Math.min(34, Math.round(thumbWidth * 0.06)));
+  const fontSize = Math.max(12, Math.min(18, Math.round(headerH * 0.56)));
+  const cellW = thumbWidth + padX * 2;
+  const cellH = thumbHeight + headerH + padY * 2;
+
+  const runFfmpeg = async (withText: boolean) => {
+    const args: string[] = ["-y"];
+    for (const tp of tilePaths) {
+      args.push("-i", tp);
+    }
+
+    const filterParts: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const baseChain = `[${i}:v]scale=${thumbWidth}:${thumbHeight},pad=${cellW}:${cellH}:${padX}:${headerH + padY}:color=0x0b1220`;
+      if (withText) {
+        const safeLabel = escapeDrawtext(labels[i] ?? `#${i + 1}`);
+        filterParts.push(
+          `${baseChain},drawtext=text='${safeLabel}':fontcolor=0xe2e8f0:fontsize=${fontSize}:x=${padX + 4}:y=${padY + 4}[c${i}]`,
+        );
+      } else {
+        filterParts.push(`${baseChain}[c${i}]`);
+      }
+    }
+
+    if (count === 1) {
+      filterParts.push("[c0]null[out]");
+    } else {
+      const inputs = Array.from({ length: count }, (_, i) => `[c${i}]`).join("");
+      const layout = Array.from({ length: count }, (_, i) => {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        return `${c * cellW}_${r * cellH}`;
+      }).join("|");
+      filterParts.push(
+        `${inputs}xstack=inputs=${count}:layout=${layout}:fill=0x0b1220[out]`,
+      );
+    }
+
+    args.push(
+      "-filter_complex",
+      filterParts.join(";"),
+      "-map",
+      "[out]",
+      "-frames:v",
+      "1",
+      outputPath,
+    );
+
+    const proc = Bun.spawn(["ffmpeg", ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stderr, exitCode] = await Promise.all([
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    if (exitCode !== 0) {
+      throw new Error(`ffmpeg contact sheet failed (${exitCode}): ${stderr}`);
+    }
+  };
+
+  try {
+    await runFfmpeg(true);
+  } catch {
+    await runFfmpeg(false);
+  }
+
+  return {
+    width: cols * cellW,
+    height: rows * cellH,
+    rows,
+  };
 }
 
 export class RenderService {
@@ -253,7 +441,12 @@ export class RenderService {
       );
     }
 
-    const localFrame = resolvePreviewLocalFrame(targetScene, frameMode, frame);
+    const localFrame = resolvePreviewLocalFrame(
+      targetScene,
+      frameMode,
+      frame,
+      finalIR.meta.fps,
+    );
     const previewShowCaptions =
       input.previewShowCaptions ?? finalIR.meta.burnCaptions;
 
@@ -347,6 +540,219 @@ export class RenderService {
     } finally {
       loopbackServer.stop(true);
       await rm(tmpOut, { force: true }).catch(() => undefined);
+    }
+  }
+
+  async renderDeckPreview(input: {
+    finalIR: FinalIR;
+    frameMode?: PreviewFrameMode;
+    frame?: number;
+    previewShowCaptions?: boolean;
+    thumbWidth?: number;
+    columns?: number;
+    includeSheet?: boolean;
+  }): Promise<{
+    thumbnails: Array<{
+      pngBytes: Uint8Array;
+      sceneId: string;
+      sceneIndex: number;
+      type: string;
+      frame: number;
+      durationInFrames: number;
+      durationSec: number;
+      width: number;
+      height: number;
+      hydrationState: "real" | "mock";
+    }>;
+    sheetPngBytes?: Uint8Array;
+    sheetWidth?: number;
+    sheetHeight?: number;
+    columns: number;
+    rows: number;
+  }> {
+    const {
+      finalIR,
+      frameMode = "end",
+      frame,
+      thumbWidth = 480,
+      includeSheet = true,
+    } = input;
+
+    const clampedThumbWidth = Math.max(
+      160,
+      Math.min(finalIR.meta.width, Math.floor(thumbWidth)),
+    );
+    const scale = Math.max(
+      0.1,
+      Math.min(1, clampedThumbWidth / Math.max(1, finalIR.meta.width)),
+    );
+    const actualThumbW = Math.max(1, Math.round(finalIR.meta.width * scale));
+    const actualThumbH = Math.max(1, Math.round(finalIR.meta.height * scale));
+    const columns = Math.max(
+      1,
+      Math.min(
+        8,
+        Math.floor(input.columns ?? Math.min(4, Math.max(1, finalIR.scenes.length))),
+      ),
+    );
+    const previewShowCaptions =
+      input.previewShowCaptions ?? finalIR.meta.burnCaptions;
+
+    // Resolve all target frames upfront so any out-of-range afterReveal fails fast before browser work
+    const resolvedFrames = finalIR.scenes.map((scene) =>
+      resolvePreviewLocalFrame(scene, frameMode, frame, finalIR.meta.fps),
+    );
+
+    const serveUrl = await this.ensureRemotionBundle();
+    const loopbackServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (req) => {
+        const url = new URL(req.url);
+        if (url.pathname.startsWith("/api/media/")) {
+          const relPath = url.pathname.slice("/api/media/".length);
+          return serveSafeMediaRequest(this.workspace, relPath, req);
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+
+    const tmpDir = path.join(os.tmpdir(), `ppt2vid-sheet-${crypto.randomUUID()}`);
+    await mkdir(tmpDir, { recursive: true });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${loopbackServer.port}`;
+      const renderFullIR = rewriteMediaUrlsForRender(finalIR, baseUrl);
+      const tilePaths: string[] = [];
+      const labels: string[] = [];
+      const thumbnails: Array<{
+        pngBytes: Uint8Array;
+        sceneId: string;
+        sceneIndex: number;
+        type: string;
+        frame: number;
+        durationInFrames: number;
+        durationSec: number;
+        width: number;
+        height: number;
+        hydrationState: "real" | "mock";
+      }> = [];
+
+      const renderSceneTile = async (idx: number) => {
+        const scene = renderFullIR.scenes[idx]!;
+        const localFrame = resolvedFrames[idx]!;
+        const singleSceneIR: FinalIR = {
+          ...renderFullIR,
+          meta: {
+            ...renderFullIR.meta,
+            totalDurationInFrames: Math.max(1, scene.durationInFrames),
+            isMock: scene.hydrationState === "mock",
+          },
+          scenes: [
+            {
+              ...scene,
+              startFrame: 0,
+              transitionDurationFrames: 0,
+            },
+          ],
+        };
+        const inputProps = {
+          ir: singleSceneIR,
+          previewShowCaptions,
+          sceneIndexOverride: idx,
+          totalScenesOverride: renderFullIR.scenes.length,
+        };
+        const outPath = path.join(
+          tmpDir,
+          `tile_${String(idx).padStart(3, "0")}.png`,
+        );
+
+        const attempt = async () => {
+          const browser = await this.getOrCreateBrowser();
+          const composition = await selectComposition({
+            serveUrl,
+            id: "DeckVideo",
+            inputProps,
+            puppeteerInstance: browser,
+          });
+          await renderStill({
+            composition,
+            serveUrl,
+            output: outPath,
+            frame: localFrame,
+            scale,
+            imageFormat: "png",
+            inputProps,
+            puppeteerInstance: browser,
+          });
+        };
+
+        try {
+          await attempt();
+        } catch (err) {
+          await this.resetBrowser();
+          await attempt().catch(() => {
+            throw err;
+          });
+        }
+
+        const pngBytes = new Uint8Array(await Bun.file(outPath).arrayBuffer());
+        const durationSec =
+          Math.round((scene.durationInFrames / Math.max(1, renderFullIR.meta.fps)) * 10) /
+          10;
+
+        tilePaths[idx] = outPath;
+        labels[idx] = `#${String(idx + 1).padStart(2, "0")} ${scene.id} · ${scene.type} · ${durationSec}s`;
+        thumbnails[idx] = {
+          pngBytes,
+          sceneId: scene.id,
+          sceneIndex: idx,
+          type: scene.type,
+          frame: localFrame,
+          durationInFrames: scene.durationInFrames,
+          durationSec,
+          width: actualThumbW,
+          height: actualThumbH,
+          hydrationState: scene.hydrationState,
+        };
+      };
+
+      for (let i = 0; i < renderFullIR.scenes.length; i++) {
+        await renderSceneTile(i);
+      }
+
+      if (!includeSheet) {
+        return {
+          thumbnails,
+          columns,
+          rows: Math.ceil(thumbnails.length / columns),
+        };
+      }
+
+      const sheetOut = path.join(tmpDir, "contact-sheet.png");
+      const sheetInfo = await composeContactSheetWithFfmpeg({
+        tilePaths,
+        labels,
+        thumbWidth: actualThumbW,
+        thumbHeight: actualThumbH,
+        columns,
+        outputPath: sheetOut,
+      });
+      const sheetPngBytes = new Uint8Array(
+        await Bun.file(sheetOut).arrayBuffer(),
+      );
+
+      return {
+        thumbnails,
+        sheetPngBytes,
+        sheetWidth: sheetInfo.width,
+        sheetHeight: sheetInfo.height,
+        columns,
+        rows: sheetInfo.rows,
+      };
+    } finally {
+      loopbackServer.stop(true);
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 

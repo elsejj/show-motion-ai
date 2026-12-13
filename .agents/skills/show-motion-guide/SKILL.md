@@ -226,15 +226,24 @@ Creates a project directly in the workspace from a show motion script (`DraftIR`
 - If an explicit `slug` already exists on disk or in SQLite, `POST /api/projects` fails fast with **`409 Conflict`** (`code: "E_SLUG_CONFLICT"`).
 - `project.status` is `"ready_for_review"` when `validation.valid === true`, or `"validation_failed"` when issues exist (the project is still created so issues can be fixed).
 
-### 7.4 Visual Still-Frame Preview (`POST /api/preview` & Project Scene Preview)
+### 7.4 Visual Still-Frame Preview & Whole-Deck Contact Sheet
 
-External agents and tools can render any single scene to PNG without waiting for TTS synthesis or full video rendering:
+External agents and tools can render any single scene or an entire deck contact sheet to PNG without waiting for TTS synthesis or full video rendering:
 
+- **`frameMode` values** (strictly validated; invalid values return `400`):
+  - `"end"` (default): settled final frame before tail padding / outgoing transition
+  - `"start"`: frame `0`
+  - `"mid"`: ~55% through the scene
+  - `"afterReveal:<k>"`: settled frame (~0.4s) after the `k`-th (0-based) `[show:...]`/`[mark:...]` cue and before the next cue
+  - `"pct:<0..100>"` or `"progress:<0..1>"`: proportional frame inside the active window (including `minDurationMs`/`holdAfterMs` holds)
 - **Stateless Draft Preview**: `POST /api/preview`
-  - Body: `{ "draftIR": <show-motion-script>, "sceneId"?: string, "sceneIndex"?: number, "frameMode"?: "start" | "mid" | "end", "frame"?: number, "showCaptions"?: boolean, "format"?: "png" | "json", "projectId"?: string }` (or pass `<show-motion-script>` directly).
-  - Returns `image/png` (with `X-Scene-Id`, `X-Scene-Frame`, `X-Width`, `X-Height`, `X-Validation-Valid` headers) or `{ imageBase64, ... }` when `format: "json"`.
-- **Project Scene Preview**: `GET` or `POST /api/projects/:id/scenes/:sceneId/preview`
-  - Query or JSON body params: `frameMode` (`"end"` default, `"start"`, `"mid"`), `frame`, `showCaptions` / `captions`, `hydrated` (`"auto"` default uses real hydrated assets if current + resolves local uploads, or `"mock"`), `format` (`"png"` | `"json"`).
+  - Single scene: `{ "draftIR": <show-motion-script>, "sceneId"?: string, "sceneIndex"?: number, "frameMode"?: ..., "frame"?: number, "showCaptions"?: boolean, "format"?: "png" | "json", "projectId"?: string }`.
+  - Whole-deck contact sheet (`all: true`): returns a tiled Contact Sheet PNG (`format: "sheet"`, default) or `{ scenes: [{ sceneId, sceneIndex, type, durationSec, imageBase64, ... }] }` (`format: "json"`), with optional `thumbWidth` (default `480`) and `columns` (default `min(4, sceneCount)`).
+  - Unhydrated mock placeholders display `asset.fallbackText` (or a neutral placeholder), never raw `ai-image` prompts.
+- **Project Whole-Deck Contact Sheet**: `GET` or `POST /api/projects/:id/preview`
+  - Query or JSON body params: `frameMode`, `frame`, `showCaptions`, `hydrated` (`"auto"` | `"mock"`), `thumbWidth` (default `480`), `columns`, `format` (`"sheet"` default | `"json"`). `POST` also accepts `{ "draftIR": <DraftIR> }`.
+- **Project Single-Scene Preview**: `GET` or `POST /api/projects/:id/scenes/:sceneId/preview`
+  - Query or JSON body params: `frameMode`, `frame`, `showCaptions` / `captions`, `hydrated` (`"auto"` default uses real hydrated assets if current + resolves local uploads, or `"mock"`), `format` (`"png"` | `"json"`).
   - `POST` also accepts `{ "scene": <DraftScene> }` or `{ "draftIR": <DraftIR> }` to preview candidate edits in the project's asset/brandKit context before saving.
 
 ### 7.5 Project-Level Inspection, Modification & Fail-Fast Hydration/Render

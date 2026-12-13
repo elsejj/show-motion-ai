@@ -517,7 +517,12 @@ const AssetVisualFrame: React.FC<{
                   WebkitBoxOrient: "vertical",
                 }}
               >
-                {assetReq?.prompt ?? "Pending visual asset"}
+                {assetReq?.fallbackText?.trim() ||
+                  (assetReq?.kind === "local-upload"
+                    ? assetReq.path
+                      ? `本地素材未挂载：${assetReq.path}`
+                      : "本地素材待上传"
+                    : "AI 视觉配图待生成（可设 fallbackText 自定义预览说明）")}
               </div>
             </div>
           )}
