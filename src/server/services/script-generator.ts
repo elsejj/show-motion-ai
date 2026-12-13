@@ -14,8 +14,8 @@ import type { LLMProvider } from "../providers/llm";
 
 const SCRIPT_SYSTEM_PROMPT = `You are a presentation video director compiling Markdown outlines into a strict DraftIR JSON script.
 Follow these strict rules:
-1. Output schemaVersion "1.0" with 1..40 scenes using the 8 allowed scene types: cover, statement, steps, compare, code, metrics, media, chart.
-2. Every ID (scene.id, badgeId, statement.id, step.id, compare column/item id, highlight.id, card.id, point.id, chart series/data/insight id, emphasis.id, asset.id) must match /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/ and be unique within the scene (and scene.id unique globally).
+1. Output schemaVersion "1.0" with 1..40 scenes using the 9 allowed scene types: cover, statement, steps, compare, code, metrics, media, chart, table.
+2. Every ID (scene.id, badgeId, statement.id, step.id, compare column/item id, highlight.id, card.id, point.id, chart series/data/insight id, table column/row/highlight id, emphasis.id, asset.id) must match /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/ and be unique within the scene (and scene.id unique globally).
 3. Respect weighted length budgets (CJK/full-width = 1.0, ASCII = 0.5, rounded up):
    - cover: badge <= 20, eyebrow <= 16, title <= 20, titleAccent <= 18, subtitle <= 40, event <= 24, date <= 16, highlights (0..2 items, label <= 14, value <= 14).
    - statement: sectionLabel <= 20, eyebrow <= 18, statement.text <= 45, statement.accentText <= 24, detail <= 55, attribution <= 30.
@@ -25,6 +25,7 @@ Follow these strict rules:
    - metrics: badge <= 16, title <= 20, subtitle <= 42, 2..4 cards (eyebrow <= 18, label <= 14, value <= 12, unit <= 8, caption <= 24, accent?: "primary"|"secondary"|"positive", highlighted?), optional contextItems (<= 4, label <= 14, value <= 24).
    - media: badge <= 16, title <= 20, titleAccent <= 16, subtitle <= 48, caption <= 28, captionTag <= 24, <= 4 points (badge <= 4, title <= 18, text <= 26) and matching assets[].id === content.assetId.
    - chart: Use "chart" (NEVER "media" AI images or "metrics") whenever presenting multi-point data trends ("line"), category/series comparisons ("bar"), part-to-whole composition ("pie"), or stage conversion funnels ("funnel"). Budgets: badge <= 16, title <= 20, subtitle <= 42, unit <= 8, sourceNote <= 24; series (1..3 for bar/line, MUST be 1 for pie/funnel; name <= 14, tone?: "primary"|"secondary"|"positive"); data (2..8 items for bar/line, 2..6 for pie, 3..6 for funnel; label <= 12, annotation <= 14, values.length === series.length, finite numbers and >= 0 for pie/funnel); optional insights (0..2 cards: label <= 14, value <= 16).
+   - table: Use "table" when comparing multi-attribute entities or structured matrices across columns and rows with narration-driven spotlight highlights. Budgets: badge <= 16, title <= 20, subtitle <= 42, sourceNote <= 24; columns (2..6 items: id, label <= 14, align?: "left"|"center"|"right"); rows (2..8 items: id, cells.length === columns.length, each cell <= 18); highlights: array of { id, scope: "cell"|"row"|"column", rowId? (required for cell/row, forbidden for column), colId? (required for cell/column, forbidden for row), tone?: "primary"|"secondary"|"positive", tag? <= 14, label? <= 20, note? <= 28 }. Use [show:colId]/[show:rowId] to reveal rows or columns, and [mark:highlightId] to spotlight the targeted cell, row, or column.
 4. Narration must use only [show:id], [mark:id], [pause:100..3000ms] tags, with clean spoken weighted length between 15 and 160.
 5. Never cross-reference a show-only ID in [mark:id] or use a mark-only emphasis ID in [show:id].
 6. If emphasis.targetText is set, the exact substring MUST exist inside its host text.`;

@@ -607,6 +607,35 @@ export interface ChartSceneTheme {
   };
 }
 
+export interface TableSceneTheme {
+  card: {
+    borderRadius: ResponsiveValue<number>;
+    padding: ResponsiveValue<number>;
+    gap: ResponsiveValue<number>;
+    shadow: string;
+  };
+  headerRow: {
+    paddingY: ResponsiveValue<number>;
+    paddingX: ResponsiveValue<number>;
+    fontSize: ResponsiveValue<number>;
+  };
+  cell: {
+    paddingY: ResponsiveValue<number>;
+    paddingX: ResponsiveValue<number>;
+    fontSize: ResponsiveValue<number>;
+    denseFontSize: ResponsiveValue<number>;
+  };
+  dimmedOpacity: number;
+  calloutBar: {
+    borderRadius: ResponsiveValue<number>;
+    paddingY: ResponsiveValue<number>;
+    paddingX: ResponsiveValue<number>;
+    tagFontSize: ResponsiveValue<number>;
+    labelFontSize: ResponsiveValue<number>;
+    noteFontSize: ResponsiveValue<number>;
+  };
+}
+
 export interface SceneTheme {
   // Shared scene config
   titleFontSize: ResponsiveValue<number>;
@@ -640,6 +669,7 @@ export interface SceneTheme {
   MetricsScene: MetricsSceneTheme;
   MediaScene: MediaSceneTheme;
   ChartScene: ChartSceneTheme;
+  TableScene: TableSceneTheme;
 }
 
 export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
@@ -800,6 +830,24 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
           bottom: -fromHtmlPx(120),
           left: "12%",
           width: fromHtmlPx(460),
+          height: fromHtmlPx(360),
+          stopPercent: 70,
+          tone: "secondary",
+        },
+      ],
+      table: [
+        {
+          top: -fromHtmlPx(90),
+          left: "16%",
+          width: fromHtmlPx(560),
+          height: fromHtmlPx(400),
+          stopPercent: 70,
+          tone: "primary",
+        },
+        {
+          bottom: -fromHtmlPx(110),
+          right: "14%",
+          width: fromHtmlPx(480),
           height: fromHtmlPx(360),
           stopPercent: 70,
           tone: "secondary",
@@ -1326,6 +1374,37 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
       axis: {
         fontSize: 15,
         labelMaxLen: 12,
+      },
+    },
+
+    TableScene: {
+      card: {
+        borderRadius: fromHtmlPx(16),
+        padding: { portrait: 18, landscape: 22 },
+        gap: { portrait: 12, landscape: 14 },
+        shadow: isDark
+          ? "0 18px 44px rgba(0, 0, 0, 0.35)"
+          : "0 12px 32px rgba(15, 23, 42, 0.08)",
+      },
+      headerRow: {
+        paddingY: { portrait: 14, landscape: 16 },
+        paddingX: { portrait: 14, landscape: 20 },
+        fontSize: { portrait: 21, landscape: 21 },
+      },
+      cell: {
+        paddingY: { portrait: 13, landscape: 15 },
+        paddingX: { portrait: 14, landscape: 20 },
+        fontSize: { portrait: 21, landscape: 21 },
+        denseFontSize: { portrait: 18, landscape: 18 },
+      },
+      dimmedOpacity: 0.34,
+      calloutBar: {
+        borderRadius: fromHtmlPx(12),
+        paddingY: { portrait: 12, landscape: 12 },
+        paddingX: { portrait: 16, landscape: 18 },
+        tagFontSize: { portrait: 16, landscape: 15 },
+        labelFontSize: { portrait: 20, landscape: 19 },
+        noteFontSize: { portrait: 19, landscape: 18 },
       },
     },
   };

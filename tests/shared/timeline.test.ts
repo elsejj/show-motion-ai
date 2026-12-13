@@ -114,4 +114,33 @@ describe("timeline math & anti-bleed invariants", () => {
       prevEnd = cap.endFrame;
     }
   });
+
+  test("maps table show and mark cues in chronological order", () => {
+    const scene = createDefaultScene("table");
+    const parsed = parseNarration(scene.narration);
+    const cues = mapAnchorsToVisualCues(
+      parsed,
+      scene,
+      [
+        {
+          index: 0,
+          text: parsed.cleanText,
+          durationMs: 6000,
+          pauseAfterMs: 0,
+          wordTimings: [],
+        },
+      ],
+      6,
+      180,
+      30,
+    );
+    expect(cues.map((c) => `${c.action}:${c.targetId}`)).toEqual([
+      "mark:hl_col_cached",
+      "show:row_latency",
+      "mark:hl_row_latency",
+      "show:row_asset",
+      "mark:hl_cell_asset",
+    ]);
+    expect(cues[0]!.style).toBe("highlight");
+  });
 });

@@ -10,7 +10,7 @@ import {
 } from "../../src/shared/theme";
 
 describe("SceneTheme integration in ThemeTokens", () => {
-  test("all themes include shared SceneTheme config and all 8 scene configs", () => {
+  test("all themes include shared SceneTheme config and all 9 scene configs", () => {
     for (const id of Object.keys(THEMES) as Array<keyof typeof THEMES>) {
       const theme = getThemeTokens(id);
       expect(theme.sceneTheme).toBeDefined();
@@ -27,7 +27,9 @@ describe("SceneTheme integration in ThemeTokens", () => {
       expect(theme.sceneTheme.MetricsScene).toBeDefined();
       expect(theme.sceneTheme.MediaScene).toBeDefined();
       expect(theme.sceneTheme.ChartScene).toBeDefined();
+      expect(theme.sceneTheme.TableScene).toBeDefined();
       expect(theme.sceneTheme.glow.chart.length).toBeGreaterThan(0);
+      expect(theme.sceneTheme.glow.table.length).toBeGreaterThan(0);
     }
   });
 

@@ -3,7 +3,7 @@ name: show-motion-guide
 description: >-
   Author, validate, and import show motion script (演动脚本) v1.0 JSON files for show-motion-ai (演动AI)
   so any AI assistant or external app can compile outlines, docs, or code directly into
-  importable show motion script files covering all 7 scene templates, narration sync tags,
+  importable show motion script files covering all 9 scene templates, narration sync tags,
   length budgets, Doubao 3.0 voices, local service discovery (ports 23230-23240), schema
   validation API, and direct project creation API.
 ---
@@ -26,7 +26,7 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 
 - `schemaVersion`: must be `"1.0"`.
 - `scenes`: array of **1 to 40** scene objects. Every `scene.id` must be globally unique.
-- **Identifier rule (`ID_PATTERN`)**: all IDs (`scene.id`, `badgeId`, `statement.id`, `step.id`, `compare` column/item `id`, `highlight.id`, `card.id`, `point.id`, `emphasis.id`, `asset.id`) MUST match:
+- **Identifier rule (`ID_PATTERN`)**: all IDs (`scene.id`, `badgeId`, `statement.id`, `step.id`, `compare` column/item `id`, `highlight.id`, `card.id`, `point.id`, `chart` series/data/insight `id`, `table` column/row/highlight `id`, `emphasis.id`, `asset.id`) MUST match:
   `/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/`
 - **Per-scene ID uniqueness**: every declared element ID and `emphasis.id` inside a single scene must be unique within that scene.
 
@@ -67,8 +67,8 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
    - `[pause:<ms>ms]` — inserts silence; `<ms>` MUST be an integer in **`100..3000`**.
 2. **Spoken text pace (`E_NARRATION_PACE`)**: after stripping all tags, the clean spoken text's weighted length MUST be in **`[15, 160]`**.
 3. **Strict show vs. mark separation (`E_REF_INTEGRITY`)**:
-   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `metrics.cards[].id`, `media.content.points[].id`.
-   - `[mark:<id>]` may ONLY reference **`emphasis.id`** OR **`code.highlights[].id`** (`highlights[].id` is valid for both `[show:id]` and `[mark:id]`).
+   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`.
+   - `[mark:<id>]` may ONLY reference **`emphasis.id`**, **`code.highlights[].id`**, or **`table.highlights[].id`** (`code.highlights[].id` is valid for both `[show:id]` and `[mark:id]`; `table.highlights[].id` is for `[mark:id]` only).
    - Never pass an `emphasis.id` to `[show:...]` and never pass a non-highlight element ID to `[mark:...]`.
 4. **Emphasis substring rule (`E_EMPHASIS_TARGET`)**: if `emphasis.targetText` is set, that exact substring MUST exist inside the host text (`statement.text`, `step.title + " " + step.description`, `compare item.text`, `highlight.label ?? ""`, `card.label + " " + card.value + " " + card.delta + " " + card.caption`, or `point.text`).
 
@@ -76,7 +76,7 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
 
 Every scene shares common top-level fields:
 - `id`: unique scene ID (`ID_PATTERN`)
-- `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media"`
+- `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart" | "table"`
 - `transition`: `"none" | "fade" | "slide-left" | "wipe"`
 - `narration`: non-empty string obeying section 4
 - `assets?`: array of `AssetRequest` (required when `type === "media"`)
@@ -109,10 +109,21 @@ Every scene shares common top-level fields:
    - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", uploadId?, path?, fallbackText? }]`
      - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`).
      - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal).
+8. **`chart`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `unit?` (<= 8), `sourceNote?` (<= 24)
+   - `series` (**1..3** for `bar`/`line`, **1** for `pie`/`funnel`): `[{ id, name (<= 14), tone?: "primary" | "secondary" | "positive" }]`
+   - `data` (**2..8** for `bar`/`line`, **2..6** for `pie`, **3..6** for `funnel`): `[{ id, label (<= 12), values: number[] (length === series.length), annotation? (<= 14), highlighted?, emphasis? }]`
+   - `insights?` (**0..2**): `[{ id, label (<= 14), value (<= 16), emphasis? }]`
+9. **`table`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `highlightFirstColumn?` (`boolean`, default `true`), `sourceNote?` (<= 24)
+   - `columns` (**2..6** items): `[{ id, label (<= 14), align?: "left" | "center" | "right" }]`
+   - `rows` (**2..8** items): `[{ id, cells: string[] (length === columns.length, each cell <= 18) }]`
+   - `highlights`: `[{ id, scope: "cell" | "row" | "column", rowId? (required for cell/row, omitted for column), colId? (required for cell/column, omitted for row), tone?: "primary" | "secondary" | "positive", tag? (<= 14), label? (<= 20), note? (<= 28) }]`
+   - Narration triggers `[show:colId]` / `[show:rowId]` to reveal columns/rows and `[mark:highlightId]` to spotlight the targeted cell, row, or column.
 
 ## 6. Authoring Workflow for External AI Apps
 
-1. **Plan 5–10 scenes** starting with `cover`, alternating visual rhythm (`statement`, `steps`, `compare`, `code`, `metrics`, `media`).
+1. **Plan 5–10 scenes** starting with `cover`, alternating visual rhythm (`statement`, `steps`, `compare`, `code`, `metrics`, `media`, `chart`, `table`).
 2. **Choose `meta.voice` and `meta.language`** consistently (default `"zh"` + `"multi_male_taocheng_v3_uranus_bigtts"`, or pick an English voice from `references/examples.md` for English decks).
 3. **Write concise slide copy first**, checking weighted lengths against the budgets above.
 4. **Write `narration` with natural pacing** (15–160 weighted length per scene) and bind `[show:...]` / `[mark:...]` tags only to IDs declared in that scene.

@@ -164,6 +164,20 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
       });
       break;
     }
+    case "table": {
+      scene.content.columns.forEach((col, idx) => {
+        addShow(col.id, `${prefix}.content.columns[${idx}].id`);
+      });
+      scene.content.rows.forEach((row, idx) => {
+        addShow(row.id, `${prefix}.content.rows[${idx}].id`);
+      });
+      scene.content.highlights.forEach((hl, idx) => {
+        const hlPath = `${prefix}.content.highlights[${idx}].id`;
+        markIds.add(hl.id);
+        declaredIds.push({ id: hl.id, fieldPath: hlPath });
+      });
+      break;
+    }
   }
 
   return { showIds, markIds, declaredIds, emphasisHosts };
@@ -1283,6 +1297,213 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           16,
           `Chart insight ${idx + 1} value`,
         );
+      });
+      break;
+    }
+    case "table": {
+      const { columns, rows, highlights } = scene.content;
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Table badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.title`,
+        scene.content.title,
+        20,
+        "Table title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Table subtitle",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.sourceNote`,
+        scene.content.sourceNote,
+        24,
+        "Table sourceNote",
+      );
+
+      if (columns.length < 2 || columns.length > 6) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.columns`,
+          message: `Table columns count (${columns.length}) must be between 2 and 6`,
+          currentValue: columns.length,
+        });
+      }
+
+      columns.forEach((col, idx) => {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.columns[${idx}].label`,
+          col.label,
+          14,
+          `Table column ${idx + 1} label`,
+        );
+      });
+
+      if (rows.length < 2 || rows.length > 8) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.rows`,
+          message: `Table rows count (${rows.length}) must be between 2 and 8`,
+          currentValue: rows.length,
+        });
+      }
+
+      rows.forEach((row, rIdx) => {
+        const rp = `${prefix}.content.rows[${rIdx}]`;
+        if (row.cells.length !== columns.length) {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${rp}.cells`,
+            message: `Table row "${row.id}" cells count (${row.cells.length}) must match columns count (${columns.length})`,
+            currentValue: row.cells.length,
+          });
+        }
+        row.cells.forEach((cell, cIdx) => {
+          checkMaxWeighted(
+            issues,
+            "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            `${rp}.cells[${cIdx}]`,
+            cell,
+            18,
+            `Table row ${rIdx + 1} cell ${cIdx + 1}`,
+          );
+        });
+      });
+
+      const colIdSet = new Set(columns.map((c) => c.id));
+      const rowIdSet = new Set(rows.map((r) => r.id));
+
+      highlights.forEach((hl, idx) => {
+        const hp = `${prefix}.content.highlights[${idx}]`;
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${hp}.tag`,
+          hl.tag,
+          14,
+          `Table highlight ${idx + 1} tag`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${hp}.label`,
+          hl.label,
+          20,
+          `Table highlight ${idx + 1} label`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${hp}.note`,
+          hl.note,
+          28,
+          `Table highlight ${idx + 1} note`,
+        );
+
+        if (hl.scope === "cell") {
+          if (!hl.rowId || !rowIdSet.has(hl.rowId)) {
+            issues.push({
+              code: "E_REF_INTEGRITY",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${hp}.rowId`,
+              message: `Table cell highlight "${hl.id}" requires a valid rowId`,
+              currentValue: hl.rowId,
+            });
+          }
+          if (!hl.colId || !colIdSet.has(hl.colId)) {
+            issues.push({
+              code: "E_REF_INTEGRITY",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${hp}.colId`,
+              message: `Table cell highlight "${hl.id}" requires a valid colId`,
+              currentValue: hl.colId,
+            });
+          }
+        } else if (hl.scope === "row") {
+          if (!hl.rowId || !rowIdSet.has(hl.rowId)) {
+            issues.push({
+              code: "E_REF_INTEGRITY",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${hp}.rowId`,
+              message: `Table row highlight "${hl.id}" requires a valid rowId`,
+              currentValue: hl.rowId,
+            });
+          }
+          if (hl.colId !== undefined) {
+            issues.push({
+              code: "E_REF_INTEGRITY",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${hp}.colId`,
+              message: `Table row highlight "${hl.id}" must not specify colId`,
+              currentValue: hl.colId,
+            });
+          }
+        } else if (hl.scope === "column") {
+          if (!hl.colId || !colIdSet.has(hl.colId)) {
+            issues.push({
+              code: "E_REF_INTEGRITY",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${hp}.colId`,
+              message: `Table column highlight "${hl.id}" requires a valid colId`,
+              currentValue: hl.colId,
+            });
+          }
+          if (hl.rowId !== undefined) {
+            issues.push({
+              code: "E_REF_INTEGRITY",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${hp}.rowId`,
+              message: `Table column highlight "${hl.id}" must not specify rowId`,
+              currentValue: hl.rowId,
+            });
+          }
+        }
       });
       break;
     }

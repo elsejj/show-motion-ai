@@ -170,6 +170,8 @@ export function resolveMarkStyleForTarget(
         if (ins.emphasis?.id === targetId) return ins.emphasis.mark;
       }
       return "highlight";
+    case "table":
+      return "highlight";
     case "cover":
       return "highlight";
   }

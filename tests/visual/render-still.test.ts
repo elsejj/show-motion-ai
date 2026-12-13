@@ -308,6 +308,69 @@ function createMaxLengthScenes(): DraftScene[] {
       narration:
         "最后是六层漏斗图，[show:fn_1][show:fn_4][mark:fn_4_mark]完成首片水合作为核心激活节点，右侧自动展示层级转化率。",
     },
+    {
+      id: "s12_table",
+      type: "table",
+      transition: "none",
+      content: {
+        badge: "Data Table",
+        title: "六列八行极限数据表格高亮压测页",
+        subtitle: "验证最大行列容量与旁白驱动的行列单元格聚光灯在横竖屏下不溢出",
+        highlightFirstColumn: true,
+        columns: [
+          { id: "tc_1", label: "十四字核心维度名称列", align: "left" },
+          { id: "tc_2", label: "基准延迟数值", align: "center" },
+          { id: "tc_3", label: "优化延迟数值", align: "center" },
+          { id: "tc_4", label: "吞吐量对比列", align: "center" },
+          { id: "tc_5", label: "缓存命中率列", align: "center" },
+          { id: "tc_6", label: "综合提升幅度", align: "right" },
+        ],
+        rows: Array.from({ length: 8 }, (_, idx) => ({
+          id: `tr_${idx + 1}`,
+          cells: [
+            `测试阶段维度第${idx + 1}行指标`,
+            `${120 + idx * 15} ms`,
+            `${18 + idx * 3} ms`,
+            `${420 + idx * 40} req/s`,
+            `${88 + idx}%`,
+            `-${78 + idx}%`,
+          ],
+        })),
+        highlights: [
+          {
+            id: "thl_col",
+            scope: "column",
+            colId: "tc_3",
+            tone: "primary",
+            tag: "核心列",
+            label: "优化后延迟全览",
+            note: "全链路平均耗时稳定控制在三十毫秒以内",
+          },
+          {
+            id: "thl_row",
+            scope: "row",
+            rowId: "tr_4",
+            tone: "secondary",
+            tag: "关键阶段",
+            label: "第四阶段重点对比",
+            note: "吞吐与命中率在第四阶段实现同步跃升",
+          },
+          {
+            id: "thl_cell",
+            scope: "cell",
+            rowId: "tr_6",
+            colId: "tc_6",
+            tone: "positive",
+            tag: "最优单点",
+            label: "综合降幅达八十三",
+            note: "第六阶段综合延迟下降幅度达到全表峰值",
+          },
+        ],
+        sourceNote: "Benchmark · 6x8 Table",
+      },
+      narration:
+        "来看六列八行极限表格。[mark:thl_col]先聚焦第三列优化后延迟，[mark:thl_row]再看第四行关键阶段表现，[mark:thl_cell]最后锁定第六行最右侧综合提升单元格。",
+    },
   ];
 }
 
@@ -320,8 +383,8 @@ afterAll(async () => {
   }
 });
 
-describe("T4.5 + Wave 2 Visual anti-overflow regression matrix (11 scenes × 3 themes × 16:9 & 9:16)", () => {
-  test("renders 66 extreme-length stills across 3 themes and both aspect ratios without crashes", async () => {
+describe("T4.5 + Wave 2 Visual anti-overflow regression matrix (12 scenes × 3 themes × 16:9 & 9:16)", () => {
+  test("renders 72 extreme-length stills across 3 themes and both aspect ratios without crashes", async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-vis-"));
     cleanups.push(() => rm(tmpDir, { recursive: true, force: true }));
 

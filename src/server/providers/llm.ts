@@ -177,6 +177,7 @@ export class MockLLMProvider implements LLMProvider {
         "metrics",
         "media",
         "chart",
+        "table",
       ];
       const chosenType: SceneType =
         candidateType && validTypes.includes(candidateType)

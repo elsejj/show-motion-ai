@@ -24,7 +24,7 @@ describe("weightedLength", () => {
 });
 
 describe("default scenes & JSON schema", () => {
-  test("all 8 default scenes and sample deck pass validation", () => {
+  test("all 9 default scenes and sample deck pass validation", () => {
     const types: SceneType[] = [
       "cover",
       "statement",
@@ -34,6 +34,7 @@ describe("default scenes & JSON schema", () => {
       "metrics",
       "media",
       "chart",
+      "table",
     ];
     for (const type of types) {
       const res = validateScene(createDefaultScene(type));
@@ -784,6 +785,93 @@ describe("validator gate error rules", () => {
     }
     expect(
       validateScene(badTrim).issues.some((i) => i.code === "E_ASSET_REF"),
+    ).toBe(true);
+  });
+
+  test("validates table cells count, highlight scope references, and budgets", () => {
+    const validTable = createDefaultScene("table", "s_table_1");
+    expect(validateScene(validTable)).toEqual({ valid: true, issues: [] });
+
+    // 1. Mismatched row.cells length vs columns.length fails
+    const badCellsLen = createDefaultScene("table");
+    if (badCellsLen.type === "table") {
+      badCellsLen.content.rows[0]!.cells = ["仅一列"];
+    }
+    expect(
+      validateScene(badCellsLen).issues.some((i) => i.code === "E_SCHEMA"),
+    ).toBe(true);
+
+    // 2. Cell highlight missing colId fails with E_REF_INTEGRITY
+    const badCellHighlight = createDefaultScene("table");
+    if (badCellHighlight.type === "table") {
+      badCellHighlight.content.highlights = [
+        {
+          id: "hl_bad_cell",
+          scope: "cell",
+          rowId: badCellHighlight.content.rows[0]!.id,
+        },
+      ];
+      badCellHighlight.narration =
+        "测试单元格高亮引用缺失列时的校验行为。[mark:hl_bad_cell]检查报错。";
+    }
+    expect(
+      validateScene(badCellHighlight).issues.some(
+        (i) => i.code === "E_REF_INTEGRITY",
+      ),
+    ).toBe(true);
+
+    // 3. Row highlight specifying colId fails with E_REF_INTEGRITY
+    const badRowHighlight = createDefaultScene("table");
+    if (badRowHighlight.type === "table") {
+      badRowHighlight.content.highlights = [
+        {
+          id: "hl_bad_row",
+          scope: "row",
+          rowId: badRowHighlight.content.rows[0]!.id,
+          colId: badRowHighlight.content.columns[0]!.id,
+        },
+      ];
+      badRowHighlight.narration =
+        "测试整行高亮不能同时指定列 ID。[mark:hl_bad_row]检查引用完整性。";
+    }
+    expect(
+      validateScene(badRowHighlight).issues.some(
+        (i) => i.code === "E_REF_INTEGRITY",
+      ),
+    ).toBe(true);
+
+    // 4. Using [show:hl_id] on a highlight ID fails with E_REF_INTEGRITY
+    const showHighlightId = createDefaultScene("table");
+    if (showHighlightId.type === "table") {
+      showHighlightId.narration =
+        "错误地使用 show 标签去引用高亮 ID：[show:hl_col_cached]应该被拦截。";
+    }
+    expect(
+      validateScene(showHighlightId).issues.some(
+        (i) => i.code === "E_REF_INTEGRITY",
+      ),
+    ).toBe(true);
+
+    // 5. Using [mark:row_id] on a row ID fails with E_REF_INTEGRITY
+    const markRowId = createDefaultScene("table");
+    if (markRowId.type === "table") {
+      markRowId.narration =
+        "错误地使用 mark 标签去引用行 ID：[mark:row_latency]应该被校验拦截。";
+    }
+    expect(
+      validateScene(markRowId).issues.some((i) => i.code === "E_REF_INTEGRITY"),
+    ).toBe(true);
+
+    // 6. Overflowing cell text fails with E_OVERFLOW_SLOTS
+    const overflowCell = createDefaultScene("table");
+    if (overflowCell.type === "table") {
+      overflowCell.content.rows[0]!.cells[0] =
+        "这是一个故意超过十八个中文字符长度限制的单元格文本";
+    }
+    expect(
+      validateScene(overflowCell).issues.some(
+        (i) => i.code === "E_OVERFLOW_SLOTS",
+      ),
     ).toBe(true);
   });
 });

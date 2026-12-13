@@ -56,6 +56,7 @@ const SCENE_TYPE_LABELS: Record<SceneType, string> = {
   metrics: "指标 metrics",
   media: "图文 media",
   chart: "图表 chart",
+  table: "表格 table",
 };
 
 export const StoryboardWall: React.FC = () => {

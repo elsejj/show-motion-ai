@@ -27,6 +27,7 @@ import {
   MetricsScene,
   StatementScene,
   StepsScene,
+  TableScene,
 } from "./scenes";
 
 export type DeckCompositionProps = {
@@ -170,6 +171,18 @@ export const SceneRenderer: React.FC<{
     case "chart":
       return (
         <ChartScene
+          content={scene.content}
+          cues={scene.cues}
+          theme={theme}
+          width={width}
+          height={height}
+          burnCaptions={burnCaptions}
+          {...chromeProps}
+        />
+      );
+    case "table":
+      return (
+        <TableScene
           content={scene.content}
           cues={scene.cues}
           theme={theme}

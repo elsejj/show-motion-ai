@@ -8,7 +8,8 @@ export type SceneType =
   | "code"
   | "metrics"
   | "media"
-  | "chart";
+  | "chart"
+  | "table";
 
 export type MarkType = "highlight" | "underline" | "circle" | "zoom";
 
@@ -299,6 +300,45 @@ export interface ChartContent {
   insights?: ChartInsight[];
 }
 
+export type TableColumnAlign = "left" | "center" | "right";
+
+export interface TableColumn {
+  id: string;
+  label: string;
+  align?: TableColumnAlign;
+}
+
+export interface TableRow {
+  id: string;
+  cells: string[];
+}
+
+export type TableHighlightScope = "cell" | "row" | "column";
+
+export type TableHighlightTone = "primary" | "secondary" | "positive";
+
+export interface TableHighlight {
+  id: string;
+  scope: TableHighlightScope;
+  rowId?: string;
+  colId?: string;
+  tone?: TableHighlightTone;
+  tag?: string;
+  label?: string;
+  note?: string;
+}
+
+export interface TableContent {
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  highlightFirstColumn?: boolean;
+  columns: TableColumn[];
+  rows: TableRow[];
+  highlights: TableHighlight[];
+  sourceNote?: string;
+}
+
 export type SceneContent =
   | CoverContent
   | StatementContent
@@ -307,7 +347,8 @@ export type SceneContent =
   | CodeContent
   | MetricsContent
   | MediaContent
-  | ChartContent;
+  | ChartContent
+  | TableContent;
 
 export interface AssetRequest {
   id: string;
@@ -372,6 +413,11 @@ export type ChartDraftScene = DraftSceneBase & {
   content: ChartContent;
 };
 
+export type TableDraftScene = DraftSceneBase & {
+  type: "table";
+  content: TableContent;
+};
+
 export type DraftScene =
   | CoverDraftScene
   | StatementDraftScene
@@ -380,7 +426,8 @@ export type DraftScene =
   | CodeDraftScene
   | MetricsDraftScene
   | MediaDraftScene
-  | ChartDraftScene;
+  | ChartDraftScene
+  | TableDraftScene;
 
 export interface DraftIR {
   schemaVersion: SchemaVersion;

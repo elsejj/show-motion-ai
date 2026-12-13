@@ -6,3 +6,4 @@ export * from "./CodeScene";
 export * from "./MetricsScene";
 export * from "./MediaScene";
 export * from "./ChartScene";
+export * from "./TableScene";

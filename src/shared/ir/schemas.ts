@@ -21,6 +21,10 @@ import type {
   RegionZoom,
   StatementContent,
   StepsContent,
+  TableColumn,
+  TableContent,
+  TableHighlight,
+  TableRow,
 } from "./types";
 
 export const ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/;
@@ -38,6 +42,7 @@ export const sceneTypeSchema = z.enum([
   "metrics",
   "media",
   "chart",
+  "table",
 ]);
 
 export const markTypeSchema = z.enum(["highlight", "underline", "circle", "zoom"]);
@@ -361,6 +366,45 @@ export const chartContentSchema: z.ZodType<ChartContent> = z.strictObject({
   insights: z.array(chartInsightSchema).max(2).optional(),
 });
 
+export const tableColumnAlignSchema = z.enum(["left", "center", "right"]);
+
+export const tableColumnSchema: z.ZodType<TableColumn> = z.strictObject({
+  id: idSchema,
+  label: z.string().min(1),
+  align: tableColumnAlignSchema.optional(),
+});
+
+export const tableRowSchema: z.ZodType<TableRow> = z.strictObject({
+  id: idSchema,
+  cells: z.array(z.string()).min(2).max(6),
+});
+
+export const tableHighlightScopeSchema = z.enum(["cell", "row", "column"]);
+
+export const tableHighlightToneSchema = z.enum(["primary", "secondary", "positive"]);
+
+export const tableHighlightSchema: z.ZodType<TableHighlight> = z.strictObject({
+  id: idSchema,
+  scope: tableHighlightScopeSchema,
+  rowId: idSchema.optional(),
+  colId: idSchema.optional(),
+  tone: tableHighlightToneSchema.optional(),
+  tag: z.string().min(1).optional(),
+  label: z.string().min(1).optional(),
+  note: z.string().min(1).optional(),
+});
+
+export const tableContentSchema: z.ZodType<TableContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
+  title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
+  highlightFirstColumn: z.boolean().optional(),
+  columns: z.array(tableColumnSchema).min(2).max(6),
+  rows: z.array(tableRowSchema).min(2).max(8),
+  highlights: z.array(tableHighlightSchema),
+  sourceNote: z.string().min(1).optional(),
+});
+
 export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
   id: idSchema,
   kind: assetKindSchema,
@@ -424,6 +468,11 @@ export const draftSceneSchema = z.discriminatedUnion("type", [
     ...draftSceneBaseShape,
     type: z.literal("chart"),
     content: chartContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("table"),
+    content: tableContentSchema,
   }),
 ]) as z.ZodType<DraftScene>;
 
@@ -528,6 +577,12 @@ export const finalSceneSchema = z.discriminatedUnion("type", [
     ...finalSceneExtensionShape,
     type: z.literal("chart"),
     content: chartContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("table"),
+    content: tableContentSchema,
   }),
 ]) as z.ZodType<FinalScene>;
 

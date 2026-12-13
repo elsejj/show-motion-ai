@@ -8,6 +8,9 @@ import type {
   EmphasisMark,
   MarkType,
   SceneType,
+  TableColumnAlign,
+  TableHighlightScope,
+  TableHighlightTone,
   TransitionType,
 } from "../../shared/ir/types";
 import { parseNarration } from "../../shared/narration/parser";
@@ -3329,6 +3332,652 @@ export const SceneEditorForm: React.FC = () => {
           </div>
         )}
 
+        {scene.type === "table" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="table-badge" className="text-xs">
+                    徽章 (badge)
+                  </Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  id="table-badge"
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "table"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              badge: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="Data Table"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="table-title" className="text-xs">
+                    表格标题 *
+                  </Label>
+                  <WeightedBadge value={scene.content.title} max={20} />
+                </div>
+                <Input
+                  id="table-title"
+                  value={scene.content.title}
+                  aria-invalid={weightedLength(scene.content.title) > 20}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "table"
+                        ? { ...p, content: { ...p.content, title: e.target.value } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <Label htmlFor="table-subtitle" className="text-xs">
+                  副标题 (subtitle)
+                </Label>
+                <WeightedBadge value={scene.content.subtitle} max={42} />
+              </div>
+              <Input
+                id="table-subtitle"
+                value={scene.content.subtitle ?? ""}
+                aria-invalid={weightedLength(scene.content.subtitle ?? "") > 42}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "table"
+                      ? {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            subtitle: e.target.value || undefined,
+                          },
+                        }
+                      : p,
+                  )
+                }
+                placeholder="表格说明或核心结论(可选)"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label htmlFor="table-source" className="text-xs">
+                    来源备注
+                  </Label>
+                  <WeightedBadge value={scene.content.sourceNote} max={24} />
+                </div>
+                <Input
+                  id="table-source"
+                  value={scene.content.sourceNote ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "table"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              sourceNote: e.target.value || undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  placeholder="数据来源说明(可选)"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="flex items-end pb-1.5">
+                <label className="flex cursor-pointer items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={scene.content.highlightFirstColumn ?? true}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) =>
+                        p.type === "table"
+                          ? {
+                              ...p,
+                              content: {
+                                ...p.content,
+                                highlightFirstColumn: e.target.checked,
+                              },
+                            }
+                          : p,
+                      )
+                    }
+                  />
+                  首列加粗作为行标签
+                </label>
+              </div>
+            </div>
+
+            {/* Columns Editor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  列定义 ({scene.content.columns.length}/6)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-xs"
+                  disabled={scene.content.columns.length >= 6}
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "table" || p.content.columns.length >= 6) {
+                        return p;
+                      }
+                      const idx = p.content.columns.length + 1;
+                      const colId = `col_${idx}`;
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          columns: [
+                            ...p.content.columns,
+                            { id: colId, label: `列 ${idx}`, align: "center" },
+                          ],
+                          rows: p.content.rows.map((r) => ({
+                            ...r,
+                            cells: [...r.cells, "-"],
+                          })),
+                        },
+                      };
+                    })
+                  }
+                >
+                  <Plus className="h-3 w-3" /> 加一列
+                </Button>
+              </div>
+
+              {scene.content.columns.map((col, cIdx) => (
+                <div
+                  key={col.id}
+                  className="grid grid-cols-[1fr_1.4fr_88px_auto] items-center gap-1.5 rounded border border-border bg-muted/20 p-1.5"
+                >
+                  <Input
+                    aria-label={`列 ID ${cIdx + 1}`}
+                    value={col.id}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const prevId = col.id;
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "table") return p;
+                        const columns = [...p.content.columns];
+                        columns[cIdx] = { ...col, id: nextId };
+                        const highlights = p.content.highlights.map((hl) =>
+                          hl.colId === prevId ? { ...hl, colId: nextId } : hl,
+                        );
+                        return {
+                          ...p,
+                          content: { ...p.content, columns, highlights },
+                        };
+                      });
+                    }}
+                    className="h-7 font-mono text-[11px]"
+                  />
+                  <div className="flex items-center gap-1">
+                    <Input
+                      aria-label={`列标题 ${cIdx + 1}`}
+                      value={col.label}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          const columns = [...p.content.columns];
+                          columns[cIdx] = { ...col, label: e.target.value };
+                          return { ...p, content: { ...p.content, columns } };
+                        })
+                      }
+                      className="h-7 text-[11px]"
+                    />
+                    <WeightedBadge value={col.label} max={14} />
+                  </div>
+                  <select
+                    aria-label={`列对齐 ${cIdx + 1}`}
+                    value={col.align ?? "left"}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "table") return p;
+                        const columns = [...p.content.columns];
+                        columns[cIdx] = {
+                          ...col,
+                          align: e.target.value as TableColumnAlign,
+                        };
+                        return { ...p, content: { ...p.content, columns } };
+                      })
+                    }
+                    className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                  >
+                    <option value="left">左对齐</option>
+                    <option value="center">居中</option>
+                    <option value="right">右对齐</option>
+                  </select>
+                  <button
+                    type="button"
+                    aria-label={`删除列 ${cIdx + 1}`}
+                    disabled={scene.content.columns.length <= 2}
+                    onClick={() =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "table" || p.content.columns.length <= 2) {
+                          return p;
+                        }
+                        const removedColId = col.id;
+                        const columns = p.content.columns.filter((_, i) => i !== cIdx);
+                        const rows = p.content.rows.map((r) => ({
+                          ...r,
+                          cells: r.cells.filter((_, i) => i !== cIdx),
+                        }));
+                        const highlights = p.content.highlights.filter(
+                          (hl) => hl.colId !== removedColId,
+                        );
+                        return {
+                          ...p,
+                          content: { ...p.content, columns, rows, highlights },
+                        };
+                      })
+                    }
+                    className="text-rose-400 disabled:opacity-30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Rows Editor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  行数据 ({scene.content.rows.length}/8)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-xs"
+                  disabled={scene.content.rows.length >= 8}
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "table" || p.content.rows.length >= 8) {
+                        return p;
+                      }
+                      const idx = p.content.rows.length + 1;
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          rows: [
+                            ...p.content.rows,
+                            {
+                              id: `row_${idx}`,
+                              cells: p.content.columns.map((_, cIdx) =>
+                                cIdx === 0 ? `维度 ${idx}` : "-",
+                              ),
+                            },
+                          ],
+                        },
+                      };
+                    })
+                  }
+                >
+                  <Plus className="h-3 w-3" /> 加一行
+                </Button>
+              </div>
+
+              {scene.content.rows.map((row, rIdx) => (
+                <div
+                  key={row.id}
+                  className="space-y-1.5 rounded border border-border bg-muted/20 p-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Row {rIdx + 1}
+                      </span>
+                      <Input
+                        aria-label={`行 ID ${rIdx + 1}`}
+                        value={row.id}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          const prevId = row.id;
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "table") return p;
+                            const rows = [...p.content.rows];
+                            rows[rIdx] = { ...row, id: nextId };
+                            const highlights = p.content.highlights.map((hl) =>
+                              hl.rowId === prevId ? { ...hl, rowId: nextId } : hl,
+                            );
+                            return {
+                              ...p,
+                              content: { ...p.content, rows, highlights },
+                            };
+                          });
+                        }}
+                        className="h-6 w-28 font-mono text-[11px]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`删除行 ${rIdx + 1}`}
+                      disabled={scene.content.rows.length <= 2}
+                      onClick={() =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table" || p.content.rows.length <= 2) {
+                            return p;
+                          }
+                          const removedRowId = row.id;
+                          const rows = p.content.rows.filter((_, i) => i !== rIdx);
+                          const highlights = p.content.highlights.filter(
+                            (hl) => hl.rowId !== removedRowId,
+                          );
+                          return {
+                            ...p,
+                            content: { ...p.content, rows, highlights },
+                          };
+                        })
+                      }
+                      className="text-rose-400 disabled:opacity-30"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {scene.content.columns.map((col, cIdx) => (
+                      <div key={`${row.id}_${col.id}`} className="space-y-0.5">
+                        <div className="flex justify-between">
+                          <span className="truncate text-[10px] text-muted-foreground">
+                            {col.label}
+                          </span>
+                          <WeightedBadge value={row.cells[cIdx] ?? ""} max={18} />
+                        </div>
+                        <Input
+                          aria-label={`行 ${rIdx + 1} 列 ${col.label}`}
+                          value={row.cells[cIdx] ?? ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) => {
+                              if (p.type !== "table") return p;
+                              const rows = [...p.content.rows];
+                              const cells = [...row.cells];
+                              cells[cIdx] = e.target.value;
+                              rows[rIdx] = { ...row, cells };
+                              return { ...p, content: { ...p.content, rows } };
+                            })
+                          }
+                          className="h-7 text-[11px]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Highlights Editor (旁白 [mark:id] 聚焦动作) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  旁白高亮动作 ({scene.content.highlights.length})
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "table") return p;
+                      const idx = p.content.highlights.length + 1;
+                      const firstRowId = p.content.rows[0]?.id;
+                      const firstColId = p.content.columns[0]?.id;
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          highlights: [
+                            ...p.content.highlights,
+                            {
+                              id: `hl_${idx}`,
+                              scope: "cell",
+                              rowId: firstRowId,
+                              colId: firstColId,
+                              tone: "primary",
+                            },
+                          ],
+                        },
+                      };
+                    })
+                  }
+                >
+                  <Plus className="h-3 w-3" /> 新增高亮
+                </Button>
+              </div>
+
+              {scene.content.highlights.map((hl, hIdx) => (
+                <div
+                  key={`${hl.id}_${hIdx}`}
+                  className="space-y-1.5 rounded border border-border bg-muted/20 p-2"
+                >
+                  <div className="grid grid-cols-[1fr_92px_92px_auto] items-center gap-1.5">
+                    <Input
+                      aria-label={`高亮 ID ${hIdx + 1}`}
+                      value={hl.id}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          const highlights = [...p.content.highlights];
+                          highlights[hIdx] = { ...hl, id: e.target.value };
+                          return { ...p, content: { ...p.content, highlights } };
+                        })
+                      }
+                      className="h-7 font-mono text-[11px]"
+                    />
+                    <select
+                      aria-label={`高亮范围 ${hIdx + 1}`}
+                      value={hl.scope}
+                      onChange={(e) => {
+                        const nextScope = e.target.value as TableHighlightScope;
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          const highlights = [...p.content.highlights];
+                          const defaultRow = p.content.rows[0]?.id;
+                          const defaultCol = p.content.columns[0]?.id;
+                          highlights[hIdx] = {
+                            ...hl,
+                            scope: nextScope,
+                            rowId:
+                              nextScope === "column"
+                                ? undefined
+                                : (hl.rowId ?? defaultRow),
+                            colId:
+                              nextScope === "row"
+                                ? undefined
+                                : (hl.colId ?? defaultCol),
+                          };
+                          return { ...p, content: { ...p.content, highlights } };
+                        });
+                      }}
+                      className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                    >
+                      <option value="cell">单元格 cell</option>
+                      <option value="row">整行 row</option>
+                      <option value="column">整列 column</option>
+                    </select>
+                    <select
+                      aria-label={`高亮色调 ${hIdx + 1}`}
+                      value={hl.tone ?? "primary"}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          const highlights = [...p.content.highlights];
+                          highlights[hIdx] = {
+                            ...hl,
+                            tone: e.target.value as TableHighlightTone,
+                          };
+                          return { ...p, content: { ...p.content, highlights } };
+                        })
+                      }
+                      className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                    >
+                      <option value="primary">primary</option>
+                      <option value="secondary">secondary</option>
+                      <option value="positive">positive</option>
+                    </select>
+                    <button
+                      type="button"
+                      aria-label={`删除高亮 ${hIdx + 1}`}
+                      onClick={() =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          return {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              highlights: p.content.highlights.filter(
+                                (_, i) => i !== hIdx,
+                              ),
+                            },
+                          };
+                        })
+                      }
+                      className="text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(hl.scope === "cell" || hl.scope === "row") && (
+                      <select
+                        aria-label={`目标行 ${hIdx + 1}`}
+                        value={hl.rowId ?? ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "table") return p;
+                            const highlights = [...p.content.highlights];
+                            highlights[hIdx] = {
+                              ...hl,
+                              rowId: e.target.value || undefined,
+                            };
+                            return { ...p, content: { ...p.content, highlights } };
+                          })
+                        }
+                        className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                      >
+                        {scene.content.rows.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            行: {r.cells[0] || r.id} ({r.id})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {(hl.scope === "cell" || hl.scope === "column") && (
+                      <select
+                        aria-label={`目标列 ${hIdx + 1}`}
+                        value={hl.colId ?? ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "table") return p;
+                            const highlights = [...p.content.highlights];
+                            highlights[hIdx] = {
+                              ...hl,
+                              colId: e.target.value || undefined,
+                            };
+                            return { ...p, content: { ...p.content, highlights } };
+                          })
+                        }
+                        className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                      >
+                        {scene.content.columns.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            列: {c.label} ({c.id})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        placeholder="角标 tag (可选)"
+                        value={hl.tag ?? ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "table") return p;
+                            const highlights = [...p.content.highlights];
+                            highlights[hIdx] = {
+                              ...hl,
+                              tag: e.target.value || undefined,
+                            };
+                            return { ...p, content: { ...p.content, highlights } };
+                          })
+                        }
+                        className="h-7 text-[11px]"
+                      />
+                      <WeightedBadge value={hl.tag} max={14} />
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        placeholder="标题 label (可选)"
+                        value={hl.label ?? ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "table") return p;
+                            const highlights = [...p.content.highlights];
+                            highlights[hIdx] = {
+                              ...hl,
+                              label: e.target.value || undefined,
+                            };
+                            return { ...p, content: { ...p.content, highlights } };
+                          })
+                        }
+                        className="h-7 text-[11px]"
+                      />
+                      <WeightedBadge value={hl.label} max={20} />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Input
+                      placeholder="底部焦点说明 note (可选)"
+                      value={hl.note ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          const highlights = [...p.content.highlights];
+                          highlights[hIdx] = {
+                            ...hl,
+                            note: e.target.value || undefined,
+                          };
+                          return { ...p, content: { ...p.content, highlights } };
+                        })
+                      }
+                      className="h-7 text-[11px]"
+                    />
+                    <WeightedBadge value={hl.note} max={28} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Narration Editor + Quick Inline Tag Insert Bar */}
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between">
@@ -3441,6 +4090,7 @@ export const SceneEditorForm: React.FC = () => {
               <option value="metrics">metrics 指标</option>
               <option value="media">media 图文</option>
               <option value="chart">chart 图表</option>
+              <option value="table">table 表格</option>
             </select>
           </div>
           <div className="space-y-1.5">

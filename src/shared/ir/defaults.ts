@@ -422,6 +422,72 @@ export function createDefaultScene(type: SceneType, id?: string): DraftScene {
         narration:
           "来看数据对比。[show:ser_before]全量重算耗时接近九十秒。[show:ser_after]启用三层缓存后，[show:d_asset][mark:d_asset_mark]资产水合几乎零开销，[show:ins_speedup][mark:ins_speedup_mark]端到端提速超过五倍。",
       };
+
+    case "table":
+      return {
+        id: sceneId,
+        type: "table",
+        transition: "fade",
+        content: {
+          badge: "Data Table",
+          title: "多方案核心指标对比",
+          subtitle: "覆盖延迟、吞吐、缓存命中与改稿耗时四个维度",
+          highlightFirstColumn: true,
+          columns: [
+            { id: "col_metric", label: "评估维度", align: "left" },
+            { id: "col_legacy", label: "传统全量方案", align: "center" },
+            { id: "col_cached", label: "三层缓存引擎", align: "center" },
+            { id: "col_gain", label: "优化幅度", align: "right" },
+          ],
+          rows: [
+            {
+              id: "row_latency",
+              cells: ["单页改稿耗时", "92 秒", "4.8 秒", "-94.8%"],
+            },
+            {
+              id: "row_asset",
+              cells: ["配图重绘次数", "每次 6 张", "0 次", "100% 复用"],
+            },
+            {
+              id: "row_hit",
+              cells: ["缓存命中率", "0%", "96.4%", "+96.4pt"],
+            },
+          ],
+          highlights: [
+            {
+              id: "hl_col_cached",
+              scope: "column",
+              colId: "col_cached",
+              tone: "primary",
+              tag: "核心方案",
+              label: "三层增量缓存",
+              note: "音频、字幕、资产与帧渲染全链路隔离",
+            },
+            {
+              id: "hl_row_latency",
+              scope: "row",
+              rowId: "row_latency",
+              tone: "secondary",
+              tag: "改稿效率",
+              label: "单页秒级出片",
+              note: "旁白微调无需重新渲染整条时间线",
+            },
+            {
+              id: "hl_cell_asset",
+              scope: "cell",
+              rowId: "row_asset",
+              colId: "col_gain",
+              tone: "positive",
+              tag: "零重绘",
+              label: "100% 资产复用",
+              note: "内容哈希不变时直接命中本地缓存",
+            },
+          ],
+          sourceNote: "基准测试 · 1080p 8页演示视频",
+        },
+        narration:
+          "来看结构化对比表。[mark:hl_col_cached]三层缓存引擎全面领先传统方案。[show:row_latency][mark:hl_row_latency]单页改稿从九十二秒降到四点八秒。[show:row_asset][mark:hl_cell_asset]配图实现百分百复用。",
+      };
   }
 }
 
