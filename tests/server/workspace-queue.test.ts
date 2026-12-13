@@ -1,9 +1,13 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { AppContext } from "../../src/server/app-context";
+import { loadConfig } from "../../src/server/config";
 import { SqliteJobQueue } from "../../src/server/adapters/queue";
 import { openWorkspaceDatabase } from "../../src/server/db/client";
+import { runMigrations } from "../../src/server/db/migrations";
 import { JobRepository, ProjectRepository } from "../../src/server/db/repositories";
 import {
   OpenAICompatibleLLMProvider,
@@ -11,7 +15,13 @@ import {
   type LLMProvider,
 } from "../../src/server/providers/llm";
 import { generateDraftIR, rewriteScene } from "../../src/server/services/script-generator";
-import { WorkspaceService } from "../../src/server/services/workspace-service";
+import {
+  WorkspaceService,
+  buildOutputStem,
+  formatOrientationTag,
+  formatRenderVersion,
+  sanitizeOutputProjectName,
+} from "../../src/server/services/workspace-service";
 import { NonRetryableError, isNonRetryableError } from "../../src/server/utils/errors";
 import { createDefaultScene, createSampleDeckDraftIR } from "../../src/shared/ir";
 
@@ -392,5 +402,260 @@ describe("script-generator local self-healing & rewriteScene", () => {
     expect(capturedPrompt).toContain("Latency 42ms");
     expect(capturedPrompt).toContain('uploadId="upl_demo123"');
     expect(capturedPrompt).toContain('file="topology.png"');
+  });
+});
+
+describe("Output video naming & render version tracking", () => {
+  test("formats 项目名-版本号-横竖标记 stem and detects max output version on disk", async () => {
+    expect(sanitizeOutputProjectName("AI 自动化演示系统介绍")).toBe(
+      "AI-自动化演示系统介绍",
+    );
+    expect(sanitizeOutputProjectName("C# / .NET 8: Demo?")).toBe(
+      "C-.NET-8-Demo",
+    );
+    expect(formatRenderVersion(1)).toBe("v01");
+    expect(formatRenderVersion(12)).toBe("v12");
+    expect(formatOrientationTag(1920, 1080)).toBe("横屏");
+    expect(formatOrientationTag(1080, 1920)).toBe("竖屏");
+
+    expect(
+      buildOutputStem({
+        title: "AI 自动化演示系统介绍",
+        version: 1,
+        width: 1920,
+        height: 1080,
+      }),
+    ).toBe("AI-自动化演示系统介绍-v01-横屏");
+
+    expect(
+      buildOutputStem({
+        title: "AI 自动化演示系统介绍",
+        version: 2,
+        width: 1080,
+        height: 1920,
+      }),
+    ).toBe("AI-自动化演示系统介绍-v02-竖屏");
+
+    const { workspace, db } = await makeTempWorkspace();
+    try {
+      const projects = new ProjectRepository(db);
+      const { meta } = await workspace.createProjectDir({
+        id: "proj_ver_1",
+        title: "版本测试项目",
+        sourceMarkdown: "# 版本测试项目",
+        status: "hydrated",
+      });
+      await projects.reindexWorkspace(workspace);
+
+      expect(await workspace.getMaxOutputVersion(meta.slug)).toBe(0);
+      expect(projects.findById(meta.id)?.render_version).toBe(0);
+
+      const v1 = workspace.getVersionedOutputPaths(meta.slug, {
+        title: meta.title,
+        version: 1,
+        width: 1920,
+        height: 1080,
+      });
+      await workspace.atomicWriteBytes(v1.outputMp4, new Uint8Array([0]));
+
+      const v2 = workspace.getVersionedOutputPaths(meta.slug, {
+        title: meta.title,
+        version: 2,
+        width: 1080,
+        height: 1920,
+      });
+      await workspace.atomicWriteBytes(v2.outputMp4, new Uint8Array([0]));
+
+      expect(await workspace.getMaxOutputVersion(meta.slug)).toBe(2);
+
+      // Reindex picks up max version from disk even when meta.renderVersion was missing
+      await projects.reindexWorkspace(workspace);
+      expect(projects.findById(meta.id)?.render_version).toBe(2);
+
+      // Explicit updateOutputs advances render_version even if files are pruned
+      projects.updateOutputs(
+        meta.id,
+        workspace.toWorkspaceRelativePath(v2.outputMp4),
+        workspace.toWorkspaceRelativePath(v2.outputSrt),
+        "completed",
+        3,
+      );
+      expect(projects.findById(meta.id)?.render_version).toBe(3);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("runMigrations adds render_version column to legacy projects table", () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec(`
+        CREATE TABLE projects (
+          id TEXT PRIMARY KEY,
+          slug TEXT UNIQUE NOT NULL,
+          dir_path TEXT NOT NULL,
+          title TEXT NOT NULL,
+          status TEXT NOT NULL,
+          draft_mtime_ms INTEGER,
+          validation_issues_json TEXT,
+          output_video_path TEXT,
+          output_srt_path TEXT,
+          error_message TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+      runMigrations(db);
+      const cols = db.query("PRAGMA table_info(projects)").all() as Array<{
+        name: string;
+      }>;
+      expect(cols.some((c) => c.name === "render_version")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("AppContext render job increments version on every render and reflects orientation", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-render-ver-"));
+    tempDirs.push(dir);
+    const config = loadConfig({
+      WORKSPACE_DIR: dir,
+      LLM_PROVIDER: "mock",
+      TTS_PROVIDER: "mock",
+      IMAGE_PROVIDER: "mock",
+    });
+
+    const ctx = new AppContext(config, { startQueue: true });
+    await ctx.init();
+    try {
+      const draft = createSampleDeckDraftIR({ title: "版本递增测试" });
+      const { meta } = await ctx.workspace.createProjectDir({
+        id: "proj_ver_inc",
+        title: draft.meta.title,
+        sourceMarkdown: "# 版本递增测试",
+        draftIR: draft,
+        status: "ready_for_review",
+      });
+      ctx.projectRepo.upsert({
+        id: meta.id,
+        slug: meta.slug,
+        dir_path: `projects/${meta.slug}`,
+        title: meta.title,
+        status: meta.status,
+        draft_mtime_ms: null,
+        validation_issues_json: "[]",
+        output_video_path: null,
+        output_srt_path: null,
+        render_version: 0,
+        error_message: null,
+        created_at: meta.createdAt,
+        updated_at: meta.updatedAt,
+      });
+
+      // Stub renderRawVideo to produce a tiny valid raw MP4 quickly via FFmpeg
+      ctx.renderService.renderRawVideo = async ({ rawMp4Path }) => {
+        await mkdir(path.dirname(rawMp4Path), { recursive: true });
+        const proc = Bun.spawn(
+          [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=160x90:r=30:d=0.3",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=0.3",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-shortest",
+            rawMp4Path,
+          ],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        const exitCode = await proc.exited;
+        if (exitCode !== 0) {
+          throw new Error(`ffmpeg stub failed with code ${exitCode}`);
+        }
+        return { rawMp4Path };
+      };
+
+      const waitForJob = async (jobId: string) => {
+        for (let i = 0; i < 200; i++) {
+          const j = ctx.jobRepo.findById(jobId);
+          if (j?.status === "succeeded") return j;
+          if (j?.status === "failed") {
+            throw new Error(`Render job failed: ${j.error_message}`);
+          }
+          await Bun.sleep(50);
+        }
+        throw new Error(`Timed out waiting for job ${jobId}`);
+      };
+
+      // First render (16:9 landscape -> v01-横屏)
+      const job1 = await ctx.queue.enqueue({
+        projectId: meta.id,
+        pool: "render",
+        type: "render",
+        payload: {},
+      });
+      await waitForJob(job1.id);
+
+      const after1 = ctx.projectRepo.findById(meta.id)!;
+      expect(after1.render_version).toBe(1);
+      expect(after1.output_video_path).toBe(
+        `projects/${meta.slug}/output/版本递增测试-v01-横屏.mp4`,
+      );
+      expect(after1.output_srt_path).toBe(
+        `projects/${meta.slug}/output/版本递增测试-v01-横屏.srt`,
+      );
+
+      // Switch project to portrait (9:16) and clear final.ir.json so re-hydration picks up new dimensions
+      const portraitDraft = {
+        ...draft,
+        meta: { ...draft.meta, width: 1080, height: 1920 },
+      };
+      await ctx.workspace.writeDraftIR(meta.slug, portraitDraft);
+      await rm(ctx.workspace.getProjectSubPaths(meta.slug).finalIrJson, {
+        force: true,
+      });
+
+      // Second render (9:16 portrait -> v02-竖屏)
+      const job2 = await ctx.queue.enqueue({
+        projectId: meta.id,
+        pool: "render",
+        type: "render",
+        payload: {},
+      });
+      await waitForJob(job2.id);
+
+      const after2 = ctx.projectRepo.findById(meta.id)!;
+      expect(after2.render_version).toBe(2);
+      expect(after2.output_video_path).toBe(
+        `projects/${meta.slug}/output/版本递增测试-v02-竖屏.mp4`,
+      );
+      expect(after2.output_srt_path).toBe(
+        `projects/${meta.slug}/output/版本递增测试-v02-竖屏.srt`,
+      );
+
+      // Both v01 and v02 artifacts remain on disk
+      const diskMeta = await ctx.workspace.readProjectMeta(meta.slug);
+      expect(diskMeta?.renderVersion).toBe(2);
+      expect(
+        await Bun.file(
+          path.join(dir, after1.output_video_path!),
+        ).exists(),
+      ).toBe(true);
+      expect(
+        await Bun.file(
+          path.join(dir, after2.output_video_path!),
+        ).exists(),
+      ).toBe(true);
+    } finally {
+      await ctx.dispose();
+    }
   });
 });

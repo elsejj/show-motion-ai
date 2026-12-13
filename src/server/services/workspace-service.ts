@@ -31,6 +31,7 @@ export interface ProjectFileMeta {
   validationIssues?: ValidationIssue[];
   outputVideoPath?: string | null;
   outputSrtPath?: string | null;
+  renderVersion?: number;
   errorMessage?: string | null;
   createdAt: number;
   updatedAt: number;
@@ -48,6 +49,7 @@ export interface DiskProjectScan {
   dirPath: string;
   meta: ProjectFileMeta;
   draftMtimeMs: number | null;
+  maxOutputVersion: number;
 }
 
 function formatDatePrefix(ts = Date.now()): string {
@@ -66,6 +68,44 @@ export function sanitizeSlugPart(input: string): string {
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
   return ascii.slice(0, 48) || "deck";
+}
+
+/**
+ * Sanitizes a project title for use in output video/subtitle filenames while
+ * preserving readable CJK and alphanumeric characters.
+ */
+export function sanitizeOutputProjectName(title: string): string {
+  const cleaned = title
+    .trim()
+    .replace(/[/\\:*?"<>|#%&\x00-\x1f\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "");
+  const sliced = cleaned.slice(0, 64).replace(/[.-]+$/g, "");
+  return sliced || "deck";
+}
+
+export function formatRenderVersion(version: number): string {
+  const safe = Number.isFinite(version) && version >= 1 ? Math.floor(version) : 1;
+  return `v${String(safe).padStart(2, "0")}`;
+}
+
+export function formatOrientationTag(
+  width: number,
+  height: number,
+): "横屏" | "竖屏" {
+  return width > 0 && height > width ? "竖屏" : "横屏";
+}
+
+export function buildOutputStem(input: {
+  title: string;
+  version: number;
+  width: number;
+  height: number;
+}): string {
+  const projectName = sanitizeOutputProjectName(input.title);
+  const versionTag = formatRenderVersion(input.version);
+  const orientationTag = formatOrientationTag(input.width, input.height);
+  return `${projectName}-${versionTag}-${orientationTag}`;
 }
 
 async function computeFileSha256(absPath: string): Promise<string> {
@@ -126,6 +166,39 @@ export class WorkspaceService {
     };
   }
 
+  getVersionedOutputPaths(
+    slug: string,
+    input: { title: string; version: number; width: number; height: number },
+  ) {
+    const outputDir = this.getProjectSubPaths(slug).outputDir;
+    const stem = buildOutputStem(input);
+    return {
+      stem,
+      outputMp4: path.join(outputDir, `${stem}.mp4`),
+      outputSrt: path.join(outputDir, `${stem}.srt`),
+    };
+  }
+
+  async getMaxOutputVersion(slug: string): Promise<number> {
+    const outputDir = this.getProjectSubPaths(slug).outputDir;
+    let maxVersion = 0;
+    try {
+      const entries = await readdir(outputDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        const match = /-v(\d+)-(?:横屏|竖屏)\.mp4$/i.exec(entry.name);
+        if (!match) continue;
+        const parsed = Number.parseInt(match[1]!, 10);
+        if (Number.isFinite(parsed) && parsed > maxVersion) {
+          maxVersion = parsed;
+        }
+      }
+    } catch {
+      return 0;
+    }
+    return maxVersion;
+  }
+
   async atomicWriteText(targetPath: string, content: string): Promise<void> {
     await mkdir(path.dirname(targetPath), { recursive: true });
     const tmpPath = `${targetPath}.tmp.${crypto.randomUUID()}`;
@@ -183,6 +256,7 @@ export class WorkspaceService {
       validationIssues: [],
       outputVideoPath: null,
       outputSrtPath: null,
+      renderVersion: 0,
       errorMessage: null,
       createdAt: now,
       updatedAt: now,
@@ -369,6 +443,7 @@ export class WorkspaceService {
         dirPath: `projects/${slug}`,
         meta: { ...meta, slug },
         draftMtimeMs,
+        maxOutputVersion: await this.getMaxOutputVersion(slug),
       });
     }
 

@@ -162,6 +162,7 @@ async function runRender(args: string[]): Promise<number> {
       validation_issues_json: "[]",
       output_video_path: null,
       output_srt_path: null,
+      render_version: 0,
       error_message: null,
       created_at: meta.createdAt,
       updated_at: meta.updatedAt,
@@ -199,6 +200,8 @@ async function runRender(args: string[]): Promise<number> {
     const rendered = await ctx.renderService.renderProject({
       projectSlug: meta.slug,
       finalIR: hydrated.finalIR,
+      projectTitle: meta.title,
+      version: 1,
       outputMp4Path,
       outputSrtPath,
       onProgress: (pct, msg) => {
@@ -206,10 +209,36 @@ async function runRender(args: string[]): Promise<number> {
       },
     });
 
+    if (!outputMp4Path) {
+      const relVideo = ctx.workspace.toWorkspaceRelativePath(
+        rendered.outputMp4Path,
+      );
+      const relSrt = ctx.workspace.toWorkspaceRelativePath(
+        rendered.outputSrtPath,
+      );
+      ctx.projectRepo.updateOutputs(
+        meta.id,
+        relVideo,
+        relSrt,
+        "completed",
+        rendered.version,
+      );
+      await ctx.workspace.writeProjectMeta(meta.slug, {
+        ...meta,
+        status: "completed",
+        renderVersion: rendered.version,
+        outputVideoPath: relVideo,
+        outputSrtPath: relSrt,
+        errorMessage: null,
+        updatedAt: Date.now(),
+      });
+    }
+
     console.log(
       JSON.stringify({
         ok: true,
         projectSlug: meta.slug,
+        version: rendered.version,
         outputMp4Path: rendered.outputMp4Path,
         outputSrtPath: rendered.outputSrtPath,
         usedBgm: rendered.usedBgm,

@@ -29,6 +29,7 @@ export interface ProjectRecord {
   validation_issues_json: string | null;
   output_video_path: string | null;
   output_srt_path: string | null;
+  render_version?: number;
   error_message: string | null;
   created_at: number;
   updated_at: number;
@@ -111,6 +112,20 @@ export interface BatchDetail {
   completedCount: number;
   failedCount: number;
   items: BatchDetailItem[];
+}
+
+export function toMediaUrl(relPath: string | null | undefined): string | null {
+  if (!relPath) return null;
+  return `/api/media/${relPath.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export function getOutputFilename(
+  relPath: string | null | undefined,
+  fallback: string,
+): string {
+  if (!relPath) return fallback;
+  const name = relPath.split(/[/\\]/).pop()?.trim();
+  return name || fallback;
 }
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {

@@ -6,6 +6,7 @@ import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Textarea } from "../../components/ui/textarea";
 import { api } from "../lib/api";
+import { getOutputFilename, toMediaUrl } from "../lib/api";
 import { useWorkbenchStore } from "../store/workbench-store";
 
 interface BatchDraftItem {
@@ -238,12 +239,16 @@ export const BatchDashboard: React.FC = () => {
                       proj.status;
                     const pool = liveEvt?.pool ?? item.latestJob?.pool ?? "io";
 
-                    const mp4Url = proj.output_video_path
-                      ? `/api/media/${proj.output_video_path}`
-                      : null;
-                    const srtUrl = proj.output_srt_path
-                      ? `/api/media/${proj.output_srt_path}`
-                      : null;
+                    const mp4Url = toMediaUrl(proj.output_video_path);
+                    const srtUrl = toMediaUrl(proj.output_srt_path);
+                    const mp4Filename = getOutputFilename(
+                      proj.output_video_path,
+                      `${proj.slug}.mp4`,
+                    );
+                    const srtFilename = getOutputFilename(
+                      proj.output_srt_path,
+                      `${proj.slug}.srt`,
+                    );
 
                     return (
                       <div
@@ -288,7 +293,7 @@ export const BatchDashboard: React.FC = () => {
                           {mp4Url && (
                             <a
                               href={mp4Url}
-                              download={`${proj.slug}.mp4`}
+                              download={mp4Filename}
                               className="inline-flex h-7 items-center gap-1 rounded bg-emerald-600 px-2 text-[11px] font-medium text-white hover:bg-emerald-500"
                             >
                               <Download className="h-3 w-3" />
@@ -298,7 +303,7 @@ export const BatchDashboard: React.FC = () => {
                           {srtUrl && (
                             <a
                               href={srtUrl}
-                              download={`${proj.slug}.srt`}
+                              download={srtFilename}
                               className="inline-flex h-7 items-center gap-1 rounded border border-border bg-secondary px-2 text-[11px] font-medium hover:bg-secondary/80"
                             >
                               <Download className="h-3 w-3" />

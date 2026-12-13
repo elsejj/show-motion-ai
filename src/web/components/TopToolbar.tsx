@@ -16,6 +16,7 @@ import type { ThemeId } from "../../shared/ir/types";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
+import { getOutputFilename, toMediaUrl } from "../lib/api";
 import {
   getSavedDirectoryHandle,
   isFsAccessSupported,
@@ -114,12 +115,16 @@ export const TopToolbar: React.FC = () => {
   const { meta } = draftIR;
   const isPortrait = meta.height > meta.width;
 
-  const videoUrl = activeProject.output_video_path
-    ? `/api/media/${activeProject.output_video_path}`
-    : null;
-  const srtUrl = activeProject.output_srt_path
-    ? `/api/media/${activeProject.output_srt_path}`
-    : null;
+  const videoUrl = toMediaUrl(activeProject.output_video_path);
+  const srtUrl = toMediaUrl(activeProject.output_srt_path);
+  const videoFilename = getOutputFilename(
+    activeProject.output_video_path,
+    `${activeProject.slug}.mp4`,
+  );
+  const srtFilename = getOutputFilename(
+    activeProject.output_srt_path,
+    `${activeProject.slug}.srt`,
+  );
 
   const handleJumpFirstError = () => {
     const first = validationIssues[0];
@@ -399,7 +404,7 @@ export const TopToolbar: React.FC = () => {
           {videoUrl && (
             <a
               href={videoUrl}
-              download={`${activeProject.slug}.mp4`}
+              download={videoFilename}
               className="inline-flex h-8 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-xs font-medium text-white hover:bg-emerald-500"
             >
               <Download className="h-3.5 w-3.5" />
@@ -409,7 +414,7 @@ export const TopToolbar: React.FC = () => {
           {srtUrl && (
             <a
               href={srtUrl}
-              download={`${activeProject.slug}.srt`}
+              download={srtFilename}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-secondary px-2.5 text-xs font-medium hover:bg-secondary/80"
             >
               <Download className="h-3.5 w-3.5" />
@@ -526,10 +531,10 @@ export const TopToolbar: React.FC = () => {
                   <Button
                     type="button"
                     onClick={() =>
-                      triggerBrowserDownload(videoUrl, `${activeProject.slug}.mp4`)
+                      triggerBrowserDownload(videoUrl, videoFilename)
                     }
                   >
-                    下载 final.mp4
+                    下载 {videoFilename}
                   </Button>
                 )}
                 {srtUrl && (
@@ -537,10 +542,10 @@ export const TopToolbar: React.FC = () => {
                     type="button"
                     variant="secondary"
                     onClick={() =>
-                      triggerBrowserDownload(srtUrl, `${activeProject.slug}.srt`)
+                      triggerBrowserDownload(srtUrl, srtFilename)
                     }
                   >
-                    下载 final.srt
+                    下载 {srtFilename}
                   </Button>
                 )}
               </div>

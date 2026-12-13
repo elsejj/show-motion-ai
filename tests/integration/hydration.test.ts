@@ -112,6 +112,7 @@ describe("End-to-end M2 hydration & cache hit integration", () => {
       validation_issues_json: "[]",
       output_video_path: null,
       output_srt_path: null,
+      render_version: 0,
       error_message: null,
       created_at: meta.createdAt,
       updated_at: meta.updatedAt,

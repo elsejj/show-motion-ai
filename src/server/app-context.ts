@@ -398,9 +398,22 @@ export class AppContext {
         finalIR = hydrated.finalIR;
       }
 
+      const diskMeta = await this.workspace.readProjectMeta(project.slug);
+      const maxDiskVersion = await this.workspace.getMaxOutputVersion(
+        project.slug,
+      );
+      const nextVersion =
+        Math.max(
+          project.render_version ?? 0,
+          diskMeta?.renderVersion ?? 0,
+          maxDiskVersion,
+        ) + 1;
+
       const result = await this.renderService.renderProject({
         projectSlug: project.slug,
         finalIR,
+        projectTitle: project.title,
+        version: nextVersion,
         onProgress: (progress, stageMessage) => {
           const mapped = didHydrate
             ? Math.min(100, Math.round(20 + progress * 0.8))
@@ -416,12 +429,19 @@ export class AppContext {
         result.outputSrtPath,
       );
 
-      this.projectRepo.updateOutputs(project.id, relVideo, relSrt, "completed");
+      this.projectRepo.updateOutputs(
+        project.id,
+        relVideo,
+        relSrt,
+        "completed",
+        result.version,
+      );
       const meta = await this.workspace.readProjectMeta(project.slug);
       if (meta) {
         await this.workspace.writeProjectMeta(project.slug, {
           ...meta,
           status: "completed",
+          renderVersion: result.version,
           outputVideoPath: relVideo,
           outputSrtPath: relSrt,
           errorMessage: null,

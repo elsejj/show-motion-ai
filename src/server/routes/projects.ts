@@ -94,6 +94,7 @@ export async function handleCreateProject(
     validation_issues_json: JSON.stringify(validation?.issues ?? []),
     output_video_path: null,
     output_srt_path: null,
+    render_version: 0,
     error_message: null,
     created_at: meta.createdAt,
     updated_at: meta.updatedAt,

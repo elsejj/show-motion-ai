@@ -193,6 +193,8 @@ export class RenderService {
   async renderProject(input: {
     projectSlug: string;
     finalIR: FinalIR;
+    projectTitle?: string;
+    version?: number;
     outputMp4Path?: string;
     outputSrtPath?: string;
     onProgress?: (progress: number, stageMessage: string) => void;
@@ -200,10 +202,31 @@ export class RenderService {
     outputMp4Path: string;
     outputSrtPath: string;
     usedBgm: boolean;
+    version: number;
   }> {
-    const subPaths = this.workspace.getProjectSubPaths(input.projectSlug);
-    const outputMp4Path = input.outputMp4Path ?? subPaths.outputMp4;
-    const outputSrtPath = input.outputSrtPath ?? subPaths.outputSrt;
+    const version =
+      input.version !== undefined
+        ? Math.max(1, Math.floor(input.version))
+        : (await this.workspace.getMaxOutputVersion(input.projectSlug)) + 1;
+
+    const versionedPaths = this.workspace.getVersionedOutputPaths(
+      input.projectSlug,
+      {
+        title:
+          input.finalIR.meta.title || input.projectTitle || input.projectSlug,
+        version,
+        width: input.finalIR.meta.width,
+        height: input.finalIR.meta.height,
+      },
+    );
+
+    const outputMp4Path = input.outputMp4Path ?? versionedPaths.outputMp4;
+    const outputSrtPath =
+      input.outputSrtPath ??
+      (input.outputMp4Path
+        ? input.outputMp4Path.replace(/\.mp4$/i, "") + ".srt"
+        : versionedPaths.outputSrt);
+
     const rawMp4Path = path.join(
       path.dirname(outputMp4Path),
       `.raw.${crypto.randomUUID()}.mp4`,
@@ -215,7 +238,7 @@ export class RenderService {
       onProgress: input.onProgress,
     });
 
-    return postProcessVideo({
+    const post = await postProcessVideo({
       finalIR: input.finalIR,
       rawMp4Path,
       outputMp4Path,
@@ -223,5 +246,10 @@ export class RenderService {
       workspace: this.workspace,
       onProgress: input.onProgress,
     });
+
+    return {
+      ...post,
+      version,
+    };
   }
 }

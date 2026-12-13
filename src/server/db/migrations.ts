@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS projects (
   validation_issues_json TEXT,
   output_video_path TEXT,
   output_srt_path TEXT,
+  render_version INTEGER NOT NULL DEFAULT 0,
   error_message TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -99,4 +100,8 @@ CREATE TABLE IF NOT EXISTS uploads (
 
 export function runMigrations(db: Database): void {
   db.exec(MIGRATION_SQL);
+  const cols = db.query("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === "render_version")) {
+    db.exec("ALTER TABLE projects ADD COLUMN render_version INTEGER NOT NULL DEFAULT 0;");
+  }
 }

@@ -19,6 +19,7 @@ export interface ProjectRow {
   validation_issues_json: string | null;
   output_video_path: string | null;
   output_srt_path: string | null;
+  render_version?: number;
   error_message: string | null;
   created_at: number;
   updated_at: number;
@@ -109,10 +110,10 @@ export class ProjectRepository {
       .query(
         `INSERT INTO projects (
           id, slug, dir_path, title, status, draft_mtime_ms, validation_issues_json,
-          output_video_path, output_srt_path, error_message, created_at, updated_at
+          output_video_path, output_srt_path, render_version, error_message, created_at, updated_at
         ) VALUES (
           $id, $slug, $dir_path, $title, $status, $draft_mtime_ms, $validation_issues_json,
-          $output_video_path, $output_srt_path, $error_message, $created_at, $updated_at
+          $output_video_path, $output_srt_path, $render_version, $error_message, $created_at, $updated_at
         )
         ON CONFLICT(id) DO UPDATE SET
           slug = excluded.slug,
@@ -123,6 +124,7 @@ export class ProjectRepository {
           validation_issues_json = excluded.validation_issues_json,
           output_video_path = excluded.output_video_path,
           output_srt_path = excluded.output_srt_path,
+          render_version = excluded.render_version,
           error_message = excluded.error_message,
           updated_at = excluded.updated_at`,
       )
@@ -136,6 +138,7 @@ export class ProjectRepository {
         $validation_issues_json: row.validation_issues_json,
         $output_video_path: row.output_video_path,
         $output_srt_path: row.output_srt_path,
+        $render_version: row.render_version ?? 0,
         $error_message: row.error_message,
         $created_at: row.created_at,
         $updated_at: row.updated_at,
@@ -181,7 +184,26 @@ export class ProjectRepository {
     outputVideoPath: string | null,
     outputSrtPath: string | null,
     status: ProjectStatus,
+    renderVersion?: number,
   ): void {
+    if (renderVersion !== undefined) {
+      this.db
+        .query(
+          `UPDATE projects
+           SET output_video_path = ?, output_srt_path = ?, render_version = ?, status = ?, error_message = NULL, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          outputVideoPath,
+          outputSrtPath,
+          renderVersion,
+          status,
+          Date.now(),
+          id,
+        );
+      return;
+    }
+
     this.db
       .query(
         `UPDATE projects
@@ -265,6 +287,10 @@ export class ProjectRepository {
         validation_issues_json: validationIssuesJson,
         output_video_path: scan.meta.outputVideoPath ?? null,
         output_srt_path: scan.meta.outputSrtPath ?? null,
+        render_version: Math.max(
+          scan.meta.renderVersion ?? 0,
+          scan.maxOutputVersion,
+        ),
         error_message: scan.meta.errorMessage ?? null,
         created_at: scan.meta.createdAt,
         updated_at: Date.now(),

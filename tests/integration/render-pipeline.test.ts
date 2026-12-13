@@ -77,8 +77,18 @@ describe("M3 Render, FFmpeg BGM ducking & CLI end-to-end smoke", () => {
     expect(slugs).toHaveLength(1);
     const slug = slugs[0]!;
 
-    const mp4Path = path.join(projectsRoot, slug, "output", "final.mp4");
-    const srtPath = path.join(projectsRoot, slug, "output", "final.srt");
+    const mp4Path = path.join(
+      projectsRoot,
+      slug,
+      "output",
+      "云原生发布架构-v01-横屏.mp4",
+    );
+    const srtPath = path.join(
+      projectsRoot,
+      slug,
+      "output",
+      "云原生发布架构-v01-横屏.srt",
+    );
     expect(await Bun.file(mp4Path).exists()).toBe(true);
     expect(await Bun.file(srtPath).exists()).toBe(true);
 
