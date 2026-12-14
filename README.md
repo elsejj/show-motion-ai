@@ -107,3 +107,14 @@ bun check        # TypeScript 静态检查
 bun test         # 全部单元测试、API/集成测试与 42 帧视觉防爆版回归测试
 bun run build    # 构建生产前端产物至 dist/
 ```
+
+
+## 链接
+
+- [Antigravity](https://antigravity.google/)
+- [Remotion](https://remotion.dev)
+- [Bun](https://bun.com/)
+- [React](https://react.dev)
+- [Tailwind CSS](https://tailwindcss.com)
+- [LinuxDo](https://linux.do/)
+
