@@ -19,7 +19,13 @@
 - `ffmpeg` 与 `ffprobe`（需支持 `libx264`、`aac`、`sidechaincompress`、`loudnorm`）
 - Chromium / Chrome（Remotion 会在首次渲染时自动就绪 `chrome-headless-shell`）
 
-### 外部服务依赖（参考 [`.env.example`](./.env.example)）
+
+
+### 全包模式
+
+全包模式使用在本项目中配置的LLM, 生图, 语音合成来完成整个流水线, 好处是一次配置, 永久生效, 缺点是可能不能使用你的AI订阅.
+
+全包模式的, 外部服务依赖（参考 [`.env.example`](./.env.example)）
 
 除本地零密钥验证模式（将以下 `*_PROVIDER` 设为 `mock`）或仅导入现成 Draft IR 场景外，完整流程依赖以下外部服务：
 
@@ -34,6 +40,23 @@
 - **强制对齐服务（Forced Aligner，可选）**（仅当 TTS 未提供原生词级时间戳时作为兜底）：
   - 默认 `ALIGNER_PROVIDER=none`（关闭）。
   - 可选 `gemini-transcribe`（复用 `GEMINI_API_KEY`）或 `whisperx`（需配置自建 `ALIGNER_ENDPOINT`）。
+
+### 服务模式
+
+你在你的AI订阅的Agent中(如 Antigravity, WorkBuddy, 千问办公等), 应用[本项目技能](.agents/skills/show-motion-guide/SKILL.md), 你的订阅可能已经有了生图功能, 你可以同时使用它们.
+
+技能的安装可参考命令
+```
+npx skills add elsejj/show-motion-ai
+```
+
+安装了 Skill 后, 告诉你的AI, 你的需要, 素材, 它会调用本项目的相关服务来直接生成视频.
+
+服务模式仅需要依赖 TTS 服务
+
+- **TTS 语音合成服务**（旁白配音与词级时间轴驱动）：
+  - 默认 `TTS_PROVIDER=volcengine`（火山引擎豆包语音合成 3.0，默认 `TTS_BASE_URL=https://voice.cn-beijing.volces.com`、`TTS_MODEL_ID=doubao-seed-tts-3.0`），需配置 `TTS_API_KEY`（`TTS_USE_SESSION_ID=true`）。
+  - 另支持 `gemini`（可复用 `GEMINI_API_KEY` 或 `TTS_API_KEY`）、`cosyvoice`（DashScope CosyVoice）以及 `mock`。
 
 ## 快速启动
 
