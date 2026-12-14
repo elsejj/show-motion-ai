@@ -386,7 +386,11 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                   width={ir.meta.width}
                   height={ir.meta.height}
                   burnCaptions={showCaptions}
-                  sceneIndex={sceneIndexOverride ?? index}
+                  sceneIndex={
+                    sceneIndexOverride !== undefined
+                      ? sceneIndexOverride + index
+                      : index
+                  }
                   totalScenes={totalScenesOverride ?? ir.scenes.length}
                   deckTitle={ir.meta.title}
                   brandKit={ir.meta.brandKit}
@@ -405,7 +409,11 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                 <SfxTrack
                   scene={scene}
                   fps={ir.meta.fps}
-                  sceneIndex={index}
+                  sceneIndex={
+                    sceneIndexOverride !== undefined
+                      ? sceneIndexOverride + index
+                      : index
+                  }
                   hasIncomingTransition={hasIncomingTransition}
                   enabled={ir.meta.sfxEnabled ?? true}
                   volumeDb={ir.meta.sfxVolumeDb}

@@ -235,25 +235,43 @@ Creates a project directly in the workspace from a show motion script (`DraftIR`
 - If an explicit `slug` already exists on disk or in SQLite, `POST /api/projects` fails fast with **`409 Conflict`** (`code: "E_SLUG_CONFLICT"`).
 - `project.status` is `"ready_for_review"` when `validation.valid === true`, or `"validation_failed"` when issues exist (the project is still created so issues can be fixed).
 
-### 7.4 Visual Still-Frame Preview & Whole-Deck Contact Sheet
+### 7.4 Visual Still, Clip & Filmstrip Preview, Quality Headers, and Player Deep Links
 
-External agents and tools can render any single scene or an entire deck contact sheet to PNG without waiting for TTS synthesis or full video rendering:
+External agents and tools can inspect static layout, transitions (`iris`, `clock-wipe`, `wipe`, `slide-*`), and `spring()` motion timing without waiting for TTS synthesis or full 1080p rendering:
 
-- **`frameMode` values** (strictly validated; invalid values return `400`):
+- **Default quality & overflow headers on all preview responses (`png`, `sheet`, `mp4`, `gif`, `filmstrip`)**:
+  - Layout overflow detection (`checkOverflow=true`) is **enabled by default** across all formats (pass `checkOverflow=false` to skip).
+  - Inspect headers with `curl -D - -o preview.png ...` (or use `format=json` for structured `layoutWarnings` / `assetWarnings`):
+    - `X-Layout-Overflow-Count`: `"0"` or total overflow findings (included on both single-scene PNGs and whole-deck Contact Sheets; overflowing Contact Sheet tiles also display `[!OVERFLOW:N]` in the tile header).
+    - `X-Layout-Warnings`: present whenever overflow count `> 0`, containing an ASCII-safe truncated summary (`#idx sceneId:kind("snippet")(+Npx)`).
+    - `X-Asset-Warnings-Count` / `X-Asset-Warnings`: degraded/missing asset count and summary.
+    - `X-Player-Url`: relative deep link directly into the interactive `LivePlayerPane` (for project-scoped previews).
+- **`frameMode` values** (for `png` / `sheet` / `json`; invalid values return `400`):
   - `"end"` (default): settled final frame before tail padding / outgoing transition
   - `"start"`: frame `0`
   - `"mid"`: ~55% through the scene
   - `"afterReveal:<k>"`: settled frame (~0.4s) after the `k`-th (0-based) `[show:...]`/`[mark:...]` cue and before the next cue
   - `"pct:<0..100>"` or `"progress:<0..1>"`: proportional frame inside the active window (including `minDurationMs`/`holdAfterMs` holds)
+- **Dynamic motion & transition preview (`format`: `"mp4"` | `"gif"` | `"filmstrip"`)**:
+  - Works in **mock or real** hydration state on `POST /api/preview`, `GET/POST /api/projects/:id/preview`, and `GET/POST /api/projects/:id/scenes/:sceneId/preview`:
+  - **`clipScope`**:
+    - `"scene"` (default): full single-scene animation window.
+    - `"transition"` / `"transition:in"` / `"transition:out"`: renders the 2-scene boundary (~0.5s before + transition + ~0.5s after) to verify `iris`, `clock-wipe`, `wipe`, or `slide-*` transitions in seconds.
+    - `"cue:<k>"`: renders ~0.2s before to ~0.9s after the `k`-th `[show]`/`[mark]` cue to verify `spring()` settling.
+    - Optional explicit `startFrame` & `endFrame` override the clip window.
+  - **Clip tuning params**: `width` / `thumbWidth` (default `640` for `mp4`/`gif`, `360` for `filmstrip`), `clipFps` / `fps` (default `~15`) or `everyNthFrame`, `crf` (default `30`, range `18..40`), `filmstripFrames` (default `9`, range `2..16`), `columns` (default `3` for filmstrip).
+  - Use `format=mp4` (compact low-bitrate H.264) for video-capable agents/tools, or `format=filmstrip` (tiled PNG sequence with `#f<frame> (+<t>s)` labels) for image-only vision agents.
 - **Stateless Draft Preview**: `POST /api/preview`
-  - Single scene: `{ "draftIR": <show-motion-script>, "sceneId"?: string, "sceneIndex"?: number, "frameMode"?: ..., "frame"?: number, "showCaptions"?: boolean, "format"?: "png" | "json", "projectId"?: string }`.
-  - Whole-deck contact sheet (`all: true`): returns a tiled Contact Sheet PNG (`format: "sheet"`, default) or `{ scenes: [{ sceneId, sceneIndex, type, durationSec, imageBase64, ... }] }` (`format: "json"`), with optional `thumbWidth` (default `480`) and `columns` (default `min(4, sceneCount)`).
+  - Single scene / clip: `{ "draftIR": <show-motion-script>, "sceneId"?: string, "sceneIndex"?: number, "frameMode"?: ..., "frame"?: number, "clipScope"?: ..., "showCaptions"?: boolean, "format"?: "png" | "json" | "mp4" | "gif" | "filmstrip", "projectId"?: string }`.
+  - Whole-deck contact sheet (`all: true`): returns a tiled Contact Sheet PNG (`format: "sheet"`, default) or `{ scenes: [{ sceneId, sceneIndex, type, durationSec, imageBase64, layoutWarnings, ... }] }` (`format: "json"`), with optional `thumbWidth` (default `480`) and `columns` (default `min(4, sceneCount)`).
   - Unhydrated mock placeholders display `asset.fallbackText` (or a neutral placeholder), never raw `ai-image` prompts.
-- **Project Whole-Deck Contact Sheet**: `GET` or `POST /api/projects/:id/preview`
-  - Query or JSON body params: `frameMode`, `frame`, `showCaptions`, `hydrated` (`"auto"` | `"mock"`), `thumbWidth` (default `480`), `columns`, `format` (`"sheet"` default | `"json"`). `POST` also accepts `{ "draftIR": <DraftIR> }`.
+- **Project Whole-Deck Preview**: `GET` or `POST /api/projects/:id/preview`
+  - Query or JSON body params: `frameMode`, `frame`, `clipScope`, `sceneId`, `sceneIndex`, `showCaptions`, `hydrated` (`"auto"` | `"mock"`), `thumbWidth` / `width`, `columns`, `format` (`"sheet"` default | `"json"` | `"mp4"` | `"gif"` | `"filmstrip"`), `checkOverflow` (`true` default). `POST` also accepts `{ "draftIR": <DraftIR> }`.
 - **Project Single-Scene Preview**: `GET` or `POST /api/projects/:id/scenes/:sceneId/preview`
-  - Query or JSON body params: `frameMode`, `frame`, `showCaptions` / `captions`, `hydrated` (`"auto"` default uses real hydrated assets if current + resolves local uploads, or `"mock"`), `format` (`"png"` | `"json"`).
+  - Query or JSON body params: `frameMode`, `frame`, `clipScope`, `startFrame`, `endFrame`, `showCaptions` / `captions`, `hydrated` (`"auto"` default uses real hydrated assets if current + resolves local uploads, or `"mock"`), `format` (`"png"` | `"json"` | `"mp4"` | `"gif"` | `"filmstrip"`), `checkOverflow` (`true` default).
   - `POST` also accepts `{ "scene": <DraftScene> }` or `{ "draftIR": <DraftIR> }` to preview candidate edits in the project's asset/brandKit context before saving.
+- **Player Deep Link URL** (for human review or browser-capable agents):
+  - Open `http://127.0.0.1:<port>/?project=<idOrSlug>&scene=<sceneId>&mode=scene|deck&frame=<n>&captions=1|0&autoplay=1&bare=1` (`bare=1` opens the clean full-bleed `LivePlayerPane` stage without sidebars).
 
 ### 7.5 Project-Level Inspection, Modification & Fail-Fast Hydration/Render
 

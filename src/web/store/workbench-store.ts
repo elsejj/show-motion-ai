@@ -25,6 +25,10 @@ import {
   type ProjectRecord,
   type WorkspaceInfo,
 } from "../lib/api";
+import {
+  parsePlayerDeepLink,
+  syncPlayerDeepLinkUrl,
+} from "../utils/player-deeplink";
 
 export type WorkbenchView = "projects" | "editor" | "batches";
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
@@ -71,6 +75,9 @@ interface WorkbenchState {
   selectedSceneId: string | null;
   previewMode: "scene" | "deck";
   previewShowCaptions: boolean;
+  barePlayerMode: boolean;
+  initialPlayerFrame: number | null;
+  playerAutoplay: boolean;
   thumbnailFrameMode: "start" | "end";
   saveState: SaveState;
   statusMessage: string | null;
@@ -82,6 +89,8 @@ interface WorkbenchState {
   setView: (view: WorkbenchView) => void;
   setPreviewMode: (mode: "scene" | "deck") => void;
   setPreviewShowCaptions: (show: boolean) => void;
+  setBarePlayerMode: (bare: boolean) => void;
+  clearInitialPlayerFrame: () => void;
   setThumbnailFrameMode: (mode: "start" | "end") => void;
   selectScene: (sceneId: string | null) => void;
   setStatusMessage: (msg: string | null) => void;
@@ -95,7 +104,7 @@ interface WorkbenchState {
     body: { name: string; theme?: ThemeId; brandKit: BrandKitConfig },
   ) => Promise<BrandKitPreset>;
   deleteBrandKit: (id: string) => Promise<void>;
-  openProject: (id: string) => Promise<void>;
+  openProject: (id: string, preferredSceneId?: string | null) => Promise<void>;
   createProject: (input: {
     title: string;
     sourceInput: string;
@@ -202,6 +211,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   selectedSceneId: null,
   previewMode: "scene",
   previewShowCaptions: true,
+  barePlayerMode: false,
+  initialPlayerFrame: null,
+  playerAutoplay: false,
   thumbnailFrameMode: "end",
   saveState: "idle",
   statusMessage: null,
@@ -210,15 +222,98 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   past: [],
   future: [],
 
-  setView: (view) => set({ view }),
-  setPreviewMode: (previewMode) => set({ previewMode }),
-  setPreviewShowCaptions: (previewShowCaptions) => set({ previewShowCaptions }),
+  setView: (view) => {
+    set({ view });
+    if (view !== "editor") {
+      syncPlayerDeepLinkUrl({});
+    } else {
+      const s = get();
+      if (s.activeProject) {
+        syncPlayerDeepLinkUrl({
+          project: s.activeProject.slug,
+          scene: s.selectedSceneId ?? undefined,
+          mode: s.previewMode,
+          captions: s.previewShowCaptions,
+          bare: s.barePlayerMode || undefined,
+        });
+      }
+    }
+  },
+  setPreviewMode: (previewMode) => {
+    set({ previewMode });
+    const s = get();
+    if (s.view === "editor" && s.activeProject) {
+      syncPlayerDeepLinkUrl({
+        project: s.activeProject.slug,
+        scene: s.selectedSceneId ?? undefined,
+        mode: previewMode,
+        captions: s.previewShowCaptions,
+        bare: s.barePlayerMode || undefined,
+      });
+    }
+  },
+  setPreviewShowCaptions: (previewShowCaptions) => {
+    set({ previewShowCaptions });
+    const s = get();
+    if (s.view === "editor" && s.activeProject) {
+      syncPlayerDeepLinkUrl({
+        project: s.activeProject.slug,
+        scene: s.selectedSceneId ?? undefined,
+        mode: s.previewMode,
+        captions: previewShowCaptions,
+        bare: s.barePlayerMode || undefined,
+      });
+    }
+  },
+  setBarePlayerMode: (barePlayerMode) => {
+    set({ barePlayerMode });
+    const s = get();
+    if (s.view === "editor" && s.activeProject) {
+      syncPlayerDeepLinkUrl({
+        project: s.activeProject.slug,
+        scene: s.selectedSceneId ?? undefined,
+        mode: s.previewMode,
+        captions: s.previewShowCaptions,
+        bare: barePlayerMode || undefined,
+      });
+    }
+  },
+  clearInitialPlayerFrame: () => set({ initialPlayerFrame: null }),
   setThumbnailFrameMode: (thumbnailFrameMode) => set({ thumbnailFrameMode }),
-  selectScene: (selectedSceneId) => set({ selectedSceneId }),
+  selectScene: (selectedSceneId) => {
+    set({ selectedSceneId, initialPlayerFrame: null });
+    const s = get();
+    if (s.view === "editor" && s.activeProject) {
+      syncPlayerDeepLinkUrl({
+        project: s.activeProject.slug,
+        scene: selectedSceneId ?? undefined,
+        mode: s.previewMode,
+        captions: s.previewShowCaptions,
+        bare: s.barePlayerMode || undefined,
+      });
+    }
+  },
   setStatusMessage: (statusMessage) => set({ statusMessage }),
 
   bootstrap: async () => {
-    set({ loading: true });
+    const deepLink =
+      typeof window !== "undefined"
+        ? parsePlayerDeepLink(window.location.search)
+        : {};
+    set({
+      loading: true,
+      ...(deepLink.mode ? { previewMode: deepLink.mode } : {}),
+      ...(deepLink.captions !== undefined
+        ? { previewShowCaptions: deepLink.captions }
+        : {}),
+      ...(deepLink.bare !== undefined ? { barePlayerMode: deepLink.bare } : {}),
+      ...(deepLink.frame !== undefined
+        ? { initialPlayerFrame: deepLink.frame }
+        : {}),
+      ...(deepLink.autoplay !== undefined
+        ? { playerAutoplay: deepLink.autoplay }
+        : {}),
+    });
     try {
       const [ws, bgmList, brandKitRes, projRes, batchRes] = await Promise.all([
         api.getWorkspace(),
@@ -234,6 +329,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         projects: projRes.projects,
         batches: batchRes.batches,
       });
+      if (deepLink.project) {
+        await get().openProject(deepLink.project, deepLink.scene ?? null);
+      }
     } catch (err) {
       set({
         statusMessage: `初始化失败: ${err instanceof Error ? err.message : String(err)}`,
@@ -341,7 +439,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     await get().loadBrandKits();
   },
 
-  openProject: async (id: string) => {
+  openProject: async (id: string, preferredSceneId?: string | null) => {
     const isDifferentProject = get().activeProject?.id !== id;
     set({
       loading: true,
@@ -385,10 +483,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           validCache,
           finalIR,
         } = recomputePreview(draftIR, hydratedMap);
-        const curSelected = get().selectedSceneId;
+        const candidateScene = preferredSceneId ?? get().selectedSceneId;
         const nextSelected =
-          curSelected && draftIR.scenes.some((s) => s.id === curSelected)
-            ? curSelected
+          candidateScene && draftIR.scenes.some((s) => s.id === candidateScene)
+            ? candidateScene
             : draftIR.scenes[0]?.id ?? null;
 
         set({
@@ -405,6 +503,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           activeJobsByProject: nextActiveJobs,
           past: [],
           future: [],
+        });
+        const s = get();
+        syncPlayerDeepLinkUrl({
+          project: detail.project.slug,
+          scene: nextSelected ?? undefined,
+          mode: s.previewMode,
+          captions: s.previewShowCaptions,
+          frame: s.initialPlayerFrame ?? undefined,
+          autoplay: s.playerAutoplay || undefined,
+          bare: s.barePlayerMode || undefined,
         });
       } else {
         set({

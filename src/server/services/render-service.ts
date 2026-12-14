@@ -257,6 +257,299 @@ export function resolvePreviewLocalFrame(
   );
 }
 
+export type PreviewClipScope =
+  | "scene"
+  | "transition"
+  | "transition:in"
+  | "transition:out"
+  | `cue:${number}`;
+
+export type PreviewClipFormat = "mp4" | "gif" | "filmstrip";
+
+export function parsePreviewClipScope(
+  raw: string | null | undefined,
+): PreviewClipScope {
+  if (raw === undefined || raw === null || raw.trim() === "") {
+    return "scene";
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed === "scene" ||
+    trimmed === "transition" ||
+    trimmed === "transition:in" ||
+    trimmed === "transition:out"
+  ) {
+    return trimmed;
+  }
+  const cueMatch = /^cue:(\d+)$/.exec(trimmed);
+  if (cueMatch) {
+    const idx = Number.parseInt(cueMatch[1]!, 10);
+    if (Number.isSafeInteger(idx) && idx >= 0) {
+      return `cue:${idx}`;
+    }
+  }
+  throw new PreviewArgumentError(
+    `Invalid clipScope "${raw}". Expected "scene", "transition", "transition:in", "transition:out", or "cue:<0-based-index>"`,
+  );
+}
+
+function buildSingleScenePreviewIR(
+  fullIR: FinalIR,
+  scene: FinalIR["scenes"][number],
+): FinalIR {
+  return {
+    ...fullIR,
+    meta: {
+      ...fullIR.meta,
+      totalDurationInFrames: Math.max(1, scene.durationInFrames),
+      isMock: scene.hydrationState === "mock",
+    },
+    scenes: [
+      {
+        ...scene,
+        startFrame: 0,
+        transitionDurationFrames: 0,
+      },
+    ],
+  };
+}
+
+function resolveTargetSceneIndex(
+  finalIR: FinalIR,
+  sceneId?: string,
+  sceneIndex?: number,
+): number {
+  let resolvedIndex =
+    sceneIndex !== undefined && Number.isInteger(sceneIndex) ? sceneIndex : -1;
+  if (sceneId) {
+    resolvedIndex = finalIR.scenes.findIndex((s) => s.id === sceneId);
+  } else if (resolvedIndex < 0 && finalIR.scenes.length > 0) {
+    resolvedIndex = 0;
+  }
+  if (!finalIR.scenes[resolvedIndex]) {
+    throw new Error(
+      sceneId
+        ? `Scene "${sceneId}" not found`
+        : `Scene index ${sceneIndex ?? 0} out of bounds`,
+    );
+  }
+  return resolvedIndex;
+}
+
+interface ClipPlan {
+  clipIR: FinalIR;
+  sceneId: string;
+  sceneIndex: number;
+  sceneIndexOverride: number;
+  totalScenesOverride: number;
+  frameRange: [number, number];
+  hydrationState: "real" | "mock";
+  hasAudio: boolean;
+  transitionType?: string;
+}
+
+function resolveClipPlan(input: {
+  finalIR: FinalIR;
+  sceneId?: string;
+  sceneIndex?: number;
+  clipScope?: PreviewClipScope;
+  startFrame?: number;
+  endFrame?: number;
+}): ClipPlan {
+  const {
+    finalIR,
+    sceneId,
+    sceneIndex,
+    clipScope = "scene",
+    startFrame,
+    endFrame,
+  } = input;
+  const resolvedIndex = resolveTargetSceneIndex(finalIR, sceneId, sceneIndex);
+  const targetScene = finalIR.scenes[resolvedIndex]!;
+  const fps = Math.max(1, finalIR.meta.fps);
+
+  let clipIR: FinalIR;
+  let defaultStart = 0;
+  let defaultEnd = 0;
+  let sceneIndexOverride = resolvedIndex;
+  let transitionType: string | undefined;
+
+  if (
+    clipScope === "transition" ||
+    clipScope === "transition:in" ||
+    clipScope === "transition:out"
+  ) {
+    if (finalIR.scenes.length < 2) {
+      throw new PreviewArgumentError(
+        "Transition preview requires at least 2 scenes",
+      );
+    }
+    let prevIdx: number;
+    let nextIdx: number;
+    if (clipScope === "transition:out") {
+      prevIdx = resolvedIndex;
+      nextIdx = resolvedIndex + 1;
+      if (nextIdx >= finalIR.scenes.length) {
+        throw new PreviewArgumentError(
+          `Scene "${targetScene.id}" is the last scene and has no outgoing transition`,
+        );
+      }
+    } else if (clipScope === "transition:in") {
+      if (resolvedIndex === 0) {
+        throw new PreviewArgumentError(
+          `Scene "${targetScene.id}" is the first scene and has no incoming transition`,
+        );
+      }
+      prevIdx = resolvedIndex - 1;
+      nextIdx = resolvedIndex;
+    } else {
+      // "transition": incoming transition for scenes >= 1, or first outgoing transition when targeting scene 0
+      prevIdx = resolvedIndex > 0 ? resolvedIndex - 1 : 0;
+      nextIdx = prevIdx + 1;
+    }
+
+    const prevScene = finalIR.scenes[prevIdx]!;
+    const nextScene = finalIR.scenes[nextIdx]!;
+    const transFrames =
+      prevScene.transition !== "none" ? prevScene.transitionDurationFrames : 0;
+    const nextStartFrame = Math.max(
+      0,
+      prevScene.durationInFrames - transFrames,
+    );
+    const totalDurationInFrames = Math.max(
+      1,
+      nextStartFrame + nextScene.durationInFrames,
+    );
+
+    clipIR = {
+      ...finalIR,
+      meta: {
+        ...finalIR.meta,
+        totalDurationInFrames,
+        isMock:
+          prevScene.hydrationState === "mock" ||
+          nextScene.hydrationState === "mock",
+      },
+      scenes: [
+        {
+          ...prevScene,
+          startFrame: 0,
+        },
+        {
+          ...nextScene,
+          startFrame: nextStartFrame,
+          transitionDurationFrames: 0,
+        },
+      ],
+    };
+    sceneIndexOverride = prevIdx;
+    transitionType = prevScene.transition;
+
+    const padFrames = Math.max(6, Math.round(0.5 * fps));
+    const transStart = nextStartFrame;
+    const transEnd = Math.max(transStart, prevScene.durationInFrames - 1);
+    defaultStart = Math.max(0, transStart - padFrames);
+    defaultEnd = Math.min(totalDurationInFrames - 1, transEnd + padFrames);
+  } else {
+    clipIR = buildSingleScenePreviewIR(finalIR, targetScene);
+    const maxFrame = Math.max(0, clipIR.meta.totalDurationInFrames - 1);
+    if (clipScope.startsWith("cue:")) {
+      const k = Number.parseInt(clipScope.slice("cue:".length), 10);
+      if (!Number.isInteger(k) || k < 0 || k >= targetScene.cues.length) {
+        throw new PreviewArgumentError(
+          `Scene "${targetScene.id}" has ${targetScene.cues.length} cue(s); clipScope "${clipScope}" is out of range`,
+        );
+      }
+      const cueFrame = targetScene.cues[k]!.frame;
+      const preFrames = Math.max(2, Math.round(0.2 * fps));
+      const postFrames = Math.max(6, Math.round(0.9 * fps));
+      defaultStart = Math.max(0, cueFrame - preFrames);
+      defaultEnd = Math.min(maxFrame, cueFrame + postFrames);
+    } else {
+      defaultStart = 0;
+      defaultEnd = maxFrame;
+    }
+  }
+
+  const maxClipFrame = Math.max(0, clipIR.meta.totalDurationInFrames - 1);
+  let from = defaultStart;
+  let to = defaultEnd;
+
+  if (startFrame !== undefined && Number.isFinite(startFrame)) {
+    const s = Math.floor(startFrame);
+    if (s < 0 || s > maxClipFrame) {
+      throw new PreviewArgumentError(
+        `startFrame ${s} out of bounds [0, ${maxClipFrame}]`,
+      );
+    }
+    from = s;
+  }
+  if (endFrame !== undefined && Number.isFinite(endFrame)) {
+    const e = Math.floor(endFrame);
+    if (e < 0 || e > maxClipFrame) {
+      throw new PreviewArgumentError(
+        `endFrame ${e} out of bounds [0, ${maxClipFrame}]`,
+      );
+    }
+    to = e;
+  }
+  if (from > to) {
+    throw new PreviewArgumentError(
+      `Invalid frame range: startFrame (${from}) > endFrame (${to})`,
+    );
+  }
+
+  const hasAudio = clipIR.scenes.some((s) => Boolean(s.audio.url));
+  const hydrationState: "real" | "mock" = clipIR.scenes.every(
+    (s) => s.hydrationState === "real",
+  )
+    ? "real"
+    : "mock";
+
+  return {
+    clipIR,
+    sceneId: targetScene.id,
+    sceneIndex: resolvedIndex,
+    sceneIndexOverride,
+    totalScenesOverride: finalIR.scenes.length,
+    frameRange: [from, to],
+    hydrationState,
+    hasAudio,
+    ...(transitionType ? { transitionType } : {}),
+  };
+}
+
+function resolvePreviewEveryNthFrame(
+  sourceFps: number,
+  targetFps?: number,
+  explicitNth?: number,
+): number {
+  if (
+    explicitNth !== undefined &&
+    Number.isInteger(explicitNth) &&
+    explicitNth >= 1
+  ) {
+    if (sourceFps % explicitNth === 0) {
+      return explicitNth;
+    }
+    throw new PreviewArgumentError(
+      `everyNthFrame (${explicitNth}) must evenly divide composition fps (${sourceFps})`,
+    );
+  }
+  const desired =
+    targetFps !== undefined && Number.isFinite(targetFps) && targetFps > 0
+      ? targetFps
+      : 15;
+  if (desired >= sourceFps) return 1;
+  const step = Math.max(1, Math.round(sourceFps / desired));
+  for (let candidate = step; candidate >= 1; candidate--) {
+    if (sourceFps % candidate === 0) {
+      return candidate;
+    }
+  }
+  return 1;
+}
+
 function escapeDrawtext(text: string): string {
   return text
     .replace(/\\/g, "\\\\")
@@ -397,6 +690,21 @@ export class RenderService {
     await this.resetBrowser();
   }
 
+  private startLoopbackMediaServer() {
+    return Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (req) => {
+        const url = new URL(req.url);
+        if (url.pathname.startsWith("/api/media/")) {
+          const relPath = url.pathname.slice("/api/media/".length);
+          return serveSafeMediaRequest(this.workspace, relPath, req);
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+  }
+
   async ensureRemotionBundle(): Promise<string> {
     if (this.bundleLock) return this.bundleLock;
 
@@ -497,18 +805,7 @@ export class RenderService {
     };
 
     const serveUrl = await this.ensureRemotionBundle();
-    const loopbackServer = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: async (req) => {
-        const url = new URL(req.url);
-        if (url.pathname.startsWith("/api/media/")) {
-          const relPath = url.pathname.slice("/api/media/".length);
-          return serveSafeMediaRequest(this.workspace, relPath, req);
-        }
-        return new Response("Not found", { status: 404 });
-      },
-    });
+    const loopbackServer = this.startLoopbackMediaServer();
 
     const tmpOut = path.join(
       os.tmpdir(),
@@ -656,18 +953,7 @@ export class RenderService {
     );
 
     const serveUrl = await this.ensureRemotionBundle();
-    const loopbackServer = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: async (req) => {
-        const url = new URL(req.url);
-        if (url.pathname.startsWith("/api/media/")) {
-          const relPath = url.pathname.slice("/api/media/".length);
-          return serveSafeMediaRequest(this.workspace, relPath, req);
-        }
-        return new Response("Not found", { status: 404 });
-      },
-    });
+    const loopbackServer = this.startLoopbackMediaServer();
 
     const tmpDir = path.join(os.tmpdir(), `ppt2vid-sheet-${crypto.randomUUID()}`);
     await mkdir(tmpDir, { recursive: true });
@@ -778,7 +1064,11 @@ export class RenderService {
         }
 
         tilePaths[idx] = outPath;
-        labels[idx] = `#${String(idx + 1).padStart(2, "0")} ${scene.id} · ${scene.type} · ${durationSec}s`;
+        const overflowBadge =
+          sceneLayoutIssues && sceneLayoutIssues.length > 0
+            ? ` [!OVERFLOW:${sceneLayoutIssues.length}]`
+            : "";
+        labels[idx] = `#${String(idx + 1).padStart(2, "0")} ${scene.id} · ${scene.type} · ${durationSec}s${overflowBadge}`;
         thumbnails[idx] = {
           pngBytes,
           sceneId: scene.id,
@@ -835,6 +1125,393 @@ export class RenderService {
     }
   }
 
+  async renderPreviewClip(input: {
+    finalIR: FinalIR;
+    sceneId?: string;
+    sceneIndex?: number;
+    clipScope?: PreviewClipScope;
+    startFrame?: number;
+    endFrame?: number;
+    format: "mp4" | "gif";
+    previewShowCaptions?: boolean;
+    targetWidth?: number;
+    clipFps?: number;
+    everyNthFrame?: number;
+    crf?: number;
+    checkLayoutOverflow?: boolean;
+  }): Promise<{
+    bytes: Uint8Array;
+    mimeType: "video/mp4" | "image/gif";
+    sceneId: string;
+    sceneIndex: number;
+    clipScope: PreviewClipScope;
+    frameRange: [number, number];
+    clipFps: number;
+    durationSec: number;
+    width: number;
+    height: number;
+    hydrationState: "real" | "mock";
+    transitionType?: string;
+    layoutIssues?: SceneLayoutIssue[];
+  }> {
+    const {
+      finalIR,
+      sceneId,
+      sceneIndex,
+      clipScope = "scene",
+      startFrame,
+      endFrame,
+      format,
+      targetWidth = 640,
+      clipFps,
+      everyNthFrame: requestedNth,
+      crf = 30,
+    } = input;
+
+    const plan = resolveClipPlan({
+      finalIR,
+      sceneId,
+      sceneIndex,
+      clipScope,
+      startFrame,
+      endFrame,
+    });
+
+    const sourceFps = Math.max(1, finalIR.meta.fps);
+    const everyNthFrame = resolvePreviewEveryNthFrame(
+      sourceFps,
+      clipFps,
+      requestedNth,
+    );
+    const actualClipFps = sourceFps / everyNthFrame;
+
+    const clampedWidth = Math.max(
+      240,
+      Math.min(Math.min(1280, finalIR.meta.width), Math.floor(targetWidth)),
+    );
+    const evenTargetW = Math.max(240, Math.floor(clampedWidth / 2) * 2);
+    const scale = Math.max(
+      0.1,
+      Math.min(1, evenTargetW / Math.max(1, finalIR.meta.width)),
+    );
+    const actualW = Math.max(2, Math.floor((finalIR.meta.width * scale) / 2) * 2);
+    const actualH = Math.max(2, Math.floor((finalIR.meta.height * scale) / 2) * 2);
+    const clampedCrf = Math.max(18, Math.min(40, Math.floor(crf)));
+    const previewShowCaptions =
+      input.previewShowCaptions ?? finalIR.meta.burnCaptions;
+
+    const serveUrl = await this.ensureRemotionBundle();
+    const loopbackServer = this.startLoopbackMediaServer();
+    const ext = format === "gif" ? "gif" : "mp4";
+    const tmpOut = path.join(
+      os.tmpdir(),
+      `ppt2vid-clip-${crypto.randomUUID()}.${ext}`,
+    );
+
+    try {
+      const renderIR = rewriteMediaUrlsForRender(
+        plan.clipIR,
+        `http://127.0.0.1:${loopbackServer.port}`,
+      );
+      const inputProps = {
+        ir: renderIR,
+        previewShowCaptions,
+        sceneIndexOverride: plan.sceneIndexOverride,
+        totalScenesOverride: plan.totalScenesOverride,
+        ...(input.checkLayoutOverflow ? { reportLayoutOverflow: true } : {}),
+      };
+
+      let layoutFindings: LayoutOverflowFinding[] = [];
+      const runWithBrowser = async () => {
+        layoutFindings = [];
+        const browser = await this.getOrCreateBrowser();
+        const composition = await selectComposition({
+          serveUrl,
+          id: "DeckVideo",
+          inputProps,
+          puppeteerInstance: browser,
+        });
+        await renderMedia({
+          composition,
+          serveUrl,
+          codec: format === "gif" ? "gif" : "h264",
+          ...(format === "mp4"
+            ? {
+                pixelFormat: "yuv420p" as const,
+                x264Preset: "ultrafast" as const,
+                crf: clampedCrf,
+                ...(plan.hasAudio
+                  ? { audioCodec: "aac" as const, sampleRate: 48000 }
+                  : { muted: true }),
+              }
+            : {}),
+          enforceAudioTrack: false,
+          frameRange: plan.frameRange,
+          everyNthFrame,
+          scale,
+          concurrency: this.config.renderFrameConcurrency,
+          outputLocation: tmpOut,
+          overwrite: true,
+          inputProps,
+          puppeteerInstance: browser,
+          ...(input.checkLayoutOverflow
+            ? {
+                onBrowserLog: (log) => {
+                  const parsed = parseOverflowLogLine(log.text);
+                  if (parsed) layoutFindings = parsed;
+                },
+              }
+            : {}),
+        });
+      };
+
+      try {
+        await runWithBrowser();
+      } catch (err) {
+        await this.resetBrowser();
+        await runWithBrowser().catch(() => {
+          throw err;
+        });
+      }
+
+      const bytes = new Uint8Array(await Bun.file(tmpOut).arrayBuffer());
+      const frameSpan = plan.frameRange[1] - plan.frameRange[0] + 1;
+      const durationSec = Math.round((frameSpan / sourceFps) * 100) / 100;
+      const layoutIssues: SceneLayoutIssue[] | undefined = input.checkLayoutOverflow
+        ? layoutFindings.map((f) => ({
+            ...f,
+            sceneId: plan.sceneId,
+            sceneIndex: plan.sceneIndex,
+          }))
+        : undefined;
+
+      return {
+        bytes,
+        mimeType: format === "gif" ? "image/gif" : "video/mp4",
+        sceneId: plan.sceneId,
+        sceneIndex: plan.sceneIndex,
+        clipScope,
+        frameRange: plan.frameRange,
+        clipFps: actualClipFps,
+        durationSec,
+        width: actualW,
+        height: actualH,
+        hydrationState: plan.hydrationState,
+        ...(plan.transitionType ? { transitionType: plan.transitionType } : {}),
+        ...(layoutIssues ? { layoutIssues } : {}),
+      };
+    } finally {
+      loopbackServer.stop(true);
+      await rm(tmpOut, { force: true }).catch(() => undefined);
+    }
+  }
+
+  async renderPreviewFilmstrip(input: {
+    finalIR: FinalIR;
+    sceneId?: string;
+    sceneIndex?: number;
+    clipScope?: PreviewClipScope;
+    startFrame?: number;
+    endFrame?: number;
+    previewShowCaptions?: boolean;
+    thumbWidth?: number;
+    columns?: number;
+    filmstripFrames?: number;
+    checkLayoutOverflow?: boolean;
+  }): Promise<{
+    pngBytes: Uint8Array;
+    sceneId: string;
+    sceneIndex: number;
+    clipScope: PreviewClipScope;
+    frameRange: [number, number];
+    sampledFrames: number[];
+    durationSec: number;
+    width: number;
+    height: number;
+    columns: number;
+    rows: number;
+    hydrationState: "real" | "mock";
+    transitionType?: string;
+    layoutIssues?: SceneLayoutIssue[];
+  }> {
+    const {
+      finalIR,
+      sceneId,
+      sceneIndex,
+      clipScope = "scene",
+      startFrame,
+      endFrame,
+      thumbWidth = 360,
+      filmstripFrames = 9,
+    } = input;
+
+    const plan = resolveClipPlan({
+      finalIR,
+      sceneId,
+      sceneIndex,
+      clipScope,
+      startFrame,
+      endFrame,
+    });
+
+    const sourceFps = Math.max(1, finalIR.meta.fps);
+    const [from, to] = plan.frameRange;
+    const totalSpan = Math.max(1, to - from + 1);
+    const targetCount = Math.max(
+      2,
+      Math.min(16, Math.min(totalSpan, Math.floor(filmstripFrames))),
+    );
+
+    const sampledSet = new Set<number>();
+    for (let i = 0; i < targetCount; i++) {
+      const ratio = targetCount === 1 ? 0 : i / (targetCount - 1);
+      sampledSet.add(Math.round(from + ratio * (to - from)));
+    }
+    const sampledFrames = Array.from(sampledSet).sort((a, b) => a - b);
+
+    const clampedThumbWidth = Math.max(
+      160,
+      Math.min(finalIR.meta.width, Math.floor(thumbWidth)),
+    );
+    const scale = Math.max(
+      0.1,
+      Math.min(1, clampedThumbWidth / Math.max(1, finalIR.meta.width)),
+    );
+    const actualThumbW = Math.max(1, Math.round(finalIR.meta.width * scale));
+    const actualThumbH = Math.max(1, Math.round(finalIR.meta.height * scale));
+    const columns = Math.max(
+      1,
+      Math.min(
+        8,
+        Math.floor(input.columns ?? Math.min(3, Math.max(1, sampledFrames.length))),
+      ),
+    );
+    const previewShowCaptions =
+      input.previewShowCaptions ?? finalIR.meta.burnCaptions;
+
+    const serveUrl = await this.ensureRemotionBundle();
+    const loopbackServer = this.startLoopbackMediaServer();
+    const tmpDir = path.join(
+      os.tmpdir(),
+      `ppt2vid-strip-${crypto.randomUUID()}`,
+    );
+    await mkdir(tmpDir, { recursive: true });
+
+    try {
+      const renderIR = rewriteMediaUrlsForRender(
+        plan.clipIR,
+        `http://127.0.0.1:${loopbackServer.port}`,
+      );
+      const inputProps = {
+        ir: renderIR,
+        previewShowCaptions,
+        sceneIndexOverride: plan.sceneIndexOverride,
+        totalScenesOverride: plan.totalScenesOverride,
+        ...(input.checkLayoutOverflow ? { reportLayoutOverflow: true } : {}),
+      };
+
+      const tilePaths: string[] = [];
+      const labels: string[] = [];
+      let latestFindings: LayoutOverflowFinding[] = [];
+
+      for (let i = 0; i < sampledFrames.length; i++) {
+        const frameNum = sampledFrames[i]!;
+        const outPath = path.join(
+          tmpDir,
+          `frame_${String(i).padStart(3, "0")}.png`,
+        );
+
+        let frameFindings: LayoutOverflowFinding[] = [];
+        const attempt = async () => {
+          frameFindings = [];
+          const browser = await this.getOrCreateBrowser();
+          const composition = await selectComposition({
+            serveUrl,
+            id: "DeckVideo",
+            inputProps,
+            puppeteerInstance: browser,
+          });
+          await renderStill({
+            composition,
+            serveUrl,
+            output: outPath,
+            frame: frameNum,
+            scale,
+            imageFormat: "png",
+            inputProps,
+            puppeteerInstance: browser,
+            ...(input.checkLayoutOverflow
+              ? {
+                  onBrowserLog: (log) => {
+                    const parsed = parseOverflowLogLine(log.text);
+                    if (parsed) frameFindings = parsed;
+                  },
+                }
+              : {}),
+          });
+        };
+
+        try {
+          await attempt();
+        } catch (err) {
+          await this.resetBrowser();
+          await attempt().catch(() => {
+            throw err;
+          });
+        }
+
+        if (frameFindings.length > 0) {
+          latestFindings = frameFindings;
+        }
+        tilePaths.push(outPath);
+        const sec = ((frameNum - from) / sourceFps).toFixed(2);
+        const overflowTag =
+          i === sampledFrames.length - 1 && latestFindings.length > 0
+            ? ` [!OVERFLOW:${latestFindings.length}]`
+            : "";
+        labels.push(`#f${frameNum} (+${sec}s)${overflowTag}`);
+      }
+
+      const sheetOut = path.join(tmpDir, "filmstrip.png");
+      const sheetInfo = await composeContactSheetWithFfmpeg({
+        tilePaths,
+        labels,
+        thumbWidth: actualThumbW,
+        thumbHeight: actualThumbH,
+        columns,
+        outputPath: sheetOut,
+      });
+      const pngBytes = new Uint8Array(await Bun.file(sheetOut).arrayBuffer());
+      const layoutIssues: SceneLayoutIssue[] | undefined = input.checkLayoutOverflow
+        ? latestFindings.map((f) => ({
+            ...f,
+            sceneId: plan.sceneId,
+            sceneIndex: plan.sceneIndex,
+          }))
+        : undefined;
+
+      return {
+        pngBytes,
+        sceneId: plan.sceneId,
+        sceneIndex: plan.sceneIndex,
+        clipScope,
+        frameRange: plan.frameRange,
+        sampledFrames,
+        durationSec: Math.round((totalSpan / sourceFps) * 100) / 100,
+        width: sheetInfo.width,
+        height: sheetInfo.height,
+        columns,
+        rows: sheetInfo.rows,
+        hydrationState: plan.hydrationState,
+        ...(plan.transitionType ? { transitionType: plan.transitionType } : {}),
+        ...(layoutIssues ? { layoutIssues } : {}),
+      };
+    } finally {
+      loopbackServer.stop(true);
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   async renderRawVideo(input: {
     finalIR: FinalIR;
     rawMp4Path: string;
@@ -862,18 +1539,7 @@ export class RenderService {
     const serveUrl = await this.ensureRemotionBundle();
 
     // Ephemeral loopback media server so Chromium fetches local audio/assets reliably
-    const loopbackServer = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: async (req) => {
-        const url = new URL(req.url);
-        if (url.pathname.startsWith("/api/media/")) {
-          const relPath = url.pathname.slice("/api/media/".length);
-          return serveSafeMediaRequest(this.workspace, relPath, req);
-        }
-        return new Response("Not found", { status: 404 });
-      },
-    });
+    const loopbackServer = this.startLoopbackMediaServer();
 
     try {
       const renderIR = rewriteMediaUrlsForRender(

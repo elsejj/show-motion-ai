@@ -1,6 +1,6 @@
 import { Player, type PlayerRef } from "@remotion/player";
-import { Headphones, Loader2, PlaySquare, Radio, RotateCcw } from "lucide-react";
-import React, { useMemo, useRef } from "react";
+import { Headphones, Loader2, Maximize2, Minimize2, PlaySquare, Radio, RotateCcw } from "lucide-react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { DeckComposition } from "../../remotion/DeckComposition";
 import type { FinalIR } from "../../shared/ir/types";
 import { Button } from "../../components/ui/button";
@@ -14,11 +14,16 @@ export const LivePlayerPane: React.FC = () => {
     selectedSceneId,
     previewMode,
     previewShowCaptions,
+    barePlayerMode,
+    initialPlayerFrame,
+    playerAutoplay,
     hydratingSceneId,
     activeJobsByProject,
     statusMessage,
     setPreviewMode,
     setPreviewShowCaptions,
+    setBarePlayerMode,
+    clearInitialPlayerFrame,
     hydrateCurrentScene,
     retryProject,
   } = useWorkbenchStore();
@@ -141,8 +146,18 @@ export const LivePlayerPane: React.FC = () => {
   const totalFrames = Math.max(1, playerIR.meta.totalDurationInFrames);
   const fps = playerIR.meta.fps;
   const isSelectedReal = selectedFinalScene.hydrationState === "real";
+  const clampedInitialFrame =
+    initialPlayerFrame !== null
+      ? Math.max(0, Math.min(totalFrames - 1, Math.floor(initialPlayerFrame)))
+      : undefined;
+
+  useEffect(() => {
+    if (clampedInitialFrame === undefined) return;
+    playerRef.current?.seekTo(clampedInitialFrame);
+  }, [clampedInitialFrame, previewMode, selectedFinalScene.id]);
 
   const seekToFrame = (frame: number) => {
+    clearInitialPlayerFrame();
     playerRef.current?.seekTo(Math.max(0, Math.min(totalFrames - 1, frame)));
   };
 
@@ -197,21 +212,43 @@ export const LivePlayerPane: React.FC = () => {
           </span>
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={hydratingSceneId !== null}
-          onClick={() => void hydrateCurrentScene()}
-          className="h-8 gap-1.5 text-xs"
-        >
-          {hydratingSceneId === selectedFinalScene.id ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Headphones className="h-3.5 w-3.5 text-sky-400" />
-          )}
-          <span>试听当前页真实音画</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setBarePlayerMode(!barePlayerMode)}
+            title={barePlayerMode ? "返回完整三栏工作台" : "纯净播放舞台"}
+            className="h-8 gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {barePlayerMode ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>返回工作台</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>纯净播放</span>
+              </>
+            )}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={hydratingSceneId !== null}
+            onClick={() => void hydrateCurrentScene()}
+            className="h-8 gap-1.5 text-xs"
+          >
+            {hydratingSceneId === selectedFinalScene.id ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Headphones className="h-3.5 w-3.5 text-sky-400" />
+            )}
+            <span>试听当前页真实音画</span>
+          </Button>
+        </div>
       </div>
 
       {/* Job progress or status banner */}
@@ -318,6 +355,9 @@ export const LivePlayerPane: React.FC = () => {
             compositionWidth={playerIR.meta.width}
             compositionHeight={playerIR.meta.height}
             fps={fps}
+            initialFrame={clampedInitialFrame}
+            autoPlay={playerAutoplay}
+            initiallyMuted={playerAutoplay}
             controls
             numberOfSharedAudioTags={10}
             style={{
@@ -329,6 +369,7 @@ export const LivePlayerPane: React.FC = () => {
       </div>
 
       {/* Visual Rhythm & Cue timeline markers */}
+      {!barePlayerMode && (
       <div className="space-y-1.5 border-t border-border bg-card/60 px-4 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1.5 font-medium text-foreground">
@@ -412,6 +453,7 @@ export const LivePlayerPane: React.FC = () => {
           )}
         </div>
       </div>
+      )}
     </section>
   );
 };

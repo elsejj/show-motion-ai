@@ -156,7 +156,7 @@ export async function handleApiRequest(
       return await handleSemanticValidateDraft(ctx, req);
     }
     if (method === "POST" && pathname === "/api/preview") {
-      return await handlePreviewDraft(ctx, url, req);
+      return await handlePreviewDraft(ctx, url, req, server);
     }
 
     // Projects collection
@@ -189,6 +189,7 @@ export async function handleApiRequest(
         decodeURIComponent(match[1]!),
         url,
         req,
+        server,
       );
     }
 
@@ -283,6 +284,7 @@ export async function handleApiRequest(
         decodeURIComponent(match[2]!),
         url,
         req,
+        server,
       );
     }
 

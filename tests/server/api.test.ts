@@ -1532,5 +1532,104 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     expect(prevDiag.assetWarnings?.length).toBe(1);
     expect(prevDiag.assetWarnings?.[0]?.errorMessage).toContain("projectId");
     expect(Array.isArray(prevDiag.layoutWarnings)).toBe(true);
-  }, 120_000);
+
+    // 7. Default PNG & Contact Sheet overflow/asset/player headers + clip & filmstrip transition preview
+    const teaserProjectId = teaserJson.project.id;
+    const teaserScene0 = teaserJson.draftIR.scenes[0]!.id;
+    const teaserScene1 = teaserJson.draftIR.scenes[1]!.id;
+
+    const defaultPngRes = await fetch(
+      `${base}/api/projects/${teaserProjectId}/scenes/${teaserScene0}/preview`,
+    );
+    expect(defaultPngRes.status).toBe(200);
+    expect(defaultPngRes.headers.get("Content-Type")).toBe("image/png");
+    expect(defaultPngRes.headers.get("X-Layout-Overflow-Count")).not.toBeNull();
+    expect(defaultPngRes.headers.get("X-Asset-Warnings-Count")).toBe("0");
+    expect(defaultPngRes.headers.get("X-Player-Url")).toContain("project=");
+    expect(defaultPngRes.headers.get("X-Player-Url")).toContain(
+      `scene=${encodeURIComponent(teaserScene0)}`,
+    );
+
+    // Stateless PNG with degraded local-upload asset -> X-Asset-Warnings-Count & X-Asset-Warnings
+    const degradedPngRes = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIR: mediaDraft }),
+    });
+    expect(degradedPngRes.status).toBe(200);
+    expect(degradedPngRes.headers.get("Content-Type")).toBe("image/png");
+    expect(degradedPngRes.headers.get("X-Layout-Overflow-Count")).not.toBeNull();
+    expect(degradedPngRes.headers.get("X-Asset-Warnings-Count")).toBe("1");
+    expect(degradedPngRes.headers.get("X-Asset-Warnings")).toContain(
+      "s_local_missing/hero_diagram",
+    );
+    expect(degradedPngRes.headers.get("X-Asset-Warnings")).toContain("projectId");
+
+    const defaultSheetRes = await fetch(
+      `${base}/api/projects/${teaserProjectId}/preview?thumbWidth=240&columns=2`,
+    );
+    expect(defaultSheetRes.status).toBe(200);
+    expect(defaultSheetRes.headers.get("Content-Type")).toBe("image/png");
+    expect(defaultSheetRes.headers.get("X-Layout-Overflow-Count")).not.toBeNull();
+
+    // Invalid format & clipScope -> 400
+    const badFormatRes = await fetch(
+      `${base}/api/projects/${teaserProjectId}/scenes/${teaserScene0}/preview?format=avi`,
+    );
+    expect(badFormatRes.status).toBe(400);
+    const badScopeRes = await fetch(
+      `${base}/api/projects/${teaserProjectId}/scenes/${teaserScene0}/preview?format=mp4&clipScope=bogus`,
+    );
+    expect(badScopeRes.status).toBe(400);
+
+    // Filmstrip transition preview (iris/fade)
+    const transitionStripRes = await fetch(
+      `${base}/api/projects/${teaserProjectId}/scenes/${teaserScene1}/preview?format=filmstrip&clipScope=transition&filmstripFrames=4&thumbWidth=240`,
+    );
+    expect(transitionStripRes.status).toBe(200);
+    expect(transitionStripRes.headers.get("Content-Type")).toBe("image/png");
+    expect(transitionStripRes.headers.get("X-Preview-Format")).toBe("filmstrip");
+    expect(transitionStripRes.headers.get("X-Clip-Scope")).toBe("transition");
+    expect(transitionStripRes.headers.get("X-Filmstrip-Frames")).toBe("4");
+    expect(transitionStripRes.headers.get("X-Layout-Overflow-Count")).not.toBeNull();
+    const stripDims = probeImageDimensions(
+      new Uint8Array(await transitionStripRes.arrayBuffer()),
+      "image/png",
+    );
+    expect(stripDims.width).toBeGreaterThan(240);
+
+    // MP4 transition clip preview (fast low-res H.264) in mock state
+    const transitionMp4Res = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        format: "mp4",
+        clipScope: "transition",
+        sceneId: "t2_stmt",
+        width: 320,
+        clipFps: 10,
+        draftIR: {
+          schemaVersion: "1.0",
+          meta: createDefaultMeta({
+            title: "Transition Clip Smoke",
+            width: 1280,
+            height: 720,
+          }),
+          scenes: [
+            { ...createDefaultScene("cover", "t1_cover"), transition: "iris" },
+            createDefaultScene("statement", "t2_stmt"),
+          ],
+        },
+      }),
+    });
+    expect(transitionMp4Res.status).toBe(200);
+    expect(transitionMp4Res.headers.get("Content-Type")).toBe("video/mp4");
+    expect(transitionMp4Res.headers.get("X-Clip-Scope")).toBe("transition");
+    expect(transitionMp4Res.headers.get("X-Transition-Type")).toBe("iris");
+    expect(transitionMp4Res.headers.get("X-Hydration-State")).toBe("mock");
+    expect(transitionMp4Res.headers.get("X-Layout-Overflow-Count")).not.toBeNull();
+    const mp4Bytes = new Uint8Array(await transitionMp4Res.arrayBuffer());
+    expect(mp4Bytes.byteLength).toBeGreaterThan(1_000);
+    expect(Buffer.from(mp4Bytes.slice(4, 8)).toString("ascii")).toBe("ftyp");
+  }, 180_000);
 });
