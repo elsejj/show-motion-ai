@@ -316,6 +316,8 @@ export interface StepsSceneTheme {
     descriptionMaxLines: number;
     descriptionMarginTop: ResponsiveValue<number>;
     metricBoxPaddingLeft: ResponsiveValue<number>;
+    metricBoxMinWidth: ResponsiveValue<number>;
+    metricBoxMaxWidth: ResponsiveValue<number>;
     metricLabelFontSize: ResponsiveValue<number>;
     metricValueFontSize: ResponsiveValue<number>;
   };
@@ -616,14 +618,21 @@ export interface TableSceneTheme {
   };
   headerRow: {
     paddingY: ResponsiveValue<number>;
+    densePaddingY: ResponsiveValue<number>;
     paddingX: ResponsiveValue<number>;
+    widePaddingX: ResponsiveValue<number>;
     fontSize: ResponsiveValue<number>;
+    denseFontSize: ResponsiveValue<number>;
+    wideFontSize: ResponsiveValue<number>;
   };
   cell: {
     paddingY: ResponsiveValue<number>;
+    densePaddingY: ResponsiveValue<number>;
     paddingX: ResponsiveValue<number>;
+    widePaddingX: ResponsiveValue<number>;
     fontSize: ResponsiveValue<number>;
     denseFontSize: ResponsiveValue<number>;
+    wideFontSize: ResponsiveValue<number>;
   };
   dimmedOpacity: number;
   calloutBar: {
@@ -633,6 +642,7 @@ export interface TableSceneTheme {
     tagFontSize: ResponsiveValue<number>;
     labelFontSize: ResponsiveValue<number>;
     noteFontSize: ResponsiveValue<number>;
+    sourceFontSize: ResponsiveValue<number>;
   };
 }
 
@@ -1080,6 +1090,8 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         descriptionMaxLines: 2,
         descriptionMarginTop: 6,
         metricBoxPaddingLeft: fromHtmlPx(16),
+        metricBoxMinWidth: 150,
+        metricBoxMaxWidth: 320,
         metricLabelFontSize: 15,
         metricValueFontSize: 20,
       },
@@ -1380,31 +1392,39 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
     TableScene: {
       card: {
         borderRadius: fromHtmlPx(16),
-        padding: { portrait: 18, landscape: 22 },
+        padding: { portrait: 18, landscape: 20 },
         gap: { portrait: 12, landscape: 14 },
         shadow: isDark
           ? "0 18px 44px rgba(0, 0, 0, 0.35)"
           : "0 12px 32px rgba(15, 23, 42, 0.08)",
       },
       headerRow: {
-        paddingY: { portrait: 14, landscape: 16 },
-        paddingX: { portrait: 14, landscape: 20 },
-        fontSize: { portrait: 21, landscape: 21 },
+        paddingY: { portrait: 16, landscape: 16 },
+        densePaddingY: { portrait: 14, landscape: 11 },
+        paddingX: { portrait: 16, landscape: 24 },
+        widePaddingX: { portrait: 10, landscape: 14 },
+        fontSize: { portrait: 30, landscape: 32 },
+        denseFontSize: { portrait: 29, landscape: 29 },
+        wideFontSize: { portrait: 23, landscape: 25 },
       },
       cell: {
-        paddingY: { portrait: 13, landscape: 15 },
-        paddingX: { portrait: 14, landscape: 20 },
-        fontSize: { portrait: 21, landscape: 21 },
-        denseFontSize: { portrait: 18, landscape: 18 },
+        paddingY: { portrait: 14, landscape: 15 },
+        densePaddingY: { portrait: 12, landscape: 8 },
+        paddingX: { portrait: 16, landscape: 24 },
+        widePaddingX: { portrait: 10, landscape: 14 },
+        fontSize: { portrait: 28, landscape: 30 },
+        denseFontSize: { portrait: 27, landscape: 27 },
+        wideFontSize: { portrait: 22, landscape: 24 },
       },
       dimmedOpacity: 0.34,
       calloutBar: {
         borderRadius: fromHtmlPx(12),
         paddingY: { portrait: 12, landscape: 12 },
         paddingX: { portrait: 16, landscape: 18 },
-        tagFontSize: { portrait: 16, landscape: 15 },
-        labelFontSize: { portrait: 20, landscape: 19 },
-        noteFontSize: { portrait: 19, landscape: 18 },
+        tagFontSize: { portrait: 19, landscape: 18 },
+        labelFontSize: { portrait: 24, landscape: 22 },
+        noteFontSize: { portrait: 22, landscape: 21 },
+        sourceFontSize: { portrait: 19, landscape: 17 },
       },
     },
   };

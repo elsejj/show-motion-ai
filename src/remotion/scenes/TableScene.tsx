@@ -135,9 +135,58 @@ export const TableScene: React.FC<TableSceneProps> = ({
 
   const toneColors = resolveHighlightTone(activeHl?.tone, theme);
 
-  const isDense = content.rows.length >= 6 || content.columns.length >= 5;
-  const headerFontSize = s(tt.headerRow.fontSize);
-  const cellFontSize = s(isDense ? tt.cell.denseFontSize : tt.cell.fontSize);
+  const isManyRows = content.rows.length >= 6;
+  const isManyCols = content.columns.length >= 5;
+  const colCount = content.columns.length;
+
+  const headerFontSize = s(
+    isManyCols
+      ? tt.headerRow.wideFontSize
+      : isManyRows
+        ? tt.headerRow.denseFontSize
+        : tt.headerRow.fontSize,
+  );
+  const cellFontSize = s(
+    isManyCols
+      ? tt.cell.wideFontSize
+      : isManyRows
+        ? tt.cell.denseFontSize
+        : tt.cell.fontSize,
+  );
+
+  const headerPadY = s(
+    isManyRows ? tt.headerRow.densePaddingY : tt.headerRow.paddingY,
+  );
+  const headerPadX = s(
+    isManyCols ? tt.headerRow.widePaddingX : tt.headerRow.paddingX,
+  );
+  const cellPadY = s(isManyRows ? tt.cell.densePaddingY : tt.cell.paddingY);
+  const cellPadX = s(isManyCols ? tt.cell.widePaddingX : tt.cell.paddingX);
+
+  const headerMaxWeightedLength =
+    colCount <= 3
+      ? isPortrait
+        ? 16
+        : 20
+      : colCount === 4
+        ? isPortrait
+          ? 14
+          : 18
+        : isPortrait
+          ? 12
+          : 14;
+  const cellMaxWeightedLength =
+    colCount <= 3
+      ? isPortrait
+        ? 20
+        : 24
+      : colCount === 4
+        ? isPortrait
+          ? 18
+          : 22
+        : isPortrait
+          ? 16
+          : 18;
 
   const hasAnyCalloutText = content.highlights.some(
     (h) => Boolean(h.tag || h.label || h.note),
@@ -272,7 +321,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
                   <div
                     key={col.id}
                     style={{
-                      padding: `${s(tt.headerRow.paddingY)}px ${s(tt.headerRow.paddingX)}px`,
+                      padding: `${headerPadY}px ${headerPadX}px`,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: resolveJustify(align),
@@ -299,7 +348,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
                     <FitText
                       text={col.label}
                       baseFontSize={headerFontSize}
-                      maxWeightedLength={14}
+                      maxWeightedLength={headerMaxWeightedLength}
                       maxLines={2}
                       lineHeight={1.25}
                       fontWeight={700}
@@ -446,7 +495,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
                         <div
                           key={`${row.id}_${col.id}`}
                           style={{
-                            padding: `${s(tt.cell.paddingY)}px ${s(tt.cell.paddingX)}px`,
+                            padding: `${cellPadY}px ${cellPadX}px`,
                             display: "flex",
                             alignItems: "center",
                             justifyContent: resolveJustify(align),
@@ -471,7 +520,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
                           <FitText
                             text={cellText}
                             baseFontSize={cellFontSize}
-                            maxWeightedLength={18}
+                            maxWeightedLength={cellMaxWeightedLength}
                             maxLines={2}
                             lineHeight={1.3}
                             fontWeight={
@@ -593,7 +642,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
               <span
                 style={{
                   fontFamily: theme.fontMono,
-                  fontSize: s(isPortrait ? 15 : 14),
+                  fontSize: s(tt.calloutBar.sourceFontSize),
                   color: theme.textMuted,
                   flexShrink: 0,
                 }}

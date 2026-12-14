@@ -58,6 +58,15 @@ function getStepBadgePalette(idx: number, theme: ThemeTokens): StepPalette {
   };
 }
 
+function estimateMonoTextWidth(text: string, fontSize: number): number {
+  let units = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    units += code <= 0x7f ? 0.64 : 1.05;
+  }
+  return Math.ceil(units * fontSize);
+}
+
 const StepCard: React.FC<{
   step: StepsContent["steps"][number];
   index: number;
@@ -68,6 +77,7 @@ const StepCard: React.FC<{
   isHorizontal: boolean;
   isDenseLandscape: boolean;
   isAutoActive: boolean;
+  metricBoxWidth: number;
 }> = ({
   step,
   index,
@@ -78,6 +88,7 @@ const StepCard: React.FC<{
   isHorizontal,
   isDenseLandscape,
   isAutoActive,
+  metricBoxWidth,
 }) => {
     const st = theme.sceneTheme.StepsScene;
     const s = (value: ResponsiveValue<number>) => scaleThemeValue(value, isPortrait, scale);
@@ -334,38 +345,46 @@ const StepCard: React.FC<{
             )}
           </div>
 
-          {!isPortrait && step.metricValue && (
-            <div
-              style={{
-                paddingLeft: s(vt.metricBoxPaddingLeft),
-                borderLeft: `1px solid ${theme.borderSubtle}`,
-                textAlign: "right",
-                flexShrink: 0,
-              }}
-            >
-              {step.metricLabel && (
-                <div
-                  style={{
-                    fontFamily: theme.fontMono,
-                    fontSize: s(vt.metricLabelFontSize),
-                    color: theme.textMuted,
-                  }}
-                >
-                  {step.metricLabel}
-                </div>
-              )}
+          {!isPortrait &&
+            metricBoxWidth > 0 &&
+            (step.metricValue ? (
               <div
                 style={{
-                  fontFamily: theme.fontMono,
-                  fontSize: s(vt.metricValueFontSize),
-                  fontWeight: 700,
-                  color: isHighlighted ? theme.accentPositive : palette.text,
+                  width: metricBoxWidth,
+                  paddingLeft: s(vt.metricBoxPaddingLeft),
+                  borderLeft: `1px solid ${theme.borderSubtle}`,
+                  textAlign: "right",
+                  flexShrink: 0,
+                  boxSizing: "border-box",
                 }}
               >
-                {step.metricValue}
+                {step.metricLabel && (
+                  <FitText
+                    text={step.metricLabel}
+                    baseFontSize={s(vt.metricLabelFontSize)}
+                    maxWeightedLength={14}
+                    maxLines={1}
+                    lineHeight={1.25}
+                    fontFamily={theme.fontMono}
+                    color={theme.textMuted}
+                    textAlign="right"
+                  />
+                )}
+                <FitText
+                  text={step.metricValue}
+                  baseFontSize={s(vt.metricValueFontSize)}
+                  maxWeightedLength={14}
+                  maxLines={1}
+                  lineHeight={1.25}
+                  fontWeight={700}
+                  fontFamily={theme.fontMono}
+                  color={isHighlighted ? theme.accentPositive : palette.text}
+                  textAlign="right"
+                />
               </div>
-            </div>
-          )}
+            ) : (
+              <div style={{ width: metricBoxWidth, flexShrink: 0 }} />
+            ))}
         </EmphasisWrapper>
       </RevealSlot>
     );
@@ -414,6 +433,34 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
   const hasAnyMetrics = content.steps.some((step) =>
     Boolean(step.metricLabel || step.metricValue),
   );
+  const verticalMetricBoxWidth = useMemo(() => {
+    if (isPortrait || isHorizontal) return 0;
+    const vt = st.vertical;
+    const hasMetricValue = content.steps.some((step) => Boolean(step.metricValue));
+    if (!hasMetricValue) return 0;
+    const valSize = s(vt.metricValueFontSize);
+    const lblSize = s(vt.metricLabelFontSize);
+    let maxContentW = 0;
+    for (const step of content.steps) {
+      if (step.metricValue) {
+        maxContentW = Math.max(
+          maxContentW,
+          estimateMonoTextWidth(step.metricValue, valSize),
+        );
+      }
+      if (step.metricLabel) {
+        maxContentW = Math.max(
+          maxContentW,
+          estimateMonoTextWidth(step.metricLabel, lblSize),
+        );
+      }
+    }
+    const desired = maxContentW + s(vt.metricBoxPaddingLeft) + s(12);
+    return Math.min(
+      s(vt.metricBoxMaxWidth),
+      Math.max(s(vt.metricBoxMinWidth), desired),
+    );
+  }, [content.steps, isHorizontal, isPortrait, s, st.vertical]);
   const ht = st.horizontal;
   const horizontalCardHeight = s(
     burnCaptions
@@ -524,6 +571,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
                   isHorizontal={true}
                   isDenseLandscape={isDenseLandscape}
                   isAutoActive={activeCueStepId === step.id}
+                  metricBoxWidth={0}
                 />
               </div>
             ))}
@@ -552,6 +600,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
               isHorizontal={false}
               isDenseLandscape={isDenseLandscape}
               isAutoActive={activeCueStepId === step.id}
+              metricBoxWidth={verticalMetricBoxWidth}
             />
           ))}
         </div>
