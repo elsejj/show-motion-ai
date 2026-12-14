@@ -12,7 +12,7 @@ description: >-
 
 Use this skill whenever generating, converting, validating, or directly creating projects from a **show motion script (演动脚本)** JSON file (`*.show-motion.json` / `*.script.json`) for **show-motion-ai (演动AI)** — including from external AI apps, CLI pipelines, or agent workflows via HTTP API or the "新建演示视频项目" import flow.
 
-> **Important Notes (注意事项)**
+> **Important Notes**
 > - **Target Is a PPT-Style Video, Not a PPT Deck**: The goal of this tool is to generate a narrated, motion-driven **PPT-style video** (`MP4` + `SRT`), not a static PPT presentation itself. Author for spoken narrative flow, progressive `[show:...]` / `[mark:...]` timing, transitions, and visual pacing rather than cramming static slide content.
 > - **Hydration Is Expensive — No Agent Sync Verification Needed**: Hydration (`hydrate` / `hydrate_scene`) is costly (TTS audio synthesis, word-level alignment, and AI image generation). The system deterministically guarantees audio-visual cue and action synchronization once hydrated—**agents do not need to verify audio-visual sync**. Complete script validation and visual/motion previews in mock mode first, hydrate only when ready to render (use `onlyFailed: true` if retrying), and skip redundant post-hydration sync checks.
 
