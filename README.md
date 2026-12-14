@@ -1,6 +1,13 @@
 # show-motion-ai (演动AI)
 
-基于 **Bun + React 19 + Remotion 4 + FFmpeg + `bun:sqlite`** 构建的声明式自动化演示视频生成系统与三栏预检工作台。
+这是一个让AI将素材编译成PPT风格视频的工具, 你提供AI能阅读的素材, 它来归纳总结, 编写叙事逻辑, 撰写旁白, 编排动作(划重点, 突出, 切换等) 然后产出一份包含动作的分镜脚本, `show motion` 将这个脚本编译成视频, 其中的旁白通过TTS转成音频, 而动作触发时则进行动画, 音画同步的就如同一个真人在讲解.
+
+
+## 注意事项
+
+本项目依赖 [Remotion](https://www.remotion.dev/) 来进行视频渲染, 请阅读其[商用协议](https://www.remotion.dev/pricing) 来了解其你是否能使用.
+
+本项目本身是  Apache License 2.0
 
 ## 环境要求
 
