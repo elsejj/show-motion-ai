@@ -9,6 +9,7 @@ import {
   type SceneType,
 } from "../../src/shared/ir";
 import {
+  analyzeDraftIR,
   validateDraftIR,
   validateScene,
   weightedLength,
@@ -24,7 +25,7 @@ describe("weightedLength", () => {
 });
 
 describe("default scenes & JSON schema", () => {
-  test("all 9 default scenes and sample deck pass validation", () => {
+  test("all 11 default scenes and sample deck pass validation", () => {
     const types: SceneType[] = [
       "cover",
       "statement",
@@ -35,6 +36,8 @@ describe("default scenes & JSON schema", () => {
       "media",
       "chart",
       "table",
+      "cards",
+      "timeline",
     ];
     for (const type of types) {
       const res = validateScene(createDefaultScene(type));
@@ -951,5 +954,59 @@ describe("validator gate error rules", () => {
         "[show:pt_1][show:pt_2][show:pt_3][show:pt_4][show:pt_5][show:pt_6]下面将六条核心架构要点依次展开说明并对照分析。";
     }
     expect(validateScene(mediaSix)).toEqual({ valid: true, issues: [] });
+  });
+
+  test("validates cover hero assets, cards/timeline templates, new transitions, and analyzeDraftIR pacing/semantic warnings", () => {
+    // 1. Cover with split-media assetId & missing asset check
+    const coverWithAsset = createDefaultScene("cover", "s_cover_img");
+    if (coverWithAsset.type === "cover") {
+      coverWithAsset.transition = "iris";
+      coverWithAsset.content.heroLayout = "split-media";
+      coverWithAsset.content.assetId = "hero_cover";
+      coverWithAsset.assets = [
+        {
+          id: "hero_cover",
+          kind: "ai-image",
+          prompt: "Futuristic glass architecture",
+          focalPoint: { x: 0.5, y: 0.35 },
+          themeBlend: true,
+        },
+      ];
+    }
+    expect(validateScene(coverWithAsset)).toEqual({ valid: true, issues: [] });
+
+    const coverMissingAsset = structuredClone(coverWithAsset);
+    if (coverMissingAsset.type === "cover") {
+      coverMissingAsset.assets = [];
+    }
+    expect(
+      validateScene(coverMissingAsset).issues.some((i) => i.code === "E_ASSET_REF"),
+    ).toBe(true);
+
+    // 2. Cards & Timeline defaults + transitions
+    const cardsScene = createDefaultScene("cards", "s_cards");
+    cardsScene.transition = "slide-up";
+    const timelineScene = createDefaultScene("timeline", "s_timeline");
+    timelineScene.transition = "clock-wipe";
+    expect(validateScene(cardsScene)).toEqual({ valid: true, issues: [] });
+    expect(validateScene(timelineScene)).toEqual({ valid: true, issues: [] });
+
+    // 3. Semantic count mismatch + duration budget warnings via analyzeDraftIR
+    const deck = createSampleDeckDraftIR({
+      title: "Pacing & Semantic Analysis",
+      targetTotalDurationSec: 5,
+    });
+    const mismatchedCards = createDefaultScene("cards", "s_cards_mismatch");
+    mismatchedCards.narration = "我们重点介绍三大核心能力，[show:card_ir]逐个拆解说明。";
+    deck.scenes.push(mismatchedCards);
+    deck.scenes[0]!.maxDurationMs = 1500;
+
+    const analysis = analyzeDraftIR(deck);
+    expect(analysis.valid).toBe(true);
+    expect(analysis.estimate).toBeDefined();
+    expect(analysis.estimate!.totalDurationSec).toBeGreaterThan(5);
+    expect(analysis.warnings.some((w) => w.code === "W_DECK_DURATION_BUDGET")).toBe(true);
+    expect(analysis.warnings.some((w) => w.code === "W_SCENE_DURATION_BUDGET")).toBe(true);
+    expect(analysis.warnings.some((w) => w.code === "W_SEMANTIC_COUNT_MISMATCH")).toBe(true);
   });
 });

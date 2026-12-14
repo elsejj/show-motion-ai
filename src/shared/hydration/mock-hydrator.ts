@@ -20,7 +20,7 @@ import {
   type WordTiming,
 } from "./timeline";
 
-function estimateSegmentTiming(
+export function estimateSegmentTiming(
   text: string,
   index: number,
   pauseAfterMs: number,

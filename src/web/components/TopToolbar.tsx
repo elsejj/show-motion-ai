@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
+  CopyPlus,
   Download,
   Film,
   FolderSync,
@@ -38,6 +40,8 @@ export const TopToolbar: React.FC = () => {
     activeProject,
     draftIR,
     validationIssues,
+    validationWarnings,
+    deckEstimate,
     saveState,
     past,
     future,
@@ -47,6 +51,7 @@ export const TopToolbar: React.FC = () => {
     redo,
     selectScene,
     hydrateAll,
+    deriveProject,
     triggerRender,
     retryProject,
     switchWorkspace,
@@ -61,6 +66,10 @@ export const TopToolbar: React.FC = () => {
   const [syncBusy, setSyncBusy] = useState(false);
   const [linkedDirName, setLinkedDirName] = useState<string | null>(null);
   const [brandModalOpen, setBrandModalOpen] = useState(false);
+  const [deriveModalOpen, setDeriveModalOpen] = useState(false);
+  const [deriveBusy, setDeriveBusy] = useState(false);
+  const [teaserSec, setTeaserSec] = useState(15);
+  const [teaserPortrait, setTeaserPortrait] = useState(false);
 
   useEffect(() => {
     if (workspaceInfo?.workspaceDir) {
@@ -325,6 +334,34 @@ export const TopToolbar: React.FC = () => {
         </Button>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Deck Duration & Cost Estimate Pill */}
+          {deckEstimate && (
+            <span
+              title={`预估音频 ${deckEstimate.totalSpokenChars} 字 / ${deckEstimate.totalTtsSegments} 语段，AI 生图 ${deckEstimate.aiImageCount} 张，Mermaid ${deckEstimate.mermaidCount} 张${
+                validationWarnings.length > 0
+                  ? `\n\n提示 (${validationWarnings.length}):\n${validationWarnings.map((w) => "• " + w.message).join("\n")}`
+                  : ""
+              }`}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium ${
+                deckEstimate.overDeckBudget || validationWarnings.length > 0
+                  ? "bg-amber-500/15 text-amber-300"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              <Clock className="h-3 w-3" />
+              <span>
+                {Math.floor(deckEstimate.totalDurationSec / 60)}:
+                {String(Math.round(deckEstimate.totalDurationSec % 60)).padStart(2, "0")}
+              </span>
+              {deckEstimate.aiImageCount > 0 && (
+                <span>· {deckEstimate.aiImageCount}图</span>
+              )}
+              {validationWarnings.length > 0 && (
+                <span>· {validationWarnings.length}提示</span>
+              )}
+            </span>
+          )}
+
           {/* Validation Badge */}
           {validationIssues.length === 0 ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-400">
@@ -392,6 +429,33 @@ export const TopToolbar: React.FC = () => {
             <FolderSync className="h-3.5 w-3.5 text-sky-400" />
             <span>{linkedDirName ? `同步: ${linkedDirName}` : "同步本地目录"}</span>
           </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setDeriveModalOpen(true)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <CopyPlus className="h-3.5 w-3.5 text-sky-400" />
+            <span>派生版本</span>
+          </Button>
+
+          {deckEstimate &&
+            deckEstimate.cachedRealSceneCount > 0 &&
+            deckEstimate.pendingHydrationSceneCount > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={validationIssues.length > 0 || isJobRunning}
+                onClick={() => void hydrateAll({ onlyFailed: true })}
+                className="h-8 gap-1.5 text-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                <span>补跑未完成 ({deckEstimate.pendingHydrationSceneCount})</span>
+              </Button>
+            )}
 
           <Button
             type="button"
@@ -599,6 +663,88 @@ export const TopToolbar: React.FC = () => {
         meta={meta}
         onUpdateMeta={updateMeta}
       />
+
+      <NativeModal
+        open={deriveModalOpen}
+        onClose={() => setDeriveModalOpen(false)}
+        title="派生独立副本项目"
+      >
+        <div className="space-y-4 text-sm">
+          <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+            <div className="font-medium">9:16 竖屏副本</div>
+            <p className="text-xs text-muted-foreground">
+              复制当前剧本与本地素材创建独立的 1080×1920 竖屏项目，自动调整 AI 配图比例，不影响原横屏项目。
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              disabled={deriveBusy}
+              onClick={async () => {
+                setDeriveBusy(true);
+                try {
+                  await deriveProject({ mode: "portrait" });
+                  setDeriveModalOpen(false);
+                } finally {
+                  setDeriveBusy(false);
+                }
+              }}
+            >
+              一键派生 9:16 竖屏版
+            </Button>
+          </div>
+
+          <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+            <div className="font-medium">短预告切片副本</div>
+            <p className="text-xs text-muted-foreground">
+              精选高信息密度页面并压缩口播旁白，快速生成适合社交媒体预热的短预告剧本。
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5 text-xs">
+                <span>目标时长</span>
+                <select
+                  value={teaserSec}
+                  onChange={(e) => setTeaserSec(Number(e.target.value))}
+                  className="h-7 rounded border border-input bg-background px-2 text-xs"
+                >
+                  <option value={15}>15 秒预告</option>
+                  <option value={30}>30 秒预告</option>
+                  <option value={45}>45 秒预告</option>
+                </select>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={teaserPortrait}
+                  onChange={(e) => setTeaserPortrait(e.target.checked)}
+                  className="accent-sky-400"
+                />
+                <span>同时转为 9:16 竖屏</span>
+              </label>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={deriveBusy}
+              onClick={async () => {
+                setDeriveBusy(true);
+                try {
+                  await deriveProject({
+                    mode: "teaser",
+                    targetDurationSec: teaserSec,
+                    portrait: teaserPortrait,
+                  });
+                  setDeriveModalOpen(false);
+                } finally {
+                  setDeriveBusy(false);
+                }
+              }}
+            >
+              生成 {teaserSec}s 预告副本
+            </Button>
+          </div>
+        </div>
+      </NativeModal>
     </div>
   );
 };

@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   worker_id TEXT,
   heartbeat_at INTEGER,
   error_message TEXT,
+  details_json TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -108,5 +109,9 @@ export function runMigrations(db: Database): void {
   const uploadCols = db.query("PRAGMA table_info(uploads)").all() as Array<{ name: string }>;
   if (!uploadCols.some((c) => c.name === "duration_sec")) {
     db.exec("ALTER TABLE uploads ADD COLUMN duration_sec REAL;");
+  }
+  const jobCols = db.query("PRAGMA table_info(jobs)").all() as Array<{ name: string }>;
+  if (!jobCols.some((c) => c.name === "details_json")) {
+    db.exec("ALTER TABLE jobs ADD COLUMN details_json TEXT;");
   }
 }

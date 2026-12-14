@@ -108,6 +108,33 @@ export function rewriteMediaUrlsForRender(
   };
 }
 
+export interface LayoutOverflowFinding {
+  kind: "text-clipped" | "horizontal-overflow" | "vertical-overflow";
+  textSnippet: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+export interface SceneLayoutIssue extends LayoutOverflowFinding {
+  sceneId: string;
+  sceneIndex: number;
+}
+
+const OVERFLOW_LOG_PREFIX = "__PPT2VID_OVERFLOW__:";
+
+function parseOverflowLogLine(text: string): LayoutOverflowFinding[] | null {
+  const idx = text.indexOf(OVERFLOW_LOG_PREFIX);
+  if (idx < 0) return null;
+  try {
+    const parsed = JSON.parse(text.slice(idx + OVERFLOW_LOG_PREFIX.length)) as unknown;
+    return Array.isArray(parsed) ? (parsed as LayoutOverflowFinding[]) : null;
+  } catch {
+    return null;
+  }
+}
+
 export type PreviewFrameMode =
   | "start"
   | "mid"
@@ -411,6 +438,7 @@ export class RenderService {
     frameMode?: PreviewFrameMode;
     frame?: number;
     previewShowCaptions?: boolean;
+    checkLayoutOverflow?: boolean;
   }): Promise<{
     pngBytes: Uint8Array;
     sceneId: string;
@@ -420,6 +448,7 @@ export class RenderService {
     width: number;
     height: number;
     hydrationState: "real" | "mock";
+    layoutIssues?: SceneLayoutIssue[];
   }> {
     const { finalIR, sceneId, sceneIndex, frameMode = "end", frame } = input;
 
@@ -496,9 +525,12 @@ export class RenderService {
         previewShowCaptions,
         sceneIndexOverride: resolvedIndex,
         totalScenesOverride: finalIR.scenes.length,
+        ...(input.checkLayoutOverflow ? { reportLayoutOverflow: true } : {}),
       };
 
+      let layoutFindings: LayoutOverflowFinding[] = [];
       const runWithBrowser = async () => {
+        layoutFindings = [];
         const browser = await this.getOrCreateBrowser();
         const composition = await selectComposition({
           serveUrl,
@@ -514,6 +546,14 @@ export class RenderService {
           imageFormat: "png",
           inputProps,
           puppeteerInstance: browser,
+          ...(input.checkLayoutOverflow
+            ? {
+                onBrowserLog: (log) => {
+                  const parsed = parseOverflowLogLine(log.text);
+                  if (parsed) layoutFindings = parsed;
+                },
+              }
+            : {}),
         });
       };
 
@@ -528,6 +568,13 @@ export class RenderService {
       }
 
       const pngBytes = new Uint8Array(await Bun.file(tmpOut).arrayBuffer());
+      const layoutIssues: SceneLayoutIssue[] | undefined = input.checkLayoutOverflow
+        ? layoutFindings.map((f) => ({
+            ...f,
+            sceneId: targetScene.id,
+            sceneIndex: resolvedIndex,
+          }))
+        : undefined;
       return {
         pngBytes,
         sceneId: targetScene.id,
@@ -537,6 +584,7 @@ export class RenderService {
         width: finalIR.meta.width,
         height: finalIR.meta.height,
         hydrationState: targetScene.hydrationState,
+        ...(layoutIssues ? { layoutIssues } : {}),
       };
     } finally {
       loopbackServer.stop(true);
@@ -552,6 +600,7 @@ export class RenderService {
     thumbWidth?: number;
     columns?: number;
     includeSheet?: boolean;
+    checkLayoutOverflow?: boolean;
   }): Promise<{
     thumbnails: Array<{
       pngBytes: Uint8Array;
@@ -564,12 +613,14 @@ export class RenderService {
       width: number;
       height: number;
       hydrationState: "real" | "mock";
+      layoutIssues?: SceneLayoutIssue[];
     }>;
     sheetPngBytes?: Uint8Array;
     sheetWidth?: number;
     sheetHeight?: number;
     columns: number;
     rows: number;
+    layoutIssues?: SceneLayoutIssue[];
   }> {
     const {
       finalIR,
@@ -637,7 +688,9 @@ export class RenderService {
         width: number;
         height: number;
         hydrationState: "real" | "mock";
+        layoutIssues?: SceneLayoutIssue[];
       }> = [];
+      const allLayoutIssues: SceneLayoutIssue[] = [];
 
       const renderSceneTile = async (idx: number) => {
         const scene = renderFullIR.scenes[idx]!;
@@ -662,13 +715,16 @@ export class RenderService {
           previewShowCaptions,
           sceneIndexOverride: idx,
           totalScenesOverride: renderFullIR.scenes.length,
+          ...(input.checkLayoutOverflow ? { reportLayoutOverflow: true } : {}),
         };
         const outPath = path.join(
           tmpDir,
           `tile_${String(idx).padStart(3, "0")}.png`,
         );
 
+        let tileFindings: LayoutOverflowFinding[] = [];
         const attempt = async () => {
+          tileFindings = [];
           const browser = await this.getOrCreateBrowser();
           const composition = await selectComposition({
             serveUrl,
@@ -685,6 +741,14 @@ export class RenderService {
             imageFormat: "png",
             inputProps,
             puppeteerInstance: browser,
+            ...(input.checkLayoutOverflow
+              ? {
+                  onBrowserLog: (log) => {
+                    const parsed = parseOverflowLogLine(log.text);
+                    if (parsed) tileFindings = parsed;
+                  },
+                }
+              : {}),
           });
         };
 
@@ -702,6 +766,17 @@ export class RenderService {
           Math.round((scene.durationInFrames / Math.max(1, renderFullIR.meta.fps)) * 10) /
           10;
 
+        const sceneLayoutIssues: SceneLayoutIssue[] | undefined = input.checkLayoutOverflow
+          ? tileFindings.map((f) => ({
+              ...f,
+              sceneId: scene.id,
+              sceneIndex: idx,
+            }))
+          : undefined;
+        if (sceneLayoutIssues && sceneLayoutIssues.length > 0) {
+          allLayoutIssues.push(...sceneLayoutIssues);
+        }
+
         tilePaths[idx] = outPath;
         labels[idx] = `#${String(idx + 1).padStart(2, "0")} ${scene.id} · ${scene.type} · ${durationSec}s`;
         thumbnails[idx] = {
@@ -715,6 +790,7 @@ export class RenderService {
           width: actualThumbW,
           height: actualThumbH,
           hydrationState: scene.hydrationState,
+          ...(sceneLayoutIssues ? { layoutIssues: sceneLayoutIssues } : {}),
         };
       };
 
@@ -727,6 +803,7 @@ export class RenderService {
           thumbnails,
           columns,
           rows: Math.ceil(thumbnails.length / columns),
+          ...(input.checkLayoutOverflow ? { layoutIssues: allLayoutIssues } : {}),
         };
       }
 
@@ -750,6 +827,7 @@ export class RenderService {
         sheetHeight: sheetInfo.height,
         columns,
         rows: sheetInfo.rows,
+        ...(input.checkLayoutOverflow ? { layoutIssues: allLayoutIssues } : {}),
       };
     } finally {
       loopbackServer.stop(true);

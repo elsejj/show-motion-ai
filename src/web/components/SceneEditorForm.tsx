@@ -111,6 +111,8 @@ export const SceneEditorForm: React.FC = () => {
     draftIR,
     selectedSceneId,
     validationIssues,
+    validationWarnings,
+    deckEstimate,
     updateScene,
     rewriteCurrentScene,
   } = useWorkbenchStore();
@@ -135,6 +137,18 @@ export const SceneEditorForm: React.FC = () => {
       (iss) => iss.sceneId === scene.id || iss.sceneIndex === sceneIndex,
     );
   }, [scene, sceneIndex, validationIssues]);
+
+  const sceneWarnings = useMemo(() => {
+    if (!scene) return [];
+    return validationWarnings.filter(
+      (w) => w.sceneId === scene.id || w.sceneIndex === sceneIndex,
+    );
+  }, [scene, sceneIndex, validationWarnings]);
+
+  const sceneEstimate = useMemo(() => {
+    if (!deckEstimate || !scene) return null;
+    return deckEstimate.scenes.find((s) => s.sceneId === scene.id) ?? null;
+  }, [deckEstimate, scene]);
 
   const targets = useMemo(() => {
     if (!scene) return null;
@@ -225,8 +239,25 @@ export const SceneEditorForm: React.FC = () => {
           </div>
         )}
 
+        {/* Semantic & Pacing Warnings for this scene */}
+        {sceneWarnings.length > 0 && (
+          <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">
+            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+              <AlertCircle className="h-3.5 w-3.5" />
+              <span>节奏与语义提示 ({sceneWarnings.length})</span>
+            </div>
+            <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+              {sceneWarnings.map((w, i) => (
+                <li key={`${w.code}-${i}`}>
+                  <span className="font-mono">[{w.code}]</span> {w.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Transition & Keynote timing controls */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
             <Label htmlFor={`trans-${scene.id}`} className="text-xs">
               转场效果
@@ -244,9 +275,45 @@ export const SceneEditorForm: React.FC = () => {
             >
               <option value="fade">fade 淡入</option>
               <option value="slide-left">slide-left 左滑</option>
+              <option value="slide-up">slide-up 上滑</option>
               <option value="wipe">wipe 擦除</option>
+              <option value="iris">iris 圆形展开</option>
+              <option value="clock-wipe">clock-wipe 时钟扫过</option>
               <option value="none">none 无转场</option>
             </select>
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <Label htmlFor={`targetdur-${scene.id}`} className="text-xs">
+                目标时长 (ms)
+              </Label>
+              {sceneEstimate && (
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  预估 {sceneEstimate.durationSec}s
+                </span>
+              )}
+            </div>
+            <Input
+              id={`targetdur-${scene.id}`}
+              type="number"
+              min={500}
+              max={60000}
+              step={500}
+              value={scene.targetDurationMs ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const val =
+                  raw === ""
+                    ? undefined
+                    : Math.max(500, Math.min(60000, Number.parseInt(raw, 10) || 500));
+                updateScene(scene.id, (prev) => ({
+                  ...prev,
+                  targetDurationMs: val,
+                }));
+              }}
+              placeholder="例如 10000"
+              className="h-8 font-mono text-xs"
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor={`hold-${scene.id}`} className="text-xs">
@@ -631,6 +698,70 @@ export const SceneEditorForm: React.FC = () => {
                   </button>
                 </div>
               ))}
+            </div>
+
+            <div className="space-y-2 border-t border-border/60 pt-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="cover-heroLayout" className="text-xs">
+                    封面视觉版式
+                  </Label>
+                  <select
+                    id="cover-heroLayout"
+                    value={scene.content.heroLayout ?? (scene.content.assetId ? "split-media" : "rings")}
+                    onChange={(e) => {
+                      const val = e.target.value as "rings" | "split-media" | "bg-scrim";
+                      updateScene(scene.id, (p) =>
+                        p.type === "cover"
+                          ? { ...p, content: { ...p.content, heroLayout: val } }
+                          : p,
+                      );
+                    }}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="rings">几何雷达装饰 (rings)</option>
+                    <option value="split-media">右图主视觉分栏 (split-media)</option>
+                    <option value="bg-scrim">全屏海报底图 (bg-scrim)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cover-assetId" className="text-xs">
+                    封面资产 ID (assetId)
+                  </Label>
+                  <Input
+                    id="cover-assetId"
+                    value={scene.content.assetId ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value.trim() || undefined;
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "cover") return p;
+                        const nextAssets =
+                          val && !(p.assets ?? []).some((a) => a.id === val)
+                            ? [
+                                ...(p.assets ?? []),
+                                {
+                                  id: val,
+                                  kind: "ai-image" as const,
+                                  prompt: "Keynote cover hero visual illustration",
+                                  aspectRatio: "16:9" as const,
+                                },
+                              ]
+                            : p.assets;
+                        return {
+                          ...p,
+                          assets: nextAssets,
+                          content: { ...p.content, assetId: val },
+                        };
+                      });
+                    }}
+                    placeholder="例如 cover_hero"
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+              </div>
+              {scene.content.assetId && (
+                <AssetOverridePanel scene={scene} />
+              )}
             </div>
           </div>
         )}
@@ -4197,6 +4328,350 @@ export const SceneEditorForm: React.FC = () => {
           </div>
         )}
 
+        {scene.type === "cards" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <Label className="text-xs">徽标 (badge)</Label>
+                  <WeightedBadge value={scene.content.badge} max={16} />
+                </div>
+                <Input
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "cards"
+                        ? { ...p, content: { ...p.content, badge: e.target.value || undefined } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">列数 (columns)</Label>
+                <select
+                  value={scene.content.columns ?? 2}
+                  onChange={(e) => {
+                    const cols = Number(e.target.value) === 3 ? 3 : 2;
+                    updateScene(scene.id, (p) =>
+                      p.type === "cards"
+                        ? { ...p, content: { ...p.content, columns: cols } }
+                        : p,
+                    );
+                  }}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value={2}>2 列卡片墙</option>
+                  <option value={3}>3 列卡片墙</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <Label className="text-xs">标题 *</Label>
+                <WeightedBadge value={scene.content.title} max={20} />
+              </div>
+              <Input
+                value={scene.content.title}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "cards"
+                      ? { ...p, content: { ...p.content, title: e.target.value } }
+                      : p,
+                  )
+                }
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <Label className="text-xs">副标题</Label>
+                <WeightedBadge value={scene.content.subtitle} max={42} />
+              </div>
+              <Input
+                value={scene.content.subtitle ?? ""}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "cards"
+                      ? { ...p, content: { ...p.content, subtitle: e.target.value || undefined } }
+                      : p,
+                  )
+                }
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">卡片 ({scene.content.cards.length}/6)</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={scene.content.cards.length >= 6}
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "cards") return p;
+                      const n = p.content.cards.length + 1;
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          cards: [
+                            ...p.content.cards,
+                            {
+                              id: `card_${n}`,
+                              badge: `0${n}`,
+                              title: `特性 ${n}`,
+                              description: "卡片说明文案",
+                            },
+                          ],
+                        },
+                      };
+                    })
+                  }
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加卡片
+                </Button>
+              </div>
+              {scene.content.cards.map((card, cIdx) => (
+                <div key={card.id} className="space-y-1.5 rounded-md border border-border p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] font-semibold">[show:{card.id}]</span>
+                    {scene.content.cards.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateScene(scene.id, (p) =>
+                            p.type === "cards"
+                              ? {
+                                  ...p,
+                                  content: {
+                                    ...p.content,
+                                    cards: p.content.cards.filter((_, i) => i !== cIdx),
+                                  },
+                                }
+                              : p,
+                          )
+                        }
+                        className="text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      placeholder="卡片标题"
+                      value={card.title}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "cards") return p;
+                          const cards = [...p.content.cards];
+                          cards[cIdx] = { ...card, title: e.target.value };
+                          return { ...p, content: { ...p.content, cards } };
+                        })
+                      }
+                      className="h-7 text-xs"
+                    />
+                    <Input
+                      placeholder="指标角标 (可选)"
+                      value={card.metric ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "cards") return p;
+                          const cards = [...p.content.cards];
+                          cards[cIdx] = { ...card, metric: e.target.value || undefined };
+                          return { ...p, content: { ...p.content, cards } };
+                        })
+                      }
+                      className="h-7 text-xs"
+                    />
+                  </div>
+                  <Input
+                    placeholder="卡片描述"
+                    value={card.description}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "cards") return p;
+                        const cards = [...p.content.cards];
+                        cards[cIdx] = { ...card, description: e.target.value };
+                        return { ...p, content: { ...p.content, cards } };
+                      })
+                    }
+                    className="h-7 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {scene.type === "timeline" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">徽标 (badge)</Label>
+                <Input
+                  value={scene.content.badge ?? ""}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "timeline"
+                        ? { ...p, content: { ...p.content, badge: e.target.value || undefined } }
+                        : p,
+                    )
+                  }
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">轴线方向</Label>
+                <select
+                  value={scene.content.orientation ?? "horizontal"}
+                  onChange={(e) => {
+                    const ori = e.target.value === "vertical" ? "vertical" : "horizontal";
+                    updateScene(scene.id, (p) =>
+                      p.type === "timeline"
+                        ? { ...p, content: { ...p.content, orientation: ori } }
+                        : p,
+                    );
+                  }}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="horizontal">横向时间轴</option>
+                  <option value="vertical">纵向时间轴</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">标题 *</Label>
+              <Input
+                value={scene.content.title}
+                onChange={(e) =>
+                  updateScene(scene.id, (p) =>
+                    p.type === "timeline"
+                      ? { ...p, content: { ...p.content, title: e.target.value } }
+                      : p,
+                  )
+                }
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  里程碑 ({scene.content.milestones.length}/6)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={scene.content.milestones.length >= 6}
+                  onClick={() =>
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "timeline") return p;
+                      const n = p.content.milestones.length + 1;
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          milestones: [
+                            ...p.content.milestones,
+                            {
+                              id: `ms_${n}`,
+                              timeLabel: `Phase ${n}`,
+                              title: `节点 ${n}`,
+                              description: "里程碑说明",
+                            },
+                          ],
+                        },
+                      };
+                    })
+                  }
+                  className="h-6 gap-1 px-2 text-[11px]"
+                >
+                  <Plus className="h-3 w-3" />
+                  添加节点
+                </Button>
+              </div>
+              {scene.content.milestones.map((ms, mIdx) => (
+                <div key={ms.id} className="space-y-1.5 rounded-md border border-border p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] font-semibold">[show:{ms.id}]</span>
+                    {scene.content.milestones.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateScene(scene.id, (p) =>
+                            p.type === "timeline"
+                              ? {
+                                  ...p,
+                                  content: {
+                                    ...p.content,
+                                    milestones: p.content.milestones.filter((_, i) => i !== mIdx),
+                                  },
+                                }
+                              : p,
+                          )
+                        }
+                        className="text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      placeholder="时间标签 (如 Q1 · v1.0)"
+                      value={ms.timeLabel}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "timeline") return p;
+                          const milestones = [...p.content.milestones];
+                          milestones[mIdx] = { ...ms, timeLabel: e.target.value };
+                          return { ...p, content: { ...p.content, milestones } };
+                        })
+                      }
+                      className="h-7 font-mono text-xs"
+                    />
+                    <Input
+                      placeholder="节点标题"
+                      value={ms.title}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "timeline") return p;
+                          const milestones = [...p.content.milestones];
+                          milestones[mIdx] = { ...ms, title: e.target.value };
+                          return { ...p, content: { ...p.content, milestones } };
+                        })
+                      }
+                      className="h-7 text-xs"
+                    />
+                  </div>
+                  <Input
+                    placeholder="节点说明 (可选)"
+                    value={ms.description ?? ""}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "timeline") return p;
+                        const milestones = [...p.content.milestones];
+                        milestones[mIdx] = {
+                          ...ms,
+                          description: e.target.value || undefined,
+                        };
+                        return { ...p, content: { ...p.content, milestones } };
+                      })
+                    }
+                    className="h-7 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Narration Editor + Quick Inline Tag Insert Bar */}
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between">
@@ -4311,6 +4786,8 @@ export const SceneEditorForm: React.FC = () => {
               <option value="media">media 图文</option>
               <option value="chart">chart 图表</option>
               <option value="table">table 表格</option>
+              <option value="cards">cards 卡片墙</option>
+              <option value="timeline">timeline 时间轴</option>
             </select>
           </div>
           <div className="space-y-1.5">

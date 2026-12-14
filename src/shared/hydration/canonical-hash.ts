@@ -187,12 +187,19 @@ function buildAssetPayload(
       ? (meta.brandKit?.imageStylePrefix?.trim() ?? "")
       : "na";
 
+  const themeKey =
+    asset.kind === "mermaid"
+      ? meta.theme
+      : asset.kind === "ai-image" && asset.themeBlend === true
+        ? meta.theme
+        : "na";
+
   return {
     kind: asset.kind,
     prompt: asset.prompt,
     aspectRatio: asset.aspectRatio ?? "16:9",
     ...(asset.fit ? { fit: asset.fit } : {}),
-    theme: asset.kind === "mermaid" ? meta.theme : "na",
+    theme: themeKey,
     uploadId: asset.kind === "local-upload" ? (asset.uploadId ?? "na") : "na",
     ...(asset.kind === "local-upload" && asset.path ? { path: asset.path } : {}),
     ...(asset.kind === "local-upload" && asset.mediaType

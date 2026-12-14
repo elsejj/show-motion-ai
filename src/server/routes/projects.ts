@@ -1,11 +1,18 @@
 import path from "node:path";
 import { computeSceneContentHash } from "../../shared/hydration/canonical-hash";
+import { estimateDeckMetrics } from "../../shared/hydration/estimate";
 import { normalizeRelativeAssetPath } from "../../shared/ir/asset-path";
 import { createDefaultMeta, createDefaultScene } from "../../shared/ir/defaults";
 import { draftSceneSchema, projectMetaSchema } from "../../shared/ir/schemas";
 import type { DraftIR, DraftScene, ProjectMeta } from "../../shared/ir/types";
-import { validateDraftIR } from "../../shared/validator/validate";
+import {
+  analyzeDraftIR,
+  collectDeckWarnings,
+  validateDraftIR,
+} from "../../shared/validator/validate";
 import type { AppContext } from "../app-context";
+import { deriveProjectCopy } from "../services/project-deriver";
+import { checkDraftSemanticConsistency } from "../services/semantic-checker";
 import { extractProjectZipBundle, ZipArchiveError } from "../utils/zip";
 
 export interface LocalAssetWarning {
@@ -184,8 +191,130 @@ export async function handleValidateDraftIR(req: Request): Promise<Response> {
       ? (rawBody as { draftIR: unknown }).draftIR
       : rawBody;
 
-  const result = validateDraftIR(payload);
+  const result = analyzeDraftIR(payload);
   return Response.json(result);
+}
+
+export async function handleEstimateProject(
+  ctx: AppContext,
+  idOrSlug: string,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+
+  const validation = validateDraftIR(draftRead.draftIR);
+  const hydratedScenes = await ctx.workspace.readHydratedScenes(project.slug);
+  const estimate = estimateDeckMetrics(draftRead.draftIR, hydratedScenes);
+  const warnings = collectDeckWarnings(draftRead.draftIR, estimate);
+
+  return Response.json({
+    valid: validation.valid,
+    issues: validation.issues,
+    warnings,
+    estimate,
+  });
+}
+
+export async function handleSemanticValidateDraft(
+  ctx: AppContext,
+  req: Request,
+): Promise<Response> {
+  const rawBody = (await req.json().catch(() => null)) as
+    | Record<string, unknown>
+    | null;
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const draftPayload =
+    "draftIR" in rawBody &&
+    !("schemaVersion" in rawBody) &&
+    !("meta" in rawBody) &&
+    !("scenes" in rawBody)
+      ? rawBody.draftIR
+      : rawBody;
+  const useLLM =
+    typeof rawBody.useLLM === "boolean" ? rawBody.useLLM : true;
+
+  const result = await checkDraftSemanticConsistency({
+    draftIR: draftPayload,
+    llm: ctx.llmProvider,
+    useLLM,
+  });
+  return Response.json(result);
+}
+
+export async function handleSemanticCheckProject(
+  ctx: AppContext,
+  idOrSlug: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+  const draftRead = await ctx.workspace.readDraftIR(project.slug);
+  if (!draftRead) {
+    return Response.json({ error: "draft.ir.json not found" }, { status: 404 });
+  }
+  const body = (await req.json().catch(() => ({}))) as { useLLM?: boolean };
+  const result = await checkDraftSemanticConsistency({
+    draftIR: draftRead.draftIR,
+    llm: ctx.llmProvider,
+    useLLM: body.useLLM ?? true,
+  });
+  return Response.json(result);
+}
+
+export async function handleDeriveProject(
+  ctx: AppContext,
+  idOrSlug: string,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    mode?: "portrait" | "teaser";
+    title?: string;
+    targetDurationSec?: number;
+    sceneIds?: string[];
+    portrait?: boolean;
+    useLLM?: boolean;
+  };
+
+  if (body.mode !== "portrait" && body.mode !== "teaser") {
+    return Response.json(
+      { error: 'mode must be "portrait" or "teaser"' },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const result = await deriveProjectCopy(ctx, project, {
+      mode: body.mode,
+      title: body.title,
+      targetDurationSec: body.targetDurationSec,
+      sceneIds: Array.isArray(body.sceneIds) ? body.sceneIds : undefined,
+      portrait: body.portrait,
+      useLLM: body.useLLM,
+    });
+    return Response.json(result, { status: 201 });
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Failed to derive project" },
+      { status: 400 },
+    );
+  }
 }
 
 interface ParsedCreateProjectInput {

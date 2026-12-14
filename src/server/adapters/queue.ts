@@ -31,12 +31,17 @@ export interface JobEvent {
   progress: number;
   stageMessage: string | null;
   errorMessage: string | null;
+  details?: Record<string, unknown> | null;
   timestamp: number;
 }
 
 export interface JobExecutionContext {
   job: JobRow;
-  reportProgress: (progress: number, stageMessage: string) => void;
+  reportProgress: (
+    progress: number,
+    stageMessage: string,
+    details?: Record<string, unknown>,
+  ) => void;
 }
 
 export type JobHandler = (ctx: JobExecutionContext) => Promise<void>;
@@ -98,6 +103,12 @@ export class SqliteJobQueue implements JobQueueAdapter {
   }
 
   private emit(type: JobEvent["type"], job: JobRow): void {
+    let details: Record<string, unknown> | null = null;
+    if (job.details_json) {
+      try {
+        details = JSON.parse(job.details_json) as Record<string, unknown>;
+      } catch {}
+    }
     const event: JobEvent = {
       type,
       jobId: job.id,
@@ -109,6 +120,7 @@ export class SqliteJobQueue implements JobQueueAdapter {
       progress: job.progress,
       stageMessage: job.stage_message,
       errorMessage: job.error_message,
+      ...(details ? { details } : {}),
       timestamp: Date.now(),
     };
     for (const listener of this.listeners) {
@@ -273,8 +285,9 @@ export class SqliteJobQueue implements JobQueueAdapter {
     try {
       await handler({
         job,
-        reportProgress: (progress, stageMessage) => {
-          this.repo.updateProgress(job.id, progress, stageMessage);
+        reportProgress: (progress, stageMessage, details) => {
+          const detailsJson = details !== undefined ? JSON.stringify(details) : undefined;
+          this.repo.updateProgress(job.id, progress, stageMessage, detailsJson);
           const refreshed = this.repo.findById(job.id);
           if (refreshed) {
             this.emit("job:progress", refreshed);

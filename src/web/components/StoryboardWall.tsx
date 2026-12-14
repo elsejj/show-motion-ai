@@ -57,6 +57,8 @@ const SCENE_TYPE_LABELS: Record<SceneType, string> = {
   media: "图文 media",
   chart: "图表 chart",
   table: "表格 table",
+  cards: "卡片墙 cards",
+  timeline: "时间轴 timeline",
 };
 
 export const StoryboardWall: React.FC = () => {
@@ -64,6 +66,8 @@ export const StoryboardWall: React.FC = () => {
     draftIR,
     finalIR,
     validationIssues,
+    validationWarnings,
+    deckEstimate,
     selectedSceneId,
     thumbnailFrameMode,
     setThumbnailFrameMode,
@@ -166,6 +170,22 @@ export const StoryboardWall: React.FC = () => {
           const sceneIssues = validationIssues.filter(
             (iss) => iss.sceneId === scene.id || iss.sceneIndex === index,
           );
+          const sceneWarnings = validationWarnings.filter(
+            (w) => w.sceneId === scene.id || w.sceneIndex === index,
+          );
+          const sceneEst = deckEstimate?.scenes[index];
+          const durSec =
+            sceneEst?.durationSec ??
+            (finalScene
+              ? Math.round(
+                  (finalScene.durationInFrames / Math.max(1, draftIR.meta.fps)) * 10,
+                ) / 10
+              : 0);
+          const maxDurAcrossDeck = Math.max(
+            1,
+            ...(deckEstimate?.scenes.map((s) => s.durationSec) ?? [1]),
+          );
+          const durBarPct = Math.min(100, Math.max(8, (durSec / maxDurAcrossDeck) * 100));
           const hasErrors = sceneIssues.length > 0;
           const isReal = finalScene?.hydrationState === "real";
 
@@ -202,22 +222,40 @@ export const StoryboardWall: React.FC = () => {
                 <span className="font-mono font-semibold text-foreground">
                   #{index + 1} · {scene.type}
                 </span>
-                {hasErrors ? (
+                <div className="flex items-center gap-1">
                   <span
-                    title={`${sceneIssues.length} 项校验异常`}
-                    className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+                    title={
+                      sceneWarnings.length > 0
+                        ? sceneWarnings.map((w) => w.message).join("\n")
+                        : `预估/实际时长 ${durSec}s`
+                    }
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      sceneEst?.budgetStatus === "over-max" ||
+                      sceneEst?.budgetStatus === "over-target" ||
+                      sceneWarnings.length > 0
+                        ? "bg-amber-500/20 text-amber-300"
+                        : "bg-muted text-muted-foreground"
+                    }`}
                   >
-                    🔴 {sceneIssues.length} 错
+                    {durSec.toFixed(1)}s{sceneWarnings.length > 0 ? " !" : ""}
                   </span>
-                ) : isReal ? (
-                  <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                    🟢 已水合
-                  </span>
-                ) : (
-                  <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                    🟡 Mock
-                  </span>
-                )}
+                  {hasErrors ? (
+                    <span
+                      title={`${sceneIssues.length} 项校验异常`}
+                      className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+                    >
+                      🔴 {sceneIssues.length} 错
+                    </span>
+                  ) : isReal ? (
+                    <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                      🟢 已水合
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                      🟡 Mock
+                    </span>
+                  )}
+                </div>
               </div>
 
               {finalScene && (
@@ -288,6 +326,26 @@ export const StoryboardWall: React.FC = () => {
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
+              </div>
+
+              {/* Proportional duration bar */}
+              <div
+                className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted/60"
+                title={`相对节奏时长 ${durSec.toFixed(1)}s`}
+              >
+                <div
+                  className={`h-full rounded-full ${
+                    sceneEst?.budgetStatus === "over-max"
+                      ? "bg-rose-400"
+                      : sceneEst?.budgetStatus === "over-target" ||
+                          sceneWarnings.length > 0
+                        ? "bg-amber-400"
+                        : isReal
+                          ? "bg-emerald-400/75"
+                          : "bg-sky-400/70"
+                  }`}
+                  style={{ width: `${durBarPct}%` }}
+                />
               </div>
             </div>
           );

@@ -49,6 +49,7 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 | `sfxEnabled` | `boolean` | No | Enable/disable UI reveal & transition SFX (default `true`) |
 | `sfxVolumeDb` | number `-36..-6` | No | SFX gain in dB (default `-20`) |
 | `burnCaptions` | `boolean` | Yes | `false` for soft `.srt` only, `true` to burn hard subtitles |
+| `targetTotalDurationSec` | number `5..3600` | No | Optional total duration budget in seconds for pre-hydration pacing warnings |
 | `brandKit` | `BrandKitConfig` | No | Custom palette (`primaryColor`, `secondaryColor`, `canvasColor`), `logoUrl`/`logoPath`/`logoUploadId`, `logoPosition`, `logoOpacity`, `hideLogoOnCover`, `imageStylePrefix`, `fontPreset` |
 
 ## 3. Weighted Length Formula & Budgets
@@ -81,18 +82,20 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
 
 Every scene shares common top-level fields:
 - `id`: unique scene ID (`ID_PATTERN`)
-- `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart" | "table"`
-- `transition`: `"none" | "fade" | "slide-left" | "wipe"`
+- `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart" | "table" | "cards" | "timeline"`
+- `transition`: `"none" | "fade" | "slide-left" | "slide-up" | "wipe" | "iris" | "clock-wipe"`
 - `narration`: string obeying section 4
 - `holdAfterMs?`: integer `0..15000` (extra silent visual hold after speech ends)
 - `minDurationMs?`: integer `500..30000` (minimum total scene duration in milliseconds)
+- `targetDurationMs?`: integer `500..60000` (soft target scene duration budget in ms)
+- `maxDurationMs?`: integer `500..60000` (max scene duration budget in ms)
 - `assets?`: array of `AssetRequest` (required when `type === "media"`)
 - `notes?`: optional speaker/author note
 
 ### Scene `content` Specs
 
 1. **`cover`**
-   - `title` (<= 20), `titleAccent?` (<= 18, gradient second line), `subtitle?` (<= 40), `eyebrow?` (<= 16), `badge?` (<= 20, top pill), `author?`, `event?` (<= 24), `date?` (<= 16), `highlights?` (`0..2` items: `{ label (<= 14), value (<= 14) }`), `badgeId?` (showable ID)
+   - `title` (<= 20), `titleAccent?` (<= 18, gradient second line), `subtitle?` (<= 40), `eyebrow?` (<= 16), `badge?` (<= 20, top pill), `author?`, `event?` (<= 24), `date?` (<= 16), `highlights?` (`0..2` items: `{ label (<= 14), value (<= 14) }`), `badgeId?` (showable ID), `assetId?` (optional visual asset ID in `scene.assets[]`), `heroLayout?` (`"rings" | "split-media" | "bg-scrim"`)
 2. **`statement`**
    - `sectionLabel?` (<= 20, top chrome label), `eyebrow?` (<= 18), `statement`: `{ id, text (<= 45), accentText? (<= 24, gradient substring), emphasis? }`, `detail?` (<= 55), `attribution?` (<= 30)
 3. **`steps`**
@@ -128,6 +131,12 @@ Every scene shares common top-level fields:
    - `rows` (**2..8** items): `[{ id, cells: string[] (length === columns.length, each cell <= 18) }]`
    - `highlights`: `[{ id, scope: "cell" | "row" | "column", rowId? (required for cell/row, omitted for column), colId? (required for cell/column, omitted for row), tone?: "primary" | "secondary" | "positive", tag? (<= 14), label? (<= 20), note? (<= 28) }]`
    - Narration triggers `[show:colId]` / `[show:rowId]` to reveal columns/rows and `[mark:highlightId]` to spotlight the targeted cell, row, or column.
+10. **`cards`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `columns?`: `2 | 3`, `footerNote?`: `{ label (<= 20), value (<= 24) }`
+   - `cards` (**2..6** items): `[{ id, badge? (<= 6), tag? (<= 14), title (<= 18), description (<= 42), metric? (<= 16), tone?: "primary" | "secondary" | "positive", highlighted?, emphasis? }]`
+11. **`timeline`**
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `orientation?`: `"horizontal" | "vertical"`, `summary?`: `{ label (<= 16), value (<= 18) }`
+   - `milestones` (**2..6** items): `[{ id, timeLabel (<= 14), tag? (<= 14), title (<= 16), description? (<= 36), status?: "done" | "active" | "upcoming", highlighted?, emphasis? }]`
 
 ## 6. Authoring Workflow for External AI Apps
 
@@ -257,7 +266,10 @@ Agents have full parity with the Web Workbench for inspecting and editing projec
   - `PATCH /api/projects/:id/scenes/:sceneId` (update/patch a single scene), `POST /api/projects/:id/scenes` (insert scene), `DELETE /api/projects/:id/scenes/:sceneId`
   - `POST /api/projects/:id/uploads` (upload local image/video)
 - **Hydrate & Render (Fail-Fast)**:
-  - `POST /api/projects/:id/hydrate`, `POST /api/projects/:id/scenes/:sceneId/hydrate`, `POST /api/projects/:id/render`
+  - `POST /api/projects/:id/hydrate` (supports `{ "onlyFailed": true, "sceneIds": [...], "forceRefresh": false, "autoRender": false, "allowDegraded": false }`), `POST /api/projects/:id/scenes/:sceneId/hydrate`, `POST /api/projects/:id/render`
+  - `GET /api/projects/:id/estimate` (pre-hydration duration, spoken chars, AI image count, cache hits, pacing warnings)
+  - `POST /api/validate/semantic` & `POST /api/projects/:id/semantic-check` (deterministic + LLM narration-visual alignment check)
+  - `POST /api/projects/:id/derive` (`{ "mode": "portrait" | "teaser", "targetDurationSec"?: 15, "portrait"?: boolean }` to clone an independent 9:16 or teaser project)
   - Full hydration (`hydrate`) and rendering (`render`) **fail-fast** by default if any scene asset has `status: "degraded"` (missing `local-upload` file, failed `ai-image`, or empty `mermaid`). Pass `{ "allowDegraded": true }` only if you explicitly want to render fallback placeholder cards.
 
 For the compiled JSON Schema, read [references/show-motion-script.schema.json](./references/show-motion-script.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).

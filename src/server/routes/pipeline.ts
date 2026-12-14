@@ -224,9 +224,15 @@ export async function handleHydrateProject(
 
   const body = (await req.json().catch(() => ({}))) as {
     forceRefresh?: boolean;
+    onlyFailed?: boolean;
+    sceneIds?: string[];
     autoRender?: boolean;
     allowDegraded?: boolean;
   };
+
+  const sceneIds = Array.isArray(body.sceneIds)
+    ? body.sceneIds.filter((s): s is string => typeof s === "string" && s.length > 0)
+    : undefined;
 
   const job = await ctx.queue.enqueue({
     projectId: project.id,
@@ -234,6 +240,8 @@ export async function handleHydrateProject(
     type: "hydrate_all",
     payload: {
       forceRefresh: body.forceRefresh ?? false,
+      onlyFailed: body.onlyFailed ?? false,
+      ...(sceneIds && sceneIds.length > 0 ? { sceneIds } : {}),
       autoRender: body.autoRender ?? false,
       allowDegraded: body.allowDegraded ?? false,
     },

@@ -26,6 +26,8 @@ import {
   handleCreateProjectScene,
   handleDeleteProject,
   handleDeleteProjectScene,
+  handleDeriveProject,
+  handleEstimateProject,
   handleGetProject,
   handleGetProjectAssets,
   handleGetProjectFiles,
@@ -34,6 +36,8 @@ import {
   handlePatchProjectDraft,
   handlePatchProjectMeta,
   handlePatchProjectScene,
+  handleSemanticCheckProject,
+  handleSemanticValidateDraft,
   handleValidateDraftIR,
 } from "./projects";
 import { serveSafeMediaRequest } from "./static-media";
@@ -148,6 +152,9 @@ export async function handleApiRequest(
     if (method === "POST" && pathname === "/api/validate") {
       return await handleValidateDraftIR(req);
     }
+    if (method === "POST" && pathname === "/api/validate/semantic") {
+      return await handleSemanticValidateDraft(ctx, req);
+    }
     if (method === "POST" && pathname === "/api/preview") {
       return await handlePreviewDraft(ctx, url, req);
     }
@@ -197,6 +204,29 @@ export async function handleApiRequest(
     match = /^\/api\/projects\/([^/]+)\/assets$/.exec(pathname);
     if (match && method === "GET") {
       return await handleGetProjectAssets(ctx, decodeURIComponent(match[1]!));
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/estimate$/.exec(pathname);
+    if (match && method === "GET") {
+      return await handleEstimateProject(ctx, decodeURIComponent(match[1]!));
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/semantic-check$/.exec(pathname);
+    if (match && method === "POST") {
+      return await handleSemanticCheckProject(
+        ctx,
+        decodeURIComponent(match[1]!),
+        req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/derive$/.exec(pathname);
+    if (match && method === "POST") {
+      return await handleDeriveProject(
+        ctx,
+        decodeURIComponent(match[1]!),
+        req,
+      );
     }
 
     match = /^\/api\/projects\/([^/]+)\/generate$/.exec(pathname);

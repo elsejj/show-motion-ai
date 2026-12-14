@@ -145,6 +145,7 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
 
   return (
     <AbsoluteFill
+      data-scene-root="true"
       style={{
         backgroundColor: theme.bgCanvas,
         color: theme.textPrimary,

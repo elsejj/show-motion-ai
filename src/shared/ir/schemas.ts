@@ -3,6 +3,7 @@ import type {
   AssetRequest,
   BrandKitConfig,
   BrandKitPreset,
+  CardsContent,
   ChartContent,
   ChartDataItem,
   ChartInsight,
@@ -26,6 +27,7 @@ import type {
   TableContent,
   TableHighlight,
   TableRow,
+  TimelineContent,
 } from "./types";
 
 export const ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/;
@@ -44,11 +46,21 @@ export const sceneTypeSchema = z.enum([
   "media",
   "chart",
   "table",
+  "cards",
+  "timeline",
 ]);
 
 export const markTypeSchema = z.enum(["highlight", "underline", "circle", "zoom"]);
 
-export const transitionTypeSchema = z.enum(["none", "fade", "slide-left", "wipe"]);
+export const transitionTypeSchema = z.enum([
+  "none",
+  "fade",
+  "slide-left",
+  "slide-up",
+  "wipe",
+  "iris",
+  "clock-wipe",
+]);
 
 export const themeIdSchema = z.enum(["tech-dark", "clean-light", "editorial"]);
 
@@ -147,6 +159,7 @@ export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
   sfxEnabled: z.boolean().optional(),
   sfxVolumeDb: z.number().min(-36).max(-6).optional(),
   burnCaptions: z.boolean(),
+  targetTotalDurationSec: z.number().min(5).max(3600).optional(),
   brandKit: brandKitSchema.optional(),
 });
 
@@ -175,6 +188,8 @@ export const coverContentSchema: z.ZodType<CoverContent> = z.strictObject({
     .max(2)
     .optional(),
   badgeId: idSchema.optional(),
+  assetId: idSchema.optional(),
+  heroLayout: z.enum(["rings", "split-media", "bg-scrim"]).optional(),
 });
 
 export const statementContentSchema: z.ZodType<StatementContent> = z.strictObject({
@@ -444,12 +459,76 @@ export const tableContentSchema: z.ZodType<TableContent> = z.strictObject({
   sourceNote: z.string().min(1).optional(),
 });
 
+export const cardsContentSchema: z.ZodType<CardsContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
+  title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
+  columns: z.union([z.literal(2), z.literal(3)]).optional(),
+  cards: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        badge: z.string().min(1).optional(),
+        tag: z.string().min(1).optional(),
+        title: z.string().min(1),
+        description: z.string().min(1),
+        metric: z.string().min(1).optional(),
+        tone: z.enum(["primary", "secondary", "positive"]).optional(),
+        highlighted: z.boolean().optional(),
+        emphasis: emphasisMarkSchema.optional(),
+      }),
+    )
+    .min(2)
+    .max(6),
+  footerNote: z
+    .strictObject({
+      label: z.string().min(1),
+      value: z.string().min(1),
+    })
+    .optional(),
+});
+
+export const timelineContentSchema: z.ZodType<TimelineContent> = z.strictObject({
+  badge: z.string().min(1).optional(),
+  title: z.string().min(1),
+  subtitle: z.string().min(1).optional(),
+  orientation: z.enum(["horizontal", "vertical"]).optional(),
+  milestones: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        timeLabel: z.string().min(1),
+        tag: z.string().min(1).optional(),
+        title: z.string().min(1),
+        description: z.string().optional(),
+        status: z.enum(["done", "active", "upcoming"]).optional(),
+        highlighted: z.boolean().optional(),
+        emphasis: emphasisMarkSchema.optional(),
+      }),
+    )
+    .min(2)
+    .max(6),
+  summary: z
+    .strictObject({
+      label: z.string().min(1),
+      value: z.string().min(1),
+    })
+    .optional(),
+});
+
 export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
   id: idSchema,
   kind: assetKindSchema,
   prompt: z.string(),
   aspectRatio: assetAspectRatioSchema.optional(),
   fit: assetFitModeSchema.optional(),
+  focalPoint: z
+    .strictObject({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+    })
+    .optional(),
+  themeBlend: z.boolean().optional(),
   uploadId: z.string().min(1).optional(),
   path: z.string().min(1).optional(),
   fallbackText: z.string().optional(),
@@ -467,6 +546,8 @@ const draftSceneBaseShape = {
   narration: z.string(),
   holdAfterMs: z.number().int().min(0).max(15000).optional(),
   minDurationMs: z.number().int().min(500).max(30000).optional(),
+  targetDurationMs: z.number().int().min(500).max(60000).optional(),
+  maxDurationMs: z.number().int().min(500).max(60000).optional(),
   notes: z.string().optional(),
 };
 
@@ -515,6 +596,16 @@ export const draftSceneSchema = z.discriminatedUnion("type", [
     ...draftSceneBaseShape,
     type: z.literal("table"),
     content: tableContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("cards"),
+    content: cardsContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    type: z.literal("timeline"),
+    content: timelineContentSchema,
   }),
 ]) as z.ZodType<DraftScene>;
 
@@ -626,6 +717,18 @@ export const finalSceneSchema = z.discriminatedUnion("type", [
     type: z.literal("table"),
     content: tableContentSchema,
   }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("cards"),
+    content: cardsContentSchema,
+  }),
+  z.strictObject({
+    ...draftSceneBaseShape,
+    ...finalSceneExtensionShape,
+    type: z.literal("timeline"),
+    content: timelineContentSchema,
+  }),
 ]) as z.ZodType<FinalScene>;
 
 export const finalMetaSchema = z.strictObject({
@@ -644,6 +747,7 @@ export const finalMetaSchema = z.strictObject({
   sfxEnabled: z.boolean().optional(),
   sfxVolumeDb: z.number().min(-36).max(-6).optional(),
   burnCaptions: z.boolean(),
+  targetTotalDurationSec: z.number().min(5).max(3600).optional(),
   brandKit: brandKitSchema.optional(),
   totalDurationInFrames: z.number().int().min(1),
   isMock: z.boolean(),

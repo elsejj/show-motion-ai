@@ -1,13 +1,22 @@
 import React from "react";
-import type { BrandKitConfig, CoverContent, VisualCue } from "../../shared/ir/types";
+import type {
+  AssetRequest,
+  BrandKitConfig,
+  CoverContent,
+  ResolvedAsset,
+  VisualCue,
+} from "../../shared/ir/types";
 import { createSceneMetrics, resolveResponsive } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
 import { FitText } from "../primitives/FitText";
 import { RevealSlot } from "../primitives/RevealSlot";
+import { AssetVisualFrame } from "./MediaScene";
 import { SceneContainer } from "./SceneContainer";
 
 export interface CoverSceneProps {
   content: CoverContent;
+  assets?: AssetRequest[];
+  resolvedAssets?: Record<string, ResolvedAsset>;
   cues: VisualCue[];
   theme: ThemeTokens;
   width: number;
@@ -21,6 +30,8 @@ export interface CoverSceneProps {
 
 export const CoverScene: React.FC<CoverSceneProps> = ({
   content,
+  assets,
+  resolvedAssets,
   cues,
   theme,
   width,
@@ -31,8 +42,19 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
   deckTitle,
   brandKit,
 }) => {
-  const { isPortrait, s } = createSceneMetrics(width, height);
+  const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.CoverScene;
+  const coverAssetReq = content.assetId
+    ? assets?.find((a) => a.id === content.assetId)
+    : undefined;
+  const coverResolvedAsset = content.assetId
+    ? resolvedAssets?.[content.assetId]
+    : undefined;
+  const hasCoverAsset = Boolean(content.assetId && (coverAssetReq || coverResolvedAsset));
+  const heroLayout =
+    content.heroLayout ?? (hasCoverAsset ? "split-media" : "rings");
+  const useBgScrim = hasCoverAsset && heroLayout === "bg-scrim";
+  const useSplitMedia = hasCoverAsset && heroLayout === "split-media";
 
   const ringSize = s(st.rings.size);
   const metadataItems: Array<{ label: string; value: string; bold?: boolean }> = [];
@@ -104,8 +126,41 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
       topChromeLeft={topChromeLeft}
       brandKit={brandKit}
     >
+      {/* Full-bleed background visual with contrast scrim when heroLayout === "bg-scrim" */}
+      {useBgScrim && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 0,
+            pointerEvents: "none",
+          }}
+        >
+          <AssetVisualFrame
+            assetReq={coverAssetReq}
+            resolved={coverResolvedAsset}
+            points={[]}
+            cues={cues}
+            theme={theme}
+            scale={scale}
+            isPortrait={isPortrait}
+            isHero
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: theme.isDark
+                ? "linear-gradient(95deg, rgba(3, 20, 39, 0.92) 0%, rgba(3, 20, 39, 0.78) 52%, rgba(3, 20, 39, 0.45) 100%)"
+                : "linear-gradient(95deg, rgba(248, 250, 252, 0.94) 0%, rgba(248, 250, 252, 0.80) 52%, rgba(248, 250, 252, 0.42) 100%)",
+            }}
+          />
+        </div>
+      )}
+
       {/* Right Decorative Geometric Rings & Floating Telemetry Nodes (Landscape) */}
-      {!isPortrait && (
+      {!isPortrait && !hasCoverAsset && heroLayout === "rings" && (
         <div
           aria-hidden="true"
           style={{
@@ -247,20 +302,39 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
         </div>
       )}
 
-      {/* Center Hero Content */}
+      {/* Center Hero Content (with optional split-media visual slot) */}
       <div
         style={{
           position: "relative",
           zIndex: 1,
           flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          alignItems: "flex-start",
-          maxWidth: resolveResponsive(st.hero.maxWidth, isPortrait),
+          display: useSplitMedia ? "grid" : "flex",
+          ...(useSplitMedia
+            ? {
+                gridTemplateColumns: isPortrait ? "1fr" : "1.15fr 0.85fr",
+                gridTemplateRows: isPortrait ? "auto minmax(0, 1fr)" : "1fr",
+                gap: s(isPortrait ? 24 : 40),
+                alignItems: "center",
+              }
+            : {
+                flexDirection: "column",
+                justifyContent: "center",
+                alignItems: "flex-start",
+                maxWidth: resolveResponsive(st.hero.maxWidth, isPortrait),
+              }),
           minHeight: 0,
         }}
       >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            alignItems: "flex-start",
+            minWidth: 0,
+            minHeight: 0,
+          }}
+        >
         {content.eyebrow && (
           <div
             style={{
@@ -348,6 +422,32 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
             />
           )}
         </RevealSlot>
+        </div>
+
+        {useSplitMedia && (
+          <div
+            style={{
+              width: "100%",
+              height: isPortrait ? "100%" : "82%",
+              maxHeight: isPortrait ? s(560) : "100%",
+              minHeight: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <AssetVisualFrame
+              assetReq={coverAssetReq}
+              resolved={coverResolvedAsset}
+              points={[]}
+              cues={cues}
+              theme={theme}
+              scale={scale}
+              isPortrait={isPortrait}
+              isHero={isPortrait}
+            />
+          </div>
+        )}
       </div>
 
       {/* Bottom Metadata Bar */}

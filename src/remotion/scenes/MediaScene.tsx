@@ -162,7 +162,7 @@ function resolvePointAccent(idx: number, theme: ThemeTokens) {
   return colors[idx % colors.length]!;
 }
 
-const AssetVisualFrame: React.FC<{
+export const AssetVisualFrame: React.FC<{
   assetReq?: AssetRequest;
   resolved?: ResolvedAsset;
   points: MediaPoint[];
@@ -233,6 +233,17 @@ const AssetVisualFrame: React.FC<{
 
     const showFloatingCaption = Boolean(caption || captionTag);
     const useFixedAspect = !isPortrait && !isHero;
+    const objectPos = assetReq?.focalPoint
+      ? `${Math.round(assetReq.focalPoint.x * 100)}% ${Math.round(assetReq.focalPoint.y * 100)}%`
+      : "50% 50%";
+    const applyThemeBlend =
+      theme.isDark &&
+      !isMermaid &&
+      !isVideo &&
+      (assetReq?.themeBlend ?? assetReq?.kind === "ai-image");
+    const imgFilter = applyThemeBlend
+      ? "brightness(0.93) contrast(1.04) saturate(0.95)"
+      : undefined;
 
     return (
       <div
@@ -403,6 +414,7 @@ const AssetVisualFrame: React.FC<{
                           height: "100%",
                           objectFit: "fill",
                           display: "block",
+                          filter: imgFilter,
                         }}
                       />
                     </div>
@@ -414,7 +426,21 @@ const AssetVisualFrame: React.FC<{
                       width: "100%",
                       height: "100%",
                       objectFit: isMermaid ? "contain" : (assetReq?.fit ?? "cover"),
+                      objectPosition: isMermaid ? "center" : objectPos,
                       borderRadius: isMermaid ? s(vf.mermaidRadius) : 0,
+                      filter: imgFilter,
+                    }}
+                  />
+                )}
+                {applyThemeBlend && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background:
+                        "radial-gradient(ellipse at center, transparent 58%, rgba(3, 20, 39, 0.45) 100%)",
+                      pointerEvents: "none",
                     }}
                   />
                 )}
@@ -517,7 +543,8 @@ const AssetVisualFrame: React.FC<{
                   WebkitBoxOrient: "vertical",
                 }}
               >
-                {assetReq?.fallbackText?.trim() ||
+                {resolved?.errorMessage?.trim() ||
+                  assetReq?.fallbackText?.trim() ||
                   (assetReq?.kind === "local-upload"
                     ? assetReq.path
                       ? `本地素材未挂载：${assetReq.path}`

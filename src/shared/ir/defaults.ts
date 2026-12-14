@@ -488,6 +488,128 @@ export function createDefaultScene(type: SceneType, id?: string): DraftScene {
         narration:
           "来看结构化对比表。[mark:hl_col_cached]三层缓存引擎全面领先传统方案。[show:row_latency][mark:hl_row_latency]单页改稿从九十二秒降到四点八秒。[show:row_asset][mark:hl_cell_asset]配图实现百分百复用。",
       };
+
+    case "cards":
+      return {
+        id: sceneId,
+        type: "cards",
+        transition: "fade",
+        content: {
+          badge: "Architecture Matrix",
+          title: "四大核心能力矩阵",
+          subtitle: "以声明式卡片网格系统化呈现多维产品特性",
+          columns: 2,
+          cards: [
+            {
+              id: "card_ir",
+              badge: "01",
+              tag: "COMPILER",
+              title: "严格 IR 门禁",
+              description: "Zod Schema 与加权字数预算在渲染前拦截版面溢出",
+              metric: "8 Rules",
+              tone: "primary",
+            },
+            {
+              id: "card_sync",
+              badge: "02",
+              tag: "AUDIO SYNC",
+              title: "词级音画对齐",
+              description: "通过原生词级时间戳精确驱动元素入场与重点高亮",
+              metric: "< 33 ms",
+              tone: "positive",
+              highlighted: true,
+              emphasis: {
+                id: "card_sync_mark",
+                mark: "underline",
+                targetText: "词级时间戳",
+              },
+            },
+            {
+              id: "card_cache",
+              badge: "03",
+              tag: "CACHE",
+              title: "三层内容寻址",
+              description: "音频、图像与场景渲染互不干扰，局部修改秒级刷新",
+              metric: "96% Hit",
+              tone: "secondary",
+            },
+            {
+              id: "card_derive",
+              badge: "04",
+              tag: "MULTI-RATIO",
+              title: "响应式多端派生",
+              description: "一键派生 9:16 竖屏与短预告版本，兼顾全平台分发",
+              metric: "16:9 + 9:16",
+              tone: "primary",
+            },
+          ],
+          footerNote: {
+            label: "CORE ARCHITECTURE",
+            value: "Declarative + Deterministic",
+          },
+        },
+        narration:
+          "系统由四大核心能力组成。[show:card_ir]第一是严格的门禁校验。[show:card_sync]第二是基于[mark:card_sync_mark]词级时间戳的音画对齐。[show:card_cache]第三是三层增量缓存。[show:card_derive]第四是一键多端派生。",
+      };
+
+    case "timeline":
+      return {
+        id: sceneId,
+        type: "timeline",
+        transition: "slide-left",
+        content: {
+          badge: "Roadmap",
+          title: "系统演进里程碑",
+          subtitle: "从静态脚本引擎进化到全链路多模态工业管线",
+          orientation: "horizontal",
+          milestones: [
+            {
+              id: "ms_v1",
+              timeLabel: "Q1 · v0.1",
+              tag: "FOUNDATION",
+              title: "IR 与同源渲染",
+              description: "打通预览与 FFmpeg 成片渲染",
+              status: "done",
+            },
+            {
+              id: "ms_v2",
+              timeLabel: "Q2 · v0.5",
+              tag: "ALIGNMENT",
+              title: "词级语音对齐",
+              description: "支持口播锚点精确触发动效",
+              status: "done",
+            },
+            {
+              id: "ms_v3",
+              timeLabel: "Q3 · v1.0",
+              tag: "CURRENT",
+              title: "多模板与语义校对",
+              description: "新增卡片墙、时间轴与排版质检",
+              status: "active",
+              highlighted: true,
+              emphasis: {
+                id: "ms_v3_mark",
+                mark: "highlight",
+                targetText: "卡片墙",
+              },
+            },
+            {
+              id: "ms_v4",
+              timeLabel: "Q4 · v1.5",
+              tag: "NEXT",
+              title: "智能资产与派生",
+              description: "自动主题调色与短视频预告切片",
+              status: "upcoming",
+            },
+          ],
+          summary: {
+            label: "MILESTONES",
+            value: "4 Phases",
+          },
+        },
+        narration:
+          "回顾演进路线。[show:ms_v1]第一季度完成同源渲染底座。[show:ms_v2]第二季度落地词级对齐。[show:ms_v3]第三季度补齐[mark:ms_v3_mark]卡片墙与语义校对。[show:ms_v4]第四季度实现智能资产与自动派生。",
+      };
   }
 }
 

@@ -1376,4 +1376,161 @@ describe("HTTP REST / SSE API & media proxy security", () => {
     expect(p0).toBe(scene.audio.leadInFrames);
     expect(p100).toBe(scene.durationInFrames - scene.audio.tailPaddingFrames - 1);
   });
+
+  test("supports pre-hydration estimate, semantic check, portrait/teaser derive, onlyFailed hydration, and layout overflow inspection", async () => {
+    const { srv } = await startTestServer();
+    const base = srv.url.replace(/\/+$/, "");
+
+    const sampleDraft = createSampleDeckDraftIR({
+      title: "Full Lifecycle Deck",
+      targetTotalDurationSec: 120,
+    });
+    if (sampleDraft.scenes[0]?.type === "cover") {
+      sampleDraft.scenes[0].content.heroLayout = "split-media";
+      sampleDraft.scenes[0].content.assetId = "cover_hero";
+      sampleDraft.scenes[0].assets = [
+        {
+          id: "cover_hero",
+          kind: "ai-image",
+          prompt: "Tech keynote cover visual",
+          aspectRatio: "16:9",
+        },
+      ];
+    }
+    sampleDraft.scenes.push(createDefaultScene("cards", "s8_cards"));
+    sampleDraft.scenes.push(createDefaultScene("timeline", "s9_timeline"));
+
+    // 1. /api/validate returns estimate and warnings alongside valid/issues
+    const valRes = await fetch(`${base}/api/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sampleDraft),
+    });
+    expect(valRes.status).toBe(200);
+    const valJson = (await valRes.json()) as {
+      valid: boolean;
+      estimate: { totalDurationSec: number; sceneCount: number; aiImageCount: number };
+      warnings: unknown[];
+    };
+    expect(valJson.valid).toBe(true);
+    expect(valJson.estimate.sceneCount).toBe(sampleDraft.scenes.length);
+    expect(valJson.estimate.totalDurationSec).toBeGreaterThan(20);
+    expect(valJson.estimate.aiImageCount).toBeGreaterThanOrEqual(1);
+
+    // 2. Create project & check /estimate + /semantic-check
+    const createRes = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIR: sampleDraft }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { project: { id: string } };
+    const projectId = created.project.id;
+
+    const estRes = await fetch(`${base}/api/projects/${projectId}/estimate`);
+    expect(estRes.status).toBe(200);
+    const estJson = (await estRes.json()) as {
+      valid: boolean;
+      estimate: { pendingHydrationSceneCount: number; scenes: Array<{ rhythmBlocks: unknown[] }> };
+    };
+    expect(estJson.valid).toBe(true);
+    expect(estJson.estimate.pendingHydrationSceneCount).toBe(sampleDraft.scenes.length);
+    expect(estJson.estimate.scenes[0]!.rhythmBlocks.length).toBeGreaterThan(0);
+
+    const semRes = await fetch(`${base}/api/projects/${projectId}/semantic-check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ useLLM: false }),
+    });
+    expect(semRes.status).toBe(200);
+    const semJson = (await semRes.json()) as { valid: boolean; semanticIssues: unknown[] };
+    expect(semJson.valid).toBe(true);
+
+    // 3. Derive 9:16 portrait project
+    const portraitRes = await fetch(`${base}/api/projects/${projectId}/derive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "portrait" }),
+    });
+    expect(portraitRes.status).toBe(201);
+    const portraitJson = (await portraitRes.json()) as {
+      project: { id: string };
+      draftIR: DraftIR;
+    };
+    expect(portraitJson.project.id).not.toBe(projectId);
+    expect(portraitJson.draftIR.meta.width).toBe(1080);
+    expect(portraitJson.draftIR.meta.height).toBe(1920);
+
+    // 4. Derive 15s teaser project
+    const teaserRes = await fetch(`${base}/api/projects/${projectId}/derive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "teaser", targetDurationSec: 15, useLLM: false }),
+    });
+    expect(teaserRes.status).toBe(201);
+    const teaserJson = (await teaserRes.json()) as {
+      project: { id: string };
+      draftIR: DraftIR;
+      estimate: { totalDurationSec: number };
+    };
+    expect(teaserJson.draftIR.scenes.length).toBeLessThan(sampleDraft.scenes.length);
+    expect(teaserJson.estimate.totalDurationSec).toBeLessThanOrEqual(25);
+
+    // 5. Hydrate teaser with onlyFailed=false and inspect structured job details.sceneStates
+    const hydRes = await fetch(`${base}/api/projects/${teaserJson.project.id}/hydrate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ onlyFailed: true }),
+    });
+    expect(hydRes.status).toBe(202);
+    const { jobId } = (await hydRes.json()) as { jobId: string };
+    type PolledJob = {
+      status: string;
+      details?: { sceneStates?: Array<{ sceneId: string; status: string }> };
+    };
+    let finalJob: PolledJob | null = null;
+    for (let i = 0; i < 80; i++) {
+      finalJob = (await fetch(`${base}/api/jobs/${jobId}`).then((r) => r.json())) as PolledJob;
+      if (finalJob.status === "succeeded" || finalJob.status === "failed") break;
+      await Bun.sleep(40);
+    }
+    expect(finalJob?.status).toBe("succeeded");
+    expect(finalJob?.details?.sceneStates?.length).toBe(teaserJson.draftIR.scenes.length);
+
+    // 6. Preview with checkOverflow=true + stateless local-upload assetWarnings
+    const mediaDraft: DraftIR = {
+      schemaVersion: "1.0",
+      meta: createDefaultMeta({ title: "Preview Diagnostics" }),
+      scenes: [
+        {
+          ...createDefaultScene("media", "s_local_missing"),
+          assets: [
+            {
+              id: "hero_diagram",
+              kind: "local-upload",
+              prompt: "",
+              path: "assets/diagram.png",
+            },
+          ],
+        } as DraftIR["scenes"][number],
+      ],
+    };
+    const prevDiagRes = await fetch(`${base}/api/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        draftIR: mediaDraft,
+        format: "json",
+        checkOverflow: true,
+      }),
+    });
+    expect(prevDiagRes.status).toBe(200);
+    const prevDiag = (await prevDiagRes.json()) as {
+      assetWarnings?: Array<{ sceneId: string; errorMessage: string }>;
+      layoutWarnings?: unknown[];
+    };
+    expect(prevDiag.assetWarnings?.length).toBe(1);
+    expect(prevDiag.assetWarnings?.[0]?.errorMessage).toContain("projectId");
+    expect(Array.isArray(prevDiag.layoutWarnings)).toBe(true);
+  }, 120_000);
 });

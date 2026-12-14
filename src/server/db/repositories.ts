@@ -59,6 +59,7 @@ export interface JobRow {
   worker_id: string | null;
   heartbeat_at: number | null;
   error_message: string | null;
+  details_json?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -370,11 +371,11 @@ export class JobRepository {
         `INSERT INTO jobs (
           id, project_id, batch_id, pool, type, payload_json, status, progress,
           stage_message, attempts, max_attempts, run_after, worker_id,
-          heartbeat_at, error_message, created_at, updated_at
+          heartbeat_at, error_message, details_json, created_at, updated_at
         ) VALUES (
           $id, $project_id, $batch_id, $pool, $type, $payload_json, $status, $progress,
           $stage_message, $attempts, $max_attempts, $run_after, $worker_id,
-          $heartbeat_at, $error_message, $created_at, $updated_at
+          $heartbeat_at, $error_message, $details_json, $created_at, $updated_at
         )`,
       )
       .run({
@@ -393,6 +394,7 @@ export class JobRepository {
         $worker_id: job.worker_id,
         $heartbeat_at: job.heartbeat_at,
         $error_message: job.error_message,
+        $details_json: job.details_json ?? null,
         $created_at: job.created_at,
         $updated_at: job.updated_at,
       });
@@ -443,8 +445,21 @@ export class JobRepository {
       .run(now, now, jobId);
   }
 
-  updateProgress(jobId: string, progress: number, stageMessage: string): void {
+  updateProgress(
+    jobId: string,
+    progress: number,
+    stageMessage: string,
+    detailsJson?: string | null,
+  ): void {
     const clamped = Math.max(0, Math.min(100, Math.round(progress)));
+    if (detailsJson !== undefined) {
+      this.db
+        .query(
+          "UPDATE jobs SET progress = ?, stage_message = ?, details_json = ?, updated_at = ? WHERE id = ?",
+        )
+        .run(clamped, stageMessage, detailsJson, Date.now(), jobId);
+      return;
+    }
     this.db
       .query(
         "UPDATE jobs SET progress = ?, stage_message = ?, updated_at = ? WHERE id = ?",

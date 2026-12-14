@@ -13,6 +13,7 @@ import type {
   AssetFitMode,
   AssetKind,
   AssetRequest,
+  CoverDraftScene,
   MediaDraftScene,
   RegionZoom,
   VideoPlaybackMode,
@@ -27,7 +28,7 @@ import { api } from "../lib/api";
 import { useWorkbenchStore } from "../store/workbench-store";
 
 export interface AssetOverridePanelProps {
-  scene: MediaDraftScene;
+  scene: MediaDraftScene | CoverDraftScene;
 }
 
 interface UploadedPreviewState {
@@ -91,8 +92,10 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [uploadedPreview, setUploadedPreview] =
     useState<UploadedPreviewState | null>(null);
+  const scenePoints = scene.type === "media" ? scene.content.points : [];
+  const targetAssetId = scene.content.assetId ?? "cover_hero";
   const [selectedPointId, setSelectedPointId] = useState<string | null>(
-    scene.content.points[0]?.id ?? null,
+    scenePoints[0]?.id ?? null,
   );
   const [selectingRegion, setSelectingRegion] = useState(false);
   const [dragBox, setDragBox] = useState<{
@@ -113,9 +116,9 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
   const imageStageRef = useRef<HTMLDivElement>(null);
 
   const asset: AssetRequest = scene.assets?.find(
-    (a) => a.id === scene.content.assetId,
+    (a) => a.id === targetAssetId,
   ) ?? {
-    id: scene.content.assetId,
+    id: targetAssetId,
     kind: "ai-image",
     prompt: "",
     aspectRatio: "16:9",
@@ -147,16 +150,17 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
   const dimsHeight = resolved?.height ?? matchingUploadPreview?.height ?? null;
 
   const activePoint =
-    scene.content.points.find((p) => p.id === selectedPointId) ??
-    scene.content.points[0] ??
+    scenePoints.find((p) => p.id === selectedPointId) ??
+    scenePoints[0] ??
     null;
 
   const patchAsset = (patch: Partial<AssetRequest>) => {
     updateScene(scene.id, (prev) => {
-      if (prev.type !== "media") return prev;
+      if (prev.type !== "media" && prev.type !== "cover") return prev;
+      const assetKey = prev.content.assetId ?? targetAssetId;
       const list = prev.assets ? [...prev.assets] : [];
-      const idx = list.findIndex((a) => a.id === prev.content.assetId);
-      const nextAsset = { ...asset, ...patch };
+      const idx = list.findIndex((a) => a.id === assetKey);
+      const nextAsset = { ...asset, id: assetKey, ...patch };
       if (idx >= 0) {
         list[idx] = nextAsset;
       } else {
@@ -328,7 +332,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
                 ? "在下方图片上拖拽框选需要推镜放大的区域"
                 : "图片预览与局部放大 (regionZoom)"}
             </span>
-            {scene.content.points.length > 0 && (
+            {scenePoints.length > 0 && (
               <Button
                 type="button"
                 size="sm"
@@ -389,7 +393,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
               />
 
               {/* Existing regionZoom overlays */}
-              {scene.content.points.map((pt, idx) => {
+              {scenePoints.map((pt, idx) => {
                 if (!pt.regionZoom) return null;
                 const isActive = activePoint?.id === pt.id;
                 const rz = pt.regionZoom;
@@ -438,15 +442,17 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
             </div>
           </div>
 
-          {scene.content.points.length === 0 ? (
+          {scenePoints.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              请先在上方添加至少 1 个解说要点后再绑定局部放大区域。
+              {scene.type === "cover"
+                ? "封面主视觉支持 AI 配图、本地上传与 Mermaid 图表"
+                : "请先在上方添加至少 1 个解说要点后再绑定局部放大区域。"}
             </p>
           ) : (
             <div className="space-y-1.5 border-t border-border/60 pt-2">
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[11px] text-muted-foreground">绑定要点:</span>
-                {scene.content.points.map((pt, idx) => {
+                {scenePoints.map((pt, idx) => {
                   const isActive = activePoint?.id === pt.id;
                   const label = pt.badge ?? String.fromCharCode(65 + idx);
                   return (

@@ -238,6 +238,8 @@ export class AppContext {
 
     const payload = JSON.parse(ctx.job.payload_json) as {
       forceRefresh?: boolean;
+      onlyFailed?: boolean;
+      sceneIds?: string[];
       autoRender?: boolean;
       allowDegraded?: boolean;
     };
@@ -261,7 +263,7 @@ export class AppContext {
       await this.setProjectStatus(project, "hydrating");
       ctx.reportProgress(5, "hydrate:starting");
 
-      await hydrateProject(
+      const result = await hydrateProject(
         {
           config: this.config,
           workspace: this.workspace,
@@ -277,19 +279,25 @@ export class AppContext {
           projectSlug: project.slug,
           draftIR: draftRead.draftIR,
           force: payload.forceRefresh,
+          onlyFailed: payload.onlyFailed,
+          sceneIds: payload.sceneIds,
           allowDegraded: payload.allowDegraded,
-          onProgress: (completed, total, stats) => {
+          onProgress: (completed, total, stats, sceneStates) => {
             const pct = Math.max(5, Math.min(98, Math.round((completed / total) * 95)));
             ctx.reportProgress(
               pct,
               `hydrate:${completed}/${total} (cache ${stats.audioCacheHits + stats.sceneCacheHits} hit)`,
+              { stats, sceneStates },
             );
           },
         },
       );
 
       await this.setProjectStatus(project, "hydrated");
-      ctx.reportProgress(100, "hydrated");
+      ctx.reportProgress(100, "hydrated", {
+        stats: result.stats,
+        sceneStates: result.sceneStates,
+      });
 
       if (payload.autoRender) {
         await this.queue.enqueue({
@@ -396,7 +404,7 @@ export class AppContext {
             projectSlug: project.slug,
             draftIR: draftRead.draftIR,
             allowDegraded: payload.allowDegraded,
-            onProgress: (completed, total, stats) => {
+            onProgress: (completed, total, stats, sceneStates) => {
               const pct = Math.max(
                 2,
                 Math.min(20, Math.round(2 + (completed / Math.max(1, total)) * 18)),
@@ -404,6 +412,7 @@ export class AppContext {
               ctx.reportProgress(
                 pct,
                 `hydrate:${completed}/${total} (cache ${stats.audioCacheHits + stats.sceneCacheHits} hit)`,
+                { stats, sceneStates },
               );
             },
           },

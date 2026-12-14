@@ -12,8 +12,24 @@ export type ValidationCode =
   | "E_ASSET_REF"
   | "E_EMPHASIS_TARGET";
 
+export type ValidationWarningCode =
+  | "W_SCENE_DURATION_BUDGET"
+  | "W_DECK_DURATION_BUDGET"
+  | "W_PACING_IMBALANCE"
+  | "W_SEMANTIC_COUNT_MISMATCH"
+  | "W_MISSING_REVEAL_CUES";
+
 export interface ValidationIssue {
   code: ValidationCode;
+  sceneIndex?: number;
+  sceneId?: string;
+  fieldPath: string;
+  message: string;
+  currentValue?: unknown;
+}
+
+export interface ValidationWarning {
+  code: ValidationWarningCode;
   sceneIndex?: number;
   sceneId?: string;
   fieldPath: string;
@@ -24,6 +40,7 @@ export interface ValidationIssue {
 export interface ValidationResult {
   valid: boolean;
   issues: ValidationIssue[];
+  warnings?: ValidationWarning[];
 }
 
 export function weightedLength(text: string): number {
@@ -184,6 +201,28 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
       });
       break;
     }
+    case "cards": {
+      scene.content.cards.forEach((card, idx) => {
+        const cp = `${prefix}.content.cards[${idx}]`;
+        addShow(card.id, `${cp}.id`);
+        const hostText = [card.title, card.description, card.metric]
+          .filter(Boolean)
+          .join(" ");
+        addMark(card.emphasis, hostText, cp);
+      });
+      break;
+    }
+    case "timeline": {
+      scene.content.milestones.forEach((ms, idx) => {
+        const mp = `${prefix}.content.milestones[${idx}]`;
+        addShow(ms.id, `${mp}.id`);
+        const hostText = [ms.timeLabel, ms.title, ms.description]
+          .filter(Boolean)
+          .join(" ");
+        addMark(ms.emphasis, hostText, mp);
+      });
+      break;
+    }
   }
 
   return { showIds, markIds, declaredIds, emphasisHosts };
@@ -262,6 +301,21 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         ? `Narration clean text weighted length (${narrationLen}) exceeds maximum (160)`
         : `Narration clean text weighted length (${narrationLen}) must be within [15, 160] (or set minDurationMs / holdAfterMs / [pause:>=500ms] for short keynote pacing)`,
       currentValue: parsed.cleanText,
+    });
+  }
+
+  if (
+    scene.minDurationMs !== undefined &&
+    scene.maxDurationMs !== undefined &&
+    scene.maxDurationMs < scene.minDurationMs
+  ) {
+    issues.push({
+      code: "E_NARRATION_PACE",
+      sceneIndex,
+      sceneId,
+      fieldPath: `${prefix}.maxDurationMs`,
+      message: `maxDurationMs (${scene.maxDurationMs}) must be >= minDurationMs (${scene.minDurationMs})`,
+      currentValue: scene.maxDurationMs,
     });
   }
 
@@ -1619,6 +1673,232 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       });
       break;
     }
+    case "cards": {
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Cards badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.title`,
+        scene.content.title,
+        20,
+        "Cards title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Cards subtitle",
+      );
+      if (scene.content.footerNote) {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.footerNote.label`,
+          scene.content.footerNote.label,
+          20,
+          "Cards footerNote label",
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.footerNote.value`,
+          scene.content.footerNote.value,
+          24,
+          "Cards footerNote value",
+        );
+      }
+      if (scene.content.cards.length < 2 || scene.content.cards.length > 6) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.cards`,
+          message: `Cards count (${scene.content.cards.length}) must be between 2 and 6`,
+          currentValue: scene.content.cards.length,
+        });
+      }
+      scene.content.cards.forEach((card, idx) => {
+        const cp = `${prefix}.content.cards[${idx}]`;
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${cp}.badge`,
+          card.badge,
+          6,
+          `Card ${idx + 1} badge`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${cp}.tag`,
+          card.tag,
+          14,
+          `Card ${idx + 1} tag`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${cp}.title`,
+          card.title,
+          18,
+          `Card ${idx + 1} title`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${cp}.description`,
+          card.description,
+          42,
+          `Card ${idx + 1} description`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${cp}.metric`,
+          card.metric,
+          16,
+          `Card ${idx + 1} metric`,
+        );
+      });
+      break;
+    }
+    case "timeline": {
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.badge`,
+        scene.content.badge,
+        16,
+        "Timeline badge",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.title`,
+        scene.content.title,
+        20,
+        "Timeline title",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_TITLE",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.subtitle`,
+        scene.content.subtitle,
+        42,
+        "Timeline subtitle",
+      );
+      if (scene.content.summary) {
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.summary.label`,
+          scene.content.summary.label,
+          16,
+          "Timeline summary label",
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${prefix}.content.summary.value`,
+          scene.content.summary.value,
+          18,
+          "Timeline summary value",
+        );
+      }
+      if (scene.content.milestones.length < 2 || scene.content.milestones.length > 6) {
+        issues.push({
+          code: "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.milestones`,
+          message: `Timeline milestones count (${scene.content.milestones.length}) must be between 2 and 6`,
+          currentValue: scene.content.milestones.length,
+        });
+      }
+      scene.content.milestones.forEach((ms, idx) => {
+        const mp = `${prefix}.content.milestones[${idx}]`;
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${mp}.timeLabel`,
+          ms.timeLabel,
+          14,
+          `Milestone ${idx + 1} timeLabel`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${mp}.tag`,
+          ms.tag,
+          14,
+          `Milestone ${idx + 1} tag`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${mp}.title`,
+          ms.title,
+          16,
+          `Milestone ${idx + 1} title`,
+        );
+        checkMaxWeighted(
+          issues,
+          "E_OVERFLOW_SLOTS",
+          sceneIndex,
+          sceneId,
+          `${mp}.description`,
+          ms.description,
+          36,
+          `Milestone ${idx + 1} description`,
+        );
+      });
+      break;
+    }
   }
 
   // 5. Asset declaration integrity
@@ -1703,6 +1983,21 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       sceneId,
       fieldPath: `${prefix}.content.assetId`,
       message: `Media scene references missing assetId "${scene.content.assetId}" in scene.assets`,
+      currentValue: scene.content.assetId,
+    });
+  }
+
+  if (
+    scene.type === "cover" &&
+    scene.content.assetId &&
+    !assetIds.has(scene.content.assetId)
+  ) {
+    issues.push({
+      code: "E_ASSET_REF",
+      sceneIndex,
+      sceneId,
+      fieldPath: `${prefix}.content.assetId`,
+      message: `Cover scene references missing assetId "${scene.content.assetId}" in scene.assets`,
       currentValue: scene.content.assetId,
     });
   }

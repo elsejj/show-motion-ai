@@ -7,8 +7,13 @@ import {
   parsePreviewFrameMode,
   PreviewArgumentError,
   type PreviewFrameMode,
+  type SceneLayoutIssue,
 } from "../services/render-service";
-import { resolveLocalAssetsForPreview } from "../services/scene-hydrator";
+import {
+  collectDegradedAssets,
+  resolveLocalAssetsForPreview,
+  type DegradedAssetDetail,
+} from "../services/scene-hydrator";
 
 function parseOptionalBool(val: unknown): boolean | undefined {
   if (typeof val === "boolean") return val;
@@ -39,11 +44,14 @@ function formatSinglePreviewResponse(input: {
     width: number;
     height: number;
     hydrationState: "real" | "mock";
+    layoutIssues?: SceneLayoutIssue[];
   };
   valid: boolean;
   issues: unknown[];
+  assetWarnings?: DegradedAssetDetail[];
 }): Response {
-  const { format, still, valid, issues } = input;
+  const { format, still, valid, issues, assetWarnings } = input;
+  const layoutWarnings = still.layoutIssues ?? [];
   if (format === "json") {
     return Response.json({
       mimeType: "image/png",
@@ -57,6 +65,8 @@ function formatSinglePreviewResponse(input: {
       hydrationState: still.hydrationState,
       valid,
       issues,
+      ...(assetWarnings && assetWarnings.length > 0 ? { assetWarnings } : {}),
+      ...(still.layoutIssues !== undefined ? { layoutWarnings } : {}),
     });
   }
 
@@ -74,6 +84,9 @@ function formatSinglePreviewResponse(input: {
       "X-Height": String(still.height),
       "X-Validation-Valid": String(valid),
       "X-Validation-Issues-Count": String(issues.length),
+      ...(still.layoutIssues !== undefined
+        ? { "X-Layout-Overflow-Count": String(layoutWarnings.length) }
+        : {}),
     },
   });
 }
@@ -93,17 +106,20 @@ function formatDeckPreviewResponse(input: {
       width: number;
       height: number;
       hydrationState: "real" | "mock";
+      layoutIssues?: SceneLayoutIssue[];
     }>;
     sheetPngBytes?: Uint8Array;
     sheetWidth?: number;
     sheetHeight?: number;
     columns: number;
     rows: number;
+    layoutIssues?: SceneLayoutIssue[];
   };
   valid: boolean;
   issues: unknown[];
+  assetWarnings?: DegradedAssetDetail[];
 }): Response {
-  const { format, finalIR, deckPreview, valid, issues } = input;
+  const { format, finalIR, deckPreview, valid, issues, assetWarnings } = input;
   const totalDurationSec =
     Math.round(
       (finalIR.meta.totalDurationInFrames / Math.max(1, finalIR.meta.fps)) * 10,
@@ -137,9 +153,14 @@ function formatDeckPreviewResponse(input: {
         height: t.height,
         hydrationState: t.hydrationState,
         imageBase64: Buffer.from(t.pngBytes).toString("base64"),
+        ...(t.layoutIssues !== undefined ? { layoutWarnings: t.layoutIssues } : {}),
       })),
       valid,
       issues,
+      ...(assetWarnings && assetWarnings.length > 0 ? { assetWarnings } : {}),
+      ...(deckPreview.layoutIssues !== undefined
+        ? { layoutWarnings: deckPreview.layoutIssues }
+        : {}),
     });
   }
 
@@ -251,6 +272,10 @@ export async function handlePreviewDraft(
     parseOptionalBool(rawBody.includeSheet) ??
     parseOptionalBool(url.searchParams.get("includeSheet")) ??
     format !== "json";
+  const checkLayoutOverflow =
+    parseOptionalBool(rawBody.checkOverflow) ??
+    parseOptionalBool(url.searchParams.get("checkOverflow")) ??
+    format === "json";
 
   let finalIR = mockHydrate(draftIR);
 
@@ -258,21 +283,26 @@ export async function handlePreviewDraft(
     (typeof rawBody.projectId === "string" ? rawBody.projectId : undefined) ??
     url.searchParams.get("projectId") ??
     undefined;
+  let resolvedProjectSlug: string | undefined;
   if (optionalProjectRef) {
     const project = ctx.resolveProject(optionalProjectRef);
     if (!project) {
       return Response.json({ error: "Project not found" }, { status: 404 });
     }
-    finalIR = await resolveLocalAssetsForPreview(
-      {
-        workspace: ctx.workspace,
-        storage: ctx.storage,
-        uploadRepo: ctx.uploadRepo,
-      },
-      project.slug,
-      finalIR,
-    );
+    resolvedProjectSlug = project.slug;
   }
+
+  finalIR = await resolveLocalAssetsForPreview(
+    {
+      workspace: ctx.workspace,
+      storage: ctx.storage,
+      uploadRepo: ctx.uploadRepo,
+    },
+    resolvedProjectSlug,
+    finalIR,
+  );
+
+  const assetWarnings = collectDegradedAssets(finalIR.scenes);
 
   try {
     if (all) {
@@ -284,6 +314,7 @@ export async function handlePreviewDraft(
         thumbWidth,
         columns,
         includeSheet,
+        checkLayoutOverflow,
       });
       return formatDeckPreviewResponse({
         format,
@@ -291,6 +322,7 @@ export async function handlePreviewDraft(
         deckPreview,
         valid: validation.valid,
         issues: validation.issues,
+        assetWarnings,
       });
     }
 
@@ -301,12 +333,14 @@ export async function handlePreviewDraft(
       frameMode,
       frame,
       previewShowCaptions: showCaptions,
+      checkLayoutOverflow,
     });
     return formatSinglePreviewResponse({
       format,
       still,
       valid: validation.valid,
       issues: validation.issues,
+      assetWarnings: assetWarnings.filter((w) => w.sceneId === still.sceneId),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -414,6 +448,10 @@ export async function handlePreviewProjectDeck(
     parseOptionalBool(body.includeSheet) ??
     parseOptionalBool(url.searchParams.get("includeSheet")) ??
     format !== "json";
+  const checkLayoutOverflow =
+    parseOptionalBool(body.checkOverflow) ??
+    parseOptionalBool(url.searchParams.get("checkOverflow")) ??
+    format === "json";
 
   const hydratedScenes =
     hydratedMode === "mock"
@@ -440,6 +478,7 @@ export async function handlePreviewProjectDeck(
       thumbWidth,
       columns,
       includeSheet,
+      checkLayoutOverflow,
     });
     return formatDeckPreviewResponse({
       format,
@@ -577,6 +616,10 @@ export async function handlePreviewProjectScene(
     (typeof body.format === "string" ? body.format : undefined) ??
     url.searchParams.get("format") ??
     "png";
+  const checkLayoutOverflow =
+    parseOptionalBool(body.checkOverflow) ??
+    parseOptionalBool(url.searchParams.get("checkOverflow")) ??
+    format === "json";
 
   const hydratedScenes =
     hydratedMode === "mock"
@@ -602,6 +645,7 @@ export async function handlePreviewProjectScene(
       frameMode,
       frame,
       previewShowCaptions: showCaptions,
+      checkLayoutOverflow,
     });
 
     return formatSinglePreviewResponse({

@@ -314,7 +314,12 @@ export const api = {
 
   hydrateAll: (
     projectId: string,
-    body: { forceRefresh?: boolean; autoRender?: boolean } = {},
+    body: {
+      forceRefresh?: boolean;
+      onlyFailed?: boolean;
+      sceneIds?: string[];
+      autoRender?: boolean;
+    } = {},
   ) =>
     apiJson<{ jobId: string }>(
       `/api/projects/${encodeURIComponent(projectId)}/hydrate`,
@@ -324,6 +329,48 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+
+  deriveProject: (
+    projectId: string,
+    body: {
+      mode: "portrait" | "teaser";
+      title?: string;
+      targetDurationSec?: number;
+      sceneIds?: string[];
+      portrait?: boolean;
+      useLLM?: boolean;
+    },
+  ) =>
+    apiJson<{
+      project: ProjectRecord;
+      draftIR: DraftIR;
+      validation: { valid: boolean; issues: ValidationIssue[] };
+    }>(`/api/projects/${encodeURIComponent(projectId)}/derive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  semanticCheckProject: (projectId: string, useLLM = true) =>
+    apiJson<{
+      valid: boolean;
+      structuralIssuesCount: number;
+      warnings: Array<{ code: string; sceneId?: string; message: string }>;
+      semanticIssues: Array<{
+        sceneId: string;
+        sceneIndex: number;
+        severity: "warning" | "error";
+        category: string;
+        message: string;
+        suggestion: string;
+        source: "deterministic" | "llm";
+      }>;
+      usedLLM: boolean;
+    }>(`/api/projects/${encodeURIComponent(projectId)}/semantic-check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ useLLM }),
+    }),
 
   renderProject: (projectId: string) =>
     apiJson<{ jobId: string }>(

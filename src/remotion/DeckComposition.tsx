@@ -1,13 +1,21 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   TransitionSeries,
   linearTiming,
   type TransitionPresentation,
 } from "@remotion/transitions";
+import { clockWipe } from "@remotion/transitions/clock-wipe";
 import { fade } from "@remotion/transitions/fade";
+import { iris } from "@remotion/transitions/iris";
 import { slide } from "@remotion/transitions/slide";
 import { wipe } from "@remotion/transitions/wipe";
-import { AbsoluteFill, Audio, Sequence } from "remotion";
+import {
+  AbsoluteFill,
+  Audio,
+  Sequence,
+  continueRender,
+  delayRender,
+} from "remotion";
 import type {
   BrandKitConfig,
   FinalIR,
@@ -19,6 +27,7 @@ import { useRemotionFonts } from "./fonts";
 import { CaptionOverlay } from "./primitives/CaptionOverlay";
 import { SfxTrack } from "./primitives/SfxTrack";
 import {
+  CardsScene,
   ChartScene,
   CodeScene,
   CompareScene,
@@ -28,6 +37,7 @@ import {
   StatementScene,
   StepsScene,
   TableScene,
+  TimelineScene,
 } from "./scenes";
 
 export type DeckCompositionProps = {
@@ -35,18 +45,33 @@ export type DeckCompositionProps = {
   previewShowCaptions?: boolean;
   sceneIndexOverride?: number;
   totalScenesOverride?: number;
+  reportLayoutOverflow?: boolean;
 };
 
 function mapPresentation(
   transition: TransitionType,
+  width: number,
+  height: number,
 ): TransitionPresentation<Record<string, unknown>> {
   switch (transition) {
     case "slide-left":
       return slide({ direction: "from-right" }) as unknown as TransitionPresentation<
         Record<string, unknown>
       >;
+    case "slide-up":
+      return slide({ direction: "from-bottom" }) as unknown as TransitionPresentation<
+        Record<string, unknown>
+      >;
     case "wipe":
       return wipe({ direction: "from-left" }) as unknown as TransitionPresentation<
+        Record<string, unknown>
+      >;
+    case "iris":
+      return iris({ width, height }) as unknown as TransitionPresentation<
+        Record<string, unknown>
+      >;
+    case "clock-wipe":
+      return clockWipe({ width, height }) as unknown as TransitionPresentation<
         Record<string, unknown>
       >;
     case "fade":
@@ -88,6 +113,8 @@ export const SceneRenderer: React.FC<{
       return (
         <CoverScene
           content={scene.content}
+          assets={scene.assets}
+          resolvedAssets={scene.resolvedAssets}
           cues={scene.cues}
           theme={theme}
           width={width}
@@ -194,6 +221,30 @@ export const SceneRenderer: React.FC<{
           {...chromeProps}
         />
       );
+    case "cards":
+      return (
+        <CardsScene
+          content={scene.content}
+          cues={scene.cues}
+          theme={theme}
+          width={width}
+          height={height}
+          burnCaptions={burnCaptions}
+          {...chromeProps}
+        />
+      );
+    case "timeline":
+      return (
+        <TimelineScene
+          content={scene.content}
+          cues={scene.cues}
+          theme={theme}
+          width={width}
+          height={height}
+          burnCaptions={burnCaptions}
+          {...chromeProps}
+        />
+      );
   }
 };
 
@@ -218,13 +269,101 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
   previewShowCaptions = false,
   sceneIndexOverride,
   totalScenesOverride,
+  reportLayoutOverflow = false,
 }) => {
   useRemotionFonts();
   const theme = getThemeTokens(ir.meta.theme, ir.meta.brandKit);
   const showCaptions = ir.meta.burnCaptions || previewShowCaptions;
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!reportLayoutOverflow) return;
+    const handle = delayRender("layout-overflow-inspection");
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (cancelled) return;
+        try {
+          const root = containerRef.current ?? document.body;
+          const findings: Array<{
+            kind: "text-clipped" | "horizontal-overflow" | "vertical-overflow";
+            textSnippet: string;
+            scrollWidth: number;
+            clientWidth: number;
+            scrollHeight: number;
+            clientHeight: number;
+          }> = [];
+          const seen = new Set<string>();
+
+          const checkEls = root.querySelectorAll(
+            '[data-fit-text="true"], table th, table td, [data-scene-root="true"]',
+          );
+          checkEls.forEach((node) => {
+            const el = node as HTMLElement;
+            const sw = Math.round(el.scrollWidth);
+            const cw = Math.round(el.clientWidth);
+            const sh = Math.round(el.scrollHeight);
+            const ch = Math.round(el.clientHeight);
+            if (cw <= 0 || ch <= 0) return;
+
+            const isRoot = el.hasAttribute("data-scene-root");
+            const tol = isRoot ? 4 : 2;
+            const rawText = (el.textContent ?? "").trim().replace(/\s+/g, " ");
+            const snippet = isRoot
+              ? "(scene-root)"
+              : rawText.slice(0, 40) || "(element)";
+
+            if (sh > ch + tol) {
+              const kind = el.hasAttribute("data-fit-text")
+                ? "text-clipped"
+                : "vertical-overflow";
+              const key = `${kind}:${snippet}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                findings.push({
+                  kind,
+                  textSnippet: snippet,
+                  scrollWidth: sw,
+                  clientWidth: cw,
+                  scrollHeight: sh,
+                  clientHeight: ch,
+                });
+              }
+            } else if (sw > cw + tol) {
+              const key = `horizontal-overflow:${snippet}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                findings.push({
+                  kind: "horizontal-overflow",
+                  textSnippet: snippet,
+                  scrollWidth: sw,
+                  clientWidth: cw,
+                  scrollHeight: sh,
+                  clientHeight: ch,
+                });
+              }
+            }
+          });
+
+          console.log(`__PPT2VID_OVERFLOW__:${JSON.stringify(findings)}`);
+        } catch {
+          console.log("__PPT2VID_OVERFLOW__:[]");
+        } finally {
+          continueRender(handle);
+        }
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      continueRender(handle);
+    };
+  }, [reportLayoutOverflow]);
 
   return (
     <AbsoluteFill
+      ref={containerRef}
       style={{
         backgroundColor: theme.bgCanvas,
         fontFamily: theme.fontBody,
@@ -284,7 +423,11 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                 scene.transition !== "none" &&
                 scene.transitionDurationFrames > 0 && (
                   <TransitionSeries.Transition
-                    presentation={mapPresentation(scene.transition)}
+                    presentation={mapPresentation(
+                      scene.transition,
+                      ir.meta.width,
+                      ir.meta.height,
+                    )}
                     timing={linearTiming({
                       durationInFrames: scene.transitionDurationFrames,
                     })}

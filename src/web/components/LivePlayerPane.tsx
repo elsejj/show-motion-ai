@@ -10,6 +10,7 @@ export const LivePlayerPane: React.FC = () => {
   const {
     activeProject,
     finalIR,
+    deckEstimate,
     selectedSceneId,
     previewMode,
     previewShowCaptions,
@@ -32,6 +33,14 @@ export const LivePlayerPane: React.FC = () => {
       null
     );
   }, [finalIR, selectedSceneId]);
+
+  const selectedSceneEstimate = useMemo(() => {
+    if (!deckEstimate || !selectedFinalScene) return null;
+    return (
+      deckEstimate.scenes.find((s) => s.sceneId === selectedFinalScene.id) ??
+      null
+    );
+  }, [deckEstimate, selectedFinalScene]);
 
   const playerIR: FinalIR | null = useMemo(() => {
     if (!finalIR) return null;
@@ -237,6 +246,31 @@ export const LivePlayerPane: React.FC = () => {
                   重试原因：{activeJob.errorMessage}
                 </div>
               )}
+              {activeJob.details?.sceneStates && activeJob.details.sceneStates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  {activeJob.details.sceneStates.map((st) => (
+                    <span
+                      key={st.sceneId}
+                      title={
+                        st.errorMessage
+                          ? `${st.sceneId}: ${st.errorMessage}`
+                          : `${st.sceneId} (${st.status})`
+                      }
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                        st.status === "failed" || st.status === "degraded"
+                          ? "bg-rose-500/20 text-rose-300"
+                          : st.status === "hydrated" || st.status === "cached"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : st.status === "running"
+                              ? "bg-sky-500/25 text-sky-300"
+                              : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      #{st.sceneIndex + 1} {st.status === "cached" ? "hit" : st.status}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           ) : failureMessage ? (
             <div className="flex items-start justify-between gap-3">
@@ -294,18 +328,56 @@ export const LivePlayerPane: React.FC = () => {
         </div>
       </div>
 
-      {/* VisualCue timeline markers */}
-      <div className="border-t border-border bg-card/60 px-4 py-2.5">
-        <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+      {/* Visual Rhythm & Cue timeline markers */}
+      <div className="space-y-1.5 border-t border-border bg-card/60 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1.5 font-medium text-foreground">
             <PlaySquare className="h-3.5 w-3.5 text-sky-400" />
-            当前页 Cue 触发点 ({selectedFinalScene.cues.length})
+            节奏时间轴 &amp; Cue 触发点 ({selectedFinalScene.cues.length})
           </span>
-          <span className="font-mono">
-            {(selectedFinalScene.durationInFrames / fps).toFixed(2)}s ·{" "}
-            {selectedFinalScene.durationInFrames} 帧 ({fps}fps)
-          </span>
+          <div className="flex items-center gap-3 font-mono">
+            {selectedSceneEstimate && (
+              <span className="text-[10px] text-muted-foreground">
+                语 {(selectedSceneEstimate.speechMs / 1000).toFixed(1)}s · 停{" "}
+                {(selectedSceneEstimate.pauseMs / 1000).toFixed(1)}s · 留{" "}
+                {(selectedSceneEstimate.holdAfterMs / 1000).toFixed(1)}s
+                {selectedSceneEstimate.targetDurationMs
+                  ? ` / 目标 ${(selectedSceneEstimate.targetDurationMs / 1000).toFixed(1)}s`
+                  : ""}
+              </span>
+            )}
+            <span>
+              {(selectedFinalScene.durationInFrames / fps).toFixed(2)}s ·{" "}
+              {selectedFinalScene.durationInFrames} 帧 ({fps}fps)
+            </span>
+          </div>
         </div>
+
+        {/* Rhythm proportional blocks bar */}
+        {selectedSceneEstimate && selectedSceneEstimate.rhythmBlocks.length > 0 && (
+          <div className="flex h-2.5 w-full overflow-hidden rounded-sm border border-border/70 bg-background">
+            {selectedSceneEstimate.rhythmBlocks.map((blk, i) => {
+              const totalMs = Math.max(1, selectedSceneEstimate.durationMs);
+              const pct = Math.max(1, (blk.durationMs / totalMs) * 100);
+              const colorCls =
+                blk.kind === "speech"
+                  ? "bg-sky-500/80"
+                  : blk.kind === "pause"
+                    ? "bg-amber-400/80"
+                    : blk.kind === "hold"
+                      ? "bg-emerald-400/80"
+                      : "bg-slate-600/70";
+              return (
+                <div
+                  key={`${blk.kind}-${i}`}
+                  title={blk.label}
+                  style={{ width: `${pct}%` }}
+                  className={`${colorCls} border-r border-background/60 last:border-r-0`}
+                />
+              );
+            })}
+          </div>
+        )}
 
         <div className="relative h-7 rounded-md border border-border bg-background/80 px-2">
           {selectedFinalScene.cues.length === 0 ? (

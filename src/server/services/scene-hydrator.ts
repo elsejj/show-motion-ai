@@ -37,6 +37,15 @@ export interface HydrationStats {
   assetDegraded: number;
 }
 
+export interface HydrationSceneState {
+  sceneId: string;
+  sceneIndex: number;
+  type: DraftIR["scenes"][number]["type"];
+  status: "pending" | "running" | "cached" | "hydrated" | "degraded" | "failed";
+  durationMs?: number;
+  errorMessage?: string;
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -217,7 +226,7 @@ export async function hydrateSingleScene(
 
 export async function resolveBrandKitLogoForMeta(
   deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
-  projectSlug: string,
+  projectSlug: string | undefined,
   meta: ProjectMeta,
 ): Promise<ProjectMeta> {
   const bk = meta.brandKit;
@@ -240,7 +249,7 @@ export async function resolveBrandKitLogoForMeta(
     }
   }
 
-  if (bk.logoPath) {
+  if (bk.logoPath && projectSlug) {
     const normalized = normalizeRelativeAssetPath(bk.logoPath);
     if (normalized) {
       const workspaceRel = `projects/${projectSlug}/${normalized}`;
@@ -266,7 +275,7 @@ export async function resolveBrandKitLogoForMeta(
 
 export async function resolveLocalAssetsForPreview(
   deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
-  projectSlug: string,
+  projectSlug: string | undefined,
   finalIR: FinalIR,
 ): Promise<FinalIR> {
   const resolvedMeta = await resolveBrandKitLogoForMeta(
@@ -330,6 +339,18 @@ export async function resolveLocalAssetsForPreview(
               status: "degraded",
               url: null,
               errorMessage: `Invalid relative asset path "${asset.path}"`,
+            };
+            continue;
+          }
+
+          if (!projectSlug) {
+            nextResolved[asset.id] = {
+              id: asset.id,
+              kind: asset.kind,
+              assetHash: nextResolved[asset.id]?.assetHash ?? "preview:missing-project",
+              status: "degraded",
+              url: null,
+              errorMessage: `Relative local path "${normalized}" requires projectId in /api/preview (or use /api/projects/:id/preview)`,
             };
             continue;
           }
@@ -420,12 +441,25 @@ export async function hydrateProject(
     projectSlug: string;
     draftIR: DraftIR;
     force?: boolean;
+    onlyFailed?: boolean;
+    sceneIds?: string[];
     allowDegraded?: boolean;
-    onProgress?: (completed: number, total: number, stats: HydrationStats) => void;
+    onProgress?: (
+      completed: number,
+      total: number,
+      stats: HydrationStats,
+      sceneStates: HydrationSceneState[],
+    ) => void;
   },
-): Promise<{ finalIR: FinalIR; stats: HydrationStats }> {
+): Promise<{
+  finalIR: FinalIR;
+  stats: HydrationStats;
+  sceneStates: HydrationSceneState[];
+}> {
   const existingMap = await deps.workspace.readHydratedScenes(input.projectSlug);
   const total = input.draftIR.scenes.length;
+  const targetIdSet =
+    input.sceneIds && input.sceneIds.length > 0 ? new Set(input.sceneIds) : null;
 
   const stats: HydrationStats = {
     totalScenes: total,
@@ -436,36 +470,110 @@ export async function hydrateProject(
     assetGenerated: 0,
     assetDegraded: 0,
   };
+  const sceneStates: HydrationSceneState[] = input.draftIR.scenes.map((s, idx) => ({
+    sceneId: s.id,
+    sceneIndex: idx,
+    type: s.type,
+    status: "pending",
+  }));
   let completed = 0;
 
   const rawScenes = await mapWithConcurrency(
     input.draftIR.scenes,
     deps.config.ioWorkerConcurrency,
     async (draftScene, idx) => {
-      const res = await hydrateSceneCore(deps, {
-        projectId: input.projectId,
-        projectSlug: input.projectSlug,
-        draftIR: input.draftIR,
-        sceneIndex: idx,
-        existingCache: existingMap[draftScene.id],
-        force: input.force,
-      });
+      const existingCache = existingMap[draftScene.id];
+      const shouldSkipForTarget =
+        targetIdSet !== null &&
+        !targetIdSet.has(draftScene.id) &&
+        existingCache?.hydrationState === "real";
 
-      completed += 1;
-      if (res.sceneCacheHit) {
+      const existingHasDegraded = existingCache
+        ? Object.values(existingCache.resolvedAssets).some((a) => a.status === "degraded")
+        : false;
+      const shouldSkipForOnlyFailed =
+        Boolean(input.onlyFailed) &&
+        !input.force &&
+        existingCache?.hydrationState === "real" &&
+        !existingHasDegraded;
+
+      if (shouldSkipForTarget || shouldSkipForOnlyFailed) {
+        completed += 1;
         stats.sceneCacheHits += 1;
-      }
-      if (res.audioCacheHit) {
         stats.audioCacheHits += 1;
-      } else {
-        stats.audioSynthesized += 1;
+        stats.assetCacheHits += Object.keys(existingCache!.resolvedAssets).length;
+        sceneStates[idx] = {
+          sceneId: draftScene.id,
+          sceneIndex: idx,
+          type: draftScene.type,
+          status: "cached",
+          durationMs: existingCache!.audio.durationMs,
+        };
+        input.onProgress?.(completed, total, { ...stats }, [...sceneStates]);
+        return existingCache!;
       }
-      stats.assetCacheHits += res.assetCacheHits;
-      stats.assetGenerated += res.assetGenerated;
-      stats.assetDegraded += res.assetDegraded;
 
-      input.onProgress?.(completed, total, { ...stats });
-      return res.scene;
+      sceneStates[idx] = {
+        sceneId: draftScene.id,
+        sceneIndex: idx,
+        type: draftScene.type,
+        status: "running",
+      };
+
+      try {
+        const res = await hydrateSceneCore(deps, {
+          projectId: input.projectId,
+          projectSlug: input.projectSlug,
+          draftIR: input.draftIR,
+          sceneIndex: idx,
+          existingCache,
+          force: input.force,
+        });
+
+        completed += 1;
+        if (res.sceneCacheHit) {
+          stats.sceneCacheHits += 1;
+        }
+        if (res.audioCacheHit) {
+          stats.audioCacheHits += 1;
+        } else {
+          stats.audioSynthesized += 1;
+        }
+        stats.assetCacheHits += res.assetCacheHits;
+        stats.assetGenerated += res.assetGenerated;
+        stats.assetDegraded += res.assetDegraded;
+
+        const degraded = collectDegradedAssets([res.scene]);
+        sceneStates[idx] = {
+          sceneId: draftScene.id,
+          sceneIndex: idx,
+          type: draftScene.type,
+          status:
+            degraded.length > 0
+              ? "degraded"
+              : res.sceneCacheHit
+                ? "cached"
+                : "hydrated",
+          durationMs: res.scene.audio.durationMs,
+          ...(degraded.length > 0
+            ? { errorMessage: degraded.map((d) => d.errorMessage).join("; ") }
+            : {}),
+        };
+
+        input.onProgress?.(completed, total, { ...stats }, [...sceneStates]);
+        return res.scene;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        sceneStates[idx] = {
+          sceneId: draftScene.id,
+          sceneIndex: idx,
+          type: draftScene.type,
+          status: "failed",
+          errorMessage: msg,
+        };
+        input.onProgress?.(completed, total, { ...stats }, [...sceneStates]);
+        throw err;
+      }
     },
   );
 
@@ -493,5 +601,5 @@ export async function hydrateProject(
     }
   }
 
-  return { finalIR, stats };
+  return { finalIR, stats, sceneStates };
 }

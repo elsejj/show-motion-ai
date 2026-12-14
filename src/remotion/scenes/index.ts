@@ -7,3 +7,5 @@ export * from "./MetricsScene";
 export * from "./MediaScene";
 export * from "./ChartScene";
 export * from "./TableScene";
+export * from "./CardsScene";
+export * from "./TimelineScene";

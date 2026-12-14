@@ -6,6 +6,7 @@ import type {
   DraftScene,
   ProjectMeta,
   ResolvedAsset,
+  ThemeId,
 } from "../../shared/ir/types";
 import type { StorageAdapter } from "../adapters/storage";
 import type { AppConfig } from "../config";
@@ -28,15 +29,31 @@ function isVideoFile(filePath: string, mimeType?: string): boolean {
   return VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 }
 
+const THEME_IMAGE_COLOR_GUIDANCE: Record<ThemeId, string> = {
+  "tech-dark":
+    "deep navy dark canvas background (#031427), cool cyan and indigo rim lighting, high-contrast clean composition matching a dark tech slide, edge-safe framing with no white border and no corner watermark",
+  "clean-light":
+    "crisp bright neutral studio background (#F8FAFC), clean soft daylight shadows, subtle cobalt blue accents, edge-safe framing with no corner watermark",
+  editorial:
+    "warm cream editorial paper tone (#F6F2EA), refined matte print aesthetic with muted terracotta and amber accents, edge-safe framing with no corner watermark",
+};
+
 export function composeImagePrompt(
   prompt: string,
   imageStylePrefix?: string,
+  themeId?: ThemeId,
 ): string {
   const prefix = imageStylePrefix?.trim() ?? "";
   const subject = prompt.trim();
-  if (!prefix) return prompt;
-  if (!subject) return prefix;
-  return `Style: ${prefix}\n\nSubject: ${subject}`;
+  const themeHint = themeId ? THEME_IMAGE_COLOR_GUIDANCE[themeId] : "";
+
+  const parts: string[] = [];
+  if (prefix) parts.push(`Style: ${prefix}`);
+  if (themeHint) parts.push(`Theme Harmony: ${themeHint}`);
+  if (subject) parts.push(`Subject: ${subject}`);
+  if (parts.length === 0) return prompt;
+  if (!prefix && !themeHint) return prompt;
+  return parts.join("\n\n");
 }
 
 export interface AssetHydrationDeps {
@@ -345,7 +362,11 @@ async function hydrateSingleAsset(
   // 4. Generate AI image with graceful degradation
   try {
     const generated = await imageProvider.generate({
-      prompt: composeImagePrompt(asset.prompt, meta.brandKit?.imageStylePrefix),
+      prompt: composeImagePrompt(
+        asset.prompt,
+        meta.brandKit?.imageStylePrefix,
+        asset.themeBlend === true ? meta.theme : undefined,
+      ),
       aspectRatio: asset.aspectRatio ?? "16:9",
     });
     const bytes: Uint8Array = generated.imageBytes;

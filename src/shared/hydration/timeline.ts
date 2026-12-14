@@ -192,6 +192,16 @@ export function resolveMarkStyleForTarget(
       return "highlight";
     case "table":
       return "highlight";
+    case "cards":
+      for (const card of scene.content.cards) {
+        if (card.emphasis?.id === targetId) return card.emphasis.mark;
+      }
+      return "highlight";
+    case "timeline":
+      for (const ms of scene.content.milestones) {
+        if (ms.emphasis?.id === targetId) return ms.emphasis.mark;
+      }
+      return "highlight";
     case "cover":
       return "highlight";
   }

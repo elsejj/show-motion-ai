@@ -67,7 +67,16 @@ export async function handleGetJob(
   if (!job) {
     return Response.json({ error: "Job not found" }, { status: 404 });
   }
-  return Response.json(job);
+  let details: Record<string, unknown> | null = null;
+  if (job.details_json) {
+    try {
+      details = JSON.parse(job.details_json) as Record<string, unknown>;
+    } catch {}
+  }
+  return Response.json({
+    ...job,
+    ...(details ? { details } : {}),
+  });
 }
 
 export async function handleCancelJob(

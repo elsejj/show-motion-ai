@@ -9,11 +9,20 @@ export type SceneType =
   | "metrics"
   | "media"
   | "chart"
-  | "table";
+  | "table"
+  | "cards"
+  | "timeline";
 
 export type MarkType = "highlight" | "underline" | "circle" | "zoom";
 
-export type TransitionType = "none" | "fade" | "slide-left" | "wipe";
+export type TransitionType =
+  | "none"
+  | "fade"
+  | "slide-left"
+  | "slide-up"
+  | "wipe"
+  | "iris"
+  | "clock-wipe";
 
 export type ThemeId = "tech-dark" | "clean-light" | "editorial";
 
@@ -88,6 +97,7 @@ export interface ProjectMeta {
   sfxEnabled?: boolean;
   sfxVolumeDb?: number;
   burnCaptions: boolean;
+  targetTotalDurationSec?: number;
   brandKit?: BrandKitConfig;
 }
 
@@ -102,6 +112,8 @@ export interface CoverHighlightNode {
   value: string;
 }
 
+export type CoverHeroLayout = "rings" | "split-media" | "bg-scrim";
+
 export interface CoverContent {
   title: string;
   titleAccent?: string;
@@ -113,6 +125,8 @@ export interface CoverContent {
   date?: string;
   highlights?: CoverHighlightNode[];
   badgeId?: string;
+  assetId?: string;
+  heroLayout?: CoverHeroLayout;
 }
 
 export interface StatementContent {
@@ -371,6 +385,57 @@ export interface TableContent {
   sourceNote?: string;
 }
 
+export type CardWallTone = "primary" | "secondary" | "positive";
+
+export interface CardWallItem {
+  id: string;
+  badge?: string;
+  tag?: string;
+  title: string;
+  description: string;
+  metric?: string;
+  tone?: CardWallTone;
+  highlighted?: boolean;
+  emphasis?: EmphasisMark;
+}
+
+export interface CardsContent {
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  columns?: 2 | 3;
+  cards: CardWallItem[];
+  footerNote?: {
+    label: string;
+    value: string;
+  };
+}
+
+export type TimelineMilestoneStatus = "done" | "active" | "upcoming";
+
+export interface TimelineMilestone {
+  id: string;
+  timeLabel: string;
+  tag?: string;
+  title: string;
+  description?: string;
+  status?: TimelineMilestoneStatus;
+  highlighted?: boolean;
+  emphasis?: EmphasisMark;
+}
+
+export interface TimelineContent {
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  orientation?: "horizontal" | "vertical";
+  milestones: TimelineMilestone[];
+  summary?: {
+    label: string;
+    value: string;
+  };
+}
+
 export type SceneContent =
   | CoverContent
   | StatementContent
@@ -380,7 +445,14 @@ export type SceneContent =
   | MetricsContent
   | MediaContent
   | ChartContent
-  | TableContent;
+  | TableContent
+  | CardsContent
+  | TimelineContent;
+
+export interface AssetFocalPoint {
+  x: number;
+  y: number;
+}
 
 export interface AssetRequest {
   id: string;
@@ -388,6 +460,8 @@ export interface AssetRequest {
   prompt: string;
   aspectRatio?: AssetAspectRatio;
   fit?: AssetFitMode;
+  focalPoint?: AssetFocalPoint;
+  themeBlend?: boolean;
   uploadId?: string;
   path?: string;
   fallbackText?: string;
@@ -405,6 +479,8 @@ export interface DraftSceneBase {
   narration: string;
   holdAfterMs?: number;
   minDurationMs?: number;
+  targetDurationMs?: number;
+  maxDurationMs?: number;
   notes?: string;
 }
 
@@ -453,6 +529,16 @@ export type TableDraftScene = DraftSceneBase & {
   content: TableContent;
 };
 
+export type CardsDraftScene = DraftSceneBase & {
+  type: "cards";
+  content: CardsContent;
+};
+
+export type TimelineDraftScene = DraftSceneBase & {
+  type: "timeline";
+  content: TimelineContent;
+};
+
 export type DraftScene =
   | CoverDraftScene
   | StatementDraftScene
@@ -462,7 +548,9 @@ export type DraftScene =
   | MetricsDraftScene
   | MediaDraftScene
   | ChartDraftScene
-  | TableDraftScene;
+  | TableDraftScene
+  | CardsDraftScene
+  | TimelineDraftScene;
 
 export interface DraftIR {
   schemaVersion: SchemaVersion;

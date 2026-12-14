@@ -646,6 +646,45 @@ export interface TableSceneTheme {
   };
 }
 
+export interface CardsSceneTheme {
+  gridGap: ResponsiveValue<number>;
+  card: {
+    borderRadius: ResponsiveValue<number>;
+    padding: ResponsiveValue<number>;
+    gap: ResponsiveValue<number>;
+    highlightGlowBlur: ResponsiveValue<number>;
+    shadow: string;
+    badgeFontSize: ResponsiveValue<number>;
+    tagFontSize: ResponsiveValue<number>;
+    titleFontSize: ResponsiveValue<number>;
+    titleMaxWeightedLength: number;
+    titleMaxLines: number;
+    descFontSize: ResponsiveValue<number>;
+    descMaxWeightedLength: number;
+    descMaxLines: number;
+    metricFontSize: ResponsiveValue<number>;
+  };
+}
+
+export interface TimelineSceneTheme {
+  railColorOpacity: number;
+  nodeSize: ResponsiveValue<number>;
+  card: {
+    borderRadius: ResponsiveValue<number>;
+    padding: ResponsiveValue<number>;
+    gap: ResponsiveValue<number>;
+    highlightGlowBlur: ResponsiveValue<number>;
+    timeFontSize: ResponsiveValue<number>;
+    tagFontSize: ResponsiveValue<number>;
+    titleFontSize: ResponsiveValue<number>;
+    titleMaxWeightedLength: number;
+    titleMaxLines: number;
+    descFontSize: ResponsiveValue<number>;
+    descMaxWeightedLength: number;
+    descMaxLines: number;
+  };
+}
+
 export interface SceneTheme {
   // Shared scene config
   titleFontSize: ResponsiveValue<number>;
@@ -680,6 +719,8 @@ export interface SceneTheme {
   MediaScene: MediaSceneTheme;
   ChartScene: ChartSceneTheme;
   TableScene: TableSceneTheme;
+  CardsScene: CardsSceneTheme;
+  TimelineScene: TimelineSceneTheme;
 }
 
 export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
@@ -859,6 +900,42 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
           right: "14%",
           width: fromHtmlPx(480),
           height: fromHtmlPx(360),
+          stopPercent: 70,
+          tone: "secondary",
+        },
+      ],
+      cards: [
+        {
+          top: -fromHtmlPx(90),
+          right: "12%",
+          width: fromHtmlPx(560),
+          height: fromHtmlPx(420),
+          stopPercent: 70,
+          tone: "primary",
+        },
+        {
+          bottom: -fromHtmlPx(120),
+          left: "10%",
+          width: fromHtmlPx(480),
+          height: fromHtmlPx(360),
+          stopPercent: 70,
+          tone: "positive",
+        },
+      ],
+      timeline: [
+        {
+          top: "12%",
+          left: "8%",
+          width: fromHtmlPx(560),
+          height: fromHtmlPx(380),
+          stopPercent: 70,
+          tone: "primary",
+        },
+        {
+          bottom: -fromHtmlPx(100),
+          right: "10%",
+          width: fromHtmlPx(520),
+          height: fromHtmlPx(380),
           stopPercent: 70,
           tone: "secondary",
         },
@@ -1425,6 +1502,47 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         labelFontSize: { portrait: 24, landscape: 22 },
         noteFontSize: { portrait: 22, landscape: 21 },
         sourceFontSize: { portrait: 19, landscape: 17 },
+      },
+    },
+
+    CardsScene: {
+      gridGap: { portrait: 16, landscape: 24 },
+      card: {
+        borderRadius: fromHtmlPx(16),
+        padding: { portrait: 22, landscape: 26 },
+        gap: { portrait: 10, landscape: 12 },
+        highlightGlowBlur: fromHtmlPx(28),
+        shadow: isDark
+          ? "0 14px 36px rgba(0, 0, 0, 0.28)"
+          : "0 10px 28px rgba(15, 23, 42, 0.08)",
+        badgeFontSize: { portrait: 20, landscape: 17 },
+        tagFontSize: { portrait: 18, landscape: 16 },
+        titleFontSize: { portrait: 30, landscape: 28 },
+        titleMaxWeightedLength: 18,
+        titleMaxLines: 2,
+        descFontSize: { portrait: 24, landscape: 21 },
+        descMaxWeightedLength: 42,
+        descMaxLines: 3,
+        metricFontSize: { portrait: 20, landscape: 18 },
+      },
+    },
+
+    TimelineScene: {
+      railColorOpacity: 0.45,
+      nodeSize: { portrait: 22, landscape: 24 },
+      card: {
+        borderRadius: fromHtmlPx(14),
+        padding: { portrait: 18, landscape: 20 },
+        gap: { portrait: 8, landscape: 10 },
+        highlightGlowBlur: fromHtmlPx(28),
+        timeFontSize: { portrait: 21, landscape: 18 },
+        tagFontSize: { portrait: 18, landscape: 15 },
+        titleFontSize: { portrait: 28, landscape: 24 },
+        titleMaxWeightedLength: 16,
+        titleMaxLines: 2,
+        descFontSize: { portrait: 22, landscape: 19 },
+        descMaxWeightedLength: 36,
+        descMaxLines: 3,
       },
     },
   };

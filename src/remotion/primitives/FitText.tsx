@@ -68,6 +68,8 @@ export const FitText: React.FC<FitTextProps> = ({
 
   return (
     <div
+      data-fit-text="true"
+      data-max-lines={maxLines ?? undefined}
       style={{
         fontSize,
         lineHeight,

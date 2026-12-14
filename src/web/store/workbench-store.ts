@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { computeSceneContentHashSync } from "../../shared/hydration/canonical-hash";
+import { estimateDeckMetrics, type DeckEstimate } from "../../shared/hydration/estimate";
 import { mockHydrate } from "../../shared/hydration/mock-hydrator";
 import { createDefaultScene } from "../../shared/ir/defaults";
 import type {
@@ -13,8 +14,8 @@ import type {
   SceneType,
   ThemeId,
 } from "../../shared/ir/types";
-import type { ValidationIssue } from "../../shared/validator/rules";
-import { validateDraftIR } from "../../shared/validator/validate";
+import type { ValidationIssue, ValidationWarning } from "../../shared/validator/rules";
+import { collectDeckWarnings, validateDraftIR } from "../../shared/validator/validate";
 import {
   api,
   type BatchDetail,
@@ -39,6 +40,16 @@ export interface LiveJobEvent {
   progress: number;
   stageMessage: string | null;
   errorMessage: string | null;
+  details?: {
+    sceneStates?: Array<{
+      sceneId: string;
+      sceneIndex: number;
+      type: string;
+      status: string;
+      durationMs?: number;
+      errorMessage?: string;
+    }>;
+  } | null;
   timestamp: number;
 }
 
@@ -55,6 +66,8 @@ interface WorkbenchState {
   cachedRealScenes: Record<string, FinalScene>;
   finalIR: FinalIR | null;
   validationIssues: ValidationIssue[];
+  validationWarnings: ValidationWarning[];
+  deckEstimate: DeckEstimate | null;
   selectedSceneId: string | null;
   previewMode: "scene" | "deck";
   previewShowCaptions: boolean;
@@ -109,7 +122,12 @@ interface WorkbenchState {
   redo: () => void;
 
   hydrateCurrentScene: () => Promise<void>;
-  hydrateAll: () => Promise<void>;
+  hydrateAll: (options?: { onlyFailed?: boolean }) => Promise<void>;
+  deriveProject: (options: {
+    mode: "portrait" | "teaser";
+    targetDurationSec?: number;
+    portrait?: boolean;
+  }) => Promise<string | null>;
   triggerRender: () => Promise<void>;
   retryProject: (projectId: string) => Promise<void>;
   rewriteCurrentScene: (instruction: string, targetType?: SceneType) => Promise<void>;
@@ -155,8 +173,12 @@ function recomputePreview(
   const validation = validateDraftIR(draftIR);
   const validCache = buildEffectiveCachedRealScenes(draftIR, cachedRealScenes);
   const finalIR = mockHydrate(draftIR, validCache);
+  const deckEstimate = estimateDeckMetrics(draftIR, validCache);
+  const validationWarnings = collectDeckWarnings(draftIR, deckEstimate);
   return {
     validationIssues: validation.issues,
+    validationWarnings,
+    deckEstimate,
     validCache,
     finalIR,
   };
@@ -175,6 +197,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   cachedRealScenes: {},
   finalIR: null,
   validationIssues: [],
+  validationWarnings: [],
+  deckEstimate: null,
   selectedSceneId: null,
   previewMode: "scene",
   previewShowCaptions: true,
@@ -354,10 +378,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         : get().activeJobsByProject;
 
       if (draftIR) {
-        const { validationIssues, validCache, finalIR } = recomputePreview(
-          draftIR,
-          hydratedMap,
-        );
+        const {
+          validationIssues,
+          validationWarnings,
+          deckEstimate,
+          validCache,
+          finalIR,
+        } = recomputePreview(draftIR, hydratedMap);
         const curSelected = get().selectedSceneId;
         const nextSelected =
           curSelected && draftIR.scenes.some((s) => s.id === curSelected)
@@ -371,6 +398,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           cachedRealScenes: validCache,
           finalIR,
           validationIssues,
+          validationWarnings,
+          deckEstimate,
           selectedSceneId: nextSelected,
           saveState: "saved",
           activeJobsByProject: nextActiveJobs,
@@ -385,6 +414,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           cachedRealScenes: hydratedMap,
           finalIR: detail.finalIR,
           validationIssues: detail.validationIssues ?? [],
+          validationWarnings: [],
+          deckEstimate: null,
           selectedSceneId: null,
           saveState: "idle",
           activeJobsByProject: nextActiveJobs,
@@ -551,12 +582,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     previewTimer = setTimeout(() => {
       const latestDraft = get().draftIR;
       if (!latestDraft) return;
-      const { validationIssues, validCache, finalIR } = recomputePreview(
-        latestDraft,
-        get().cachedRealScenes,
-      );
+      const {
+        validationIssues,
+        validationWarnings,
+        deckEstimate,
+        validCache,
+        finalIR,
+      } = recomputePreview(latestDraft, get().cachedRealScenes);
       set({
         validationIssues,
+        validationWarnings,
+        deckEstimate,
         cachedRealScenes: validCache,
         finalIR,
       });
@@ -691,14 +727,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         ...res.hydratedScenes,
         [res.scene.id]: res.scene,
       };
-      const { validationIssues, validCache, finalIR } = recomputePreview(
-        draftIR,
-        mergedCache,
-      );
+      const {
+        validationIssues,
+        validationWarnings,
+        deckEstimate,
+        validCache,
+        finalIR,
+      } = recomputePreview(draftIR, mergedCache);
       set({
         cachedRealScenes: validCache,
         finalIR,
         validationIssues,
+        validationWarnings,
+        deckEstimate,
         statusMessage: `当前页 ${selectedSceneId} 已完成真实音画水合，可直接在预览器试听`,
       });
     } catch (err) {
@@ -710,17 +751,44 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
 
-  hydrateAll: async () => {
+  hydrateAll: async (options) => {
     const { activeProject, draftIR } = get();
     if (!activeProject || !draftIR) return;
     try {
       await api.patchDraft(activeProject.id, draftIR);
-      await api.hydrateAll(activeProject.id, { forceRefresh: false });
-      set({ statusMessage: "已投递全量水合任务至 IO 队列" });
+      await api.hydrateAll(activeProject.id, {
+        forceRefresh: false,
+        onlyFailed: options?.onlyFailed ?? false,
+      });
+      set({
+        statusMessage: options?.onlyFailed
+          ? "已投递失败/未水合页增量水合任务至 IO 队列"
+          : "已投递全量水合任务至 IO 队列",
+      });
     } catch (err) {
       set({
-        statusMessage: `投递全量水合任务失败: ${err instanceof Error ? err.message : String(err)}`,
+        statusMessage: `投递水合任务失败: ${err instanceof Error ? err.message : String(err)}`,
       });
+    }
+  },
+
+  deriveProject: async (options) => {
+    const { activeProject, draftIR } = get();
+    if (!activeProject || !draftIR) return null;
+    try {
+      await api.patchDraft(activeProject.id, draftIR);
+      const derived = await api.deriveProject(activeProject.id, options);
+      await get().loadProjects();
+      await get().openProject(derived.project.id);
+      set({
+        statusMessage: `已创建派生项目「${derived.project.title}」`,
+      });
+      return derived.project.id;
+    } catch (err) {
+      set({
+        statusMessage: `派生失败: ${err instanceof Error ? err.message : String(err)}`,
+      });
+      return null;
     }
   },
 
