@@ -15,6 +15,7 @@ Use this skill whenever generating, converting, validating, or directly creating
 > **Important Notes**
 > - **Target Is a PPT-Style Video, Not a PPT Deck**: The goal of this tool is to generate a narrated, motion-driven **PPT-style video** (`MP4` + `SRT`), not a static PPT presentation itself. Author for spoken narrative flow, progressive `[show:...]` / `[mark:...]` timing, transitions, and visual pacing rather than cramming static slide content.
 > - **Hydration Is Expensive — No Agent Sync Verification Needed**: Hydration (`hydrate` / `hydrate_scene`) is costly (TTS audio synthesis, word-level alignment, and AI image generation). The system deterministically guarantees audio-visual cue and action synchronization once hydrated—**agents do not need to verify audio-visual sync**. Complete script validation and visual/motion previews in mock mode first, hydrate only when ready to render (use `onlyFailed: true` if retrying), and skip redundant post-hydration sync checks.
+> - **Generating an MP4 can be time-consuming**. Do not generate one unless the user explicitly requests direct MP4 generation; after creating the project, simply inform the user that it is ready for review.
 
 ## 1. Top-Level Structure (Strict Schema)
 
