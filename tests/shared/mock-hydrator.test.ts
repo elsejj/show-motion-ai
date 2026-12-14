@@ -227,3 +227,69 @@ describe("regionZoom deterministic camera math", () => {
     expect(camAt130.dy).toBeLessThan(-0.15);
   });
 });
+
+describe("mockHydrate localPreviewMap resolution", () => {
+  test("resolves local-upload assets and brandKit logo while keeping ai-image as mock", () => {
+    const coverScene = createDefaultScene("cover", "s1_cover");
+    const mediaPathScene = createDefaultScene("media", "s2_media_path");
+    if (mediaPathScene.type === "media") {
+      mediaPathScene.assets = [
+        {
+          id: "fig_path",
+          kind: "local-upload",
+          path: "./assets/capital_h1.png",
+          fit: "contain",
+          prompt: "",
+        },
+      ];
+      mediaPathScene.content.assetId = "fig_path";
+    }
+    const mediaAiScene = createDefaultScene("media", "s3_media_ai");
+
+    const deck = {
+      schemaVersion: "1.0" as const,
+      meta: {
+        ...createDefaultMeta({ title: "Local Preview Deck" }),
+        brandKit: {
+          logoPath: "assets/logo.png",
+        },
+      },
+      scenes: [coverScene, mediaPathScene, mediaAiScene],
+    };
+
+    const hydrated = mockHydrate(deck, undefined, {
+      assets: {
+        "path:assets/capital_h1.png": {
+          status: "ready",
+          url: "/api/media/projects/demo/assets/capital_h1.png",
+          width: 2520,
+          height: 1890,
+          mediaType: "image",
+        },
+      },
+      brandKitLogos: {
+        "path:assets/logo.png": "/api/media/projects/demo/assets/logo.png",
+      },
+    });
+
+    expect(hydrated.meta.brandKit?.logoUrl).toBe(
+      "/api/media/projects/demo/assets/logo.png",
+    );
+    expect(hydrated.scenes[1]!.hydrationState).toBe("mock");
+    expect(hydrated.scenes[1]!.resolvedAssets.fig_path).toMatchObject({
+      id: "fig_path",
+      kind: "local-upload",
+      status: "ready",
+      url: "/api/media/projects/demo/assets/capital_h1.png",
+      width: 2520,
+      height: 1890,
+      mediaType: "image",
+    });
+
+    // AI image scenes stay mock until hydrated
+    const aiAssetId =
+      mediaAiScene.type === "media" ? mediaAiScene.content.assetId : "";
+    expect(hydrated.scenes[2]!.resolvedAssets[aiAssetId]?.status).toBe("mock");
+    expect(hydrated.scenes[2]!.resolvedAssets[aiAssetId]?.url).toBeNull();
+  });
+});

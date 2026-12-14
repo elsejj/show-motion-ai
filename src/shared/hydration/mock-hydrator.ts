@@ -1,3 +1,4 @@
+import { normalizeRelativeAssetPath } from "../ir/asset-path";
 import type {
   DraftIR,
   DraftScene,
@@ -77,11 +78,36 @@ export function estimateSegmentTiming(
   };
 }
 
+export type ResolvedLocalAssetInfo = Omit<
+  ResolvedAsset,
+  "id" | "kind" | "assetHash"
+>;
+
+export interface LocalPreviewResolutionMap {
+  /** Keyed by `upload:<uploadId>` or `path:<normalizedRelativePath>` */
+  assets: Record<string, ResolvedLocalAssetInfo>;
+  /** Keyed by `upload:<logoUploadId>` or `path:<normalizedLogoPath>` */
+  brandKitLogos?: Record<string, string>;
+}
+
+export function getLocalAssetLocatorKey(locator: {
+  uploadId?: string;
+  path?: string;
+}): string | null {
+  if (locator.uploadId) return `upload:${locator.uploadId}`;
+  if (locator.path) {
+    const normalized = normalizeRelativeAssetPath(locator.path);
+    return normalized ? `path:${normalized}` : null;
+  }
+  return null;
+}
+
 function mockHydrateScene(
   draftIR: DraftIR,
   scene: DraftScene,
   isLastScene: boolean,
   contentHash: string,
+  localPreviewMap?: LocalPreviewResolutionMap,
 ): FinalScene {
   const { meta } = draftIR;
   const speechRate = meta.speechRate ?? 1.0;
@@ -126,14 +152,30 @@ function mockHydrateScene(
 
   const resolvedAssets: Record<string, ResolvedAsset> = {};
   for (const asset of scene.assets ?? []) {
-    resolvedAssets[asset.id] = {
-      id: asset.id,
-      kind: asset.kind,
-      assetHash: computeAssetHashSync(meta, asset),
-      status: "mock",
-      url: null,
-      ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
-    };
+    const assetHash = computeAssetHashSync(meta, asset);
+    const locatorKey =
+      asset.kind === "local-upload" ? getLocalAssetLocatorKey(asset) : null;
+    const localResolved = locatorKey
+      ? localPreviewMap?.assets[locatorKey]
+      : undefined;
+
+    if (localResolved) {
+      resolvedAssets[asset.id] = {
+        id: asset.id,
+        kind: asset.kind,
+        assetHash,
+        ...localResolved,
+      };
+    } else {
+      resolvedAssets[asset.id] = {
+        id: asset.id,
+        kind: asset.kind,
+        assetHash,
+        status: "mock",
+        url: null,
+        ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
+      };
+    }
   }
 
   return {
@@ -160,8 +202,29 @@ function mockHydrateScene(
 export function mockHydrate(
   draftIR: DraftIR,
   cachedRealScenes?: Record<string, FinalScene>,
+  localPreviewMap?: LocalPreviewResolutionMap,
 ): FinalIR {
   const { meta, scenes } = draftIR;
+  let effectiveMeta = meta;
+  if (meta.brandKit && !meta.brandKit.logoUrl) {
+    const logoKey = getLocalAssetLocatorKey({
+      uploadId: meta.brandKit.logoUploadId,
+      path: meta.brandKit.logoPath,
+    });
+    const resolvedLogoUrl = logoKey
+      ? localPreviewMap?.brandKitLogos?.[logoKey]
+      : undefined;
+    if (resolvedLogoUrl) {
+      effectiveMeta = {
+        ...meta,
+        brandKit: {
+          ...meta.brandKit,
+          logoUrl: resolvedLogoUrl,
+        },
+      };
+    }
+  }
+
   const hydratedScenes: FinalScene[] = scenes.map((scene, index) => {
     const contentHash = computeSceneContentHashSync(meta, scene);
     const cached = cachedRealScenes?.[scene.id];
@@ -172,8 +235,14 @@ export function mockHydrate(
     ) {
       return cached;
     }
-    return mockHydrateScene(draftIR, scene, index === scenes.length - 1, contentHash);
+    return mockHydrateScene(
+      draftIR,
+      scene,
+      index === scenes.length - 1,
+      contentHash,
+      localPreviewMap,
+    );
   });
 
-  return computeDeckTimeline(meta, hydratedScenes);
+  return computeDeckTimeline(effectiveMeta, hydratedScenes);
 }

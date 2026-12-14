@@ -1,8 +1,13 @@
 import path from "node:path";
 import { computeSceneContentHash } from "../../shared/hydration/canonical-hash";
+import {
+  getLocalAssetLocatorKey,
+  type LocalPreviewResolutionMap,
+  type ResolvedLocalAssetInfo,
+} from "../../shared/hydration/mock-hydrator";
 import { computeDeckTimeline } from "../../shared/hydration/timeline";
 import { normalizeRelativeAssetPath } from "../../shared/ir/asset-path";
-import type { DraftIR, FinalIR, FinalScene, ProjectMeta } from "../../shared/ir/types";
+import type { AssetRequest, DraftIR, FinalIR, FinalScene, ProjectMeta } from "../../shared/ir/types";
 import type { StorageAdapter } from "../adapters/storage";
 import type { AppConfig } from "../config";
 import type { CacheRepository, UploadRepository } from "../db/repositories";
@@ -224,14 +229,13 @@ export async function hydrateSingleScene(
   };
 }
 
-export async function resolveBrandKitLogoForMeta(
+async function resolveBrandKitLogoUrl(
   deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
   projectSlug: string | undefined,
   meta: ProjectMeta,
-): Promise<ProjectMeta> {
+): Promise<{ key: string; url: string } | null> {
   const bk = meta.brandKit;
-  if (!bk) return meta;
-  if (bk.logoUrl) return meta;
+  if (!bk || bk.logoUrl) return null;
 
   if (bk.logoUploadId) {
     const upload = deps.uploadRepo.findById(bk.logoUploadId);
@@ -239,11 +243,8 @@ export async function resolveBrandKitLogoForMeta(
       const absUpload = path.resolve(deps.workspace.workspaceDir, upload.file_path);
       if (await Bun.file(absUpload).exists()) {
         return {
-          ...meta,
-          brandKit: {
-            ...bk,
-            logoUrl: deps.storage.getPublicOrProxyUrl(upload.file_path),
-          },
+          key: `upload:${bk.logoUploadId}`,
+          url: deps.storage.getPublicOrProxyUrl(upload.file_path),
         };
       }
     }
@@ -257,11 +258,8 @@ export async function resolveBrandKitLogoForMeta(
         const abs = await deps.workspace.resolveSafeWorkspacePath(workspaceRel);
         if (await Bun.file(abs).exists()) {
           return {
-            ...meta,
-            brandKit: {
-              ...bk,
-              logoUrl: deps.storage.getPublicOrProxyUrl(workspaceRel),
-            },
+            key: `path:${normalized}`,
+            url: deps.storage.getPublicOrProxyUrl(workspaceRel),
           };
         }
       } catch {
@@ -270,7 +268,181 @@ export async function resolveBrandKitLogoForMeta(
     }
   }
 
-  return meta;
+  return null;
+}
+
+export async function resolveBrandKitLogoForMeta(
+  deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
+  projectSlug: string | undefined,
+  meta: ProjectMeta,
+): Promise<ProjectMeta> {
+  const resolved = await resolveBrandKitLogoUrl(deps, projectSlug, meta);
+  if (!resolved || !meta.brandKit) return meta;
+  return {
+    ...meta,
+    brandKit: {
+      ...meta.brandKit,
+      logoUrl: resolved.url,
+    },
+  };
+}
+
+async function resolveSingleLocalAssetInfo(
+  deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
+  projectSlug: string | undefined,
+  asset: AssetRequest,
+): Promise<{
+  info: ResolvedLocalAssetInfo;
+  fallbackHash: string;
+} | null> {
+  if (asset.uploadId) {
+    const upload = deps.uploadRepo.findById(asset.uploadId);
+    if (upload) {
+      const absUpload = path.resolve(
+        deps.workspace.workspaceDir,
+        upload.file_path,
+      );
+      if (await Bun.file(absUpload).exists()) {
+        const isVideo = upload.mime_type?.startsWith("video/");
+        return {
+          fallbackHash: `preview:${asset.uploadId}`,
+          info: {
+            status: "ready",
+            url: deps.storage.getPublicOrProxyUrl(upload.file_path),
+            width: upload.width ?? undefined,
+            height: upload.height ?? undefined,
+            mediaType: isVideo ? "video" : "image",
+            durationSec: upload.duration_sec ?? undefined,
+          },
+        };
+      }
+    }
+    return {
+      fallbackHash: "preview:missing",
+      info: {
+        status: "degraded",
+        url: null,
+        errorMessage: `Upload "${asset.uploadId}" not found`,
+      },
+    };
+  }
+
+  if (asset.path) {
+    const normalized = normalizeRelativeAssetPath(asset.path);
+    if (!normalized) {
+      return {
+        fallbackHash: "preview:invalid",
+        info: {
+          status: "degraded",
+          url: null,
+          errorMessage: `Invalid relative asset path "${asset.path}"`,
+        },
+      };
+    }
+
+    if (!projectSlug) {
+      return {
+        fallbackHash: "preview:missing-project",
+        info: {
+          status: "degraded",
+          url: null,
+          errorMessage: `Relative local path "${normalized}" requires projectId in /api/preview (or use /api/projects/:id/preview)`,
+        },
+      };
+    }
+
+    const workspaceRel = `projects/${projectSlug}/${normalized}`;
+    try {
+      const absAsset =
+        await deps.workspace.resolveSafeWorkspacePath(workspaceRel);
+      const file = Bun.file(absAsset);
+      if (await file.exists()) {
+        const ext = path.extname(absAsset).toLowerCase();
+        const isVideo = ext === ".mp4" || ext === ".webm" || ext === ".mov";
+        if (isVideo) {
+          const info = await probeMediaInfo(absAsset).catch(() => null);
+          return {
+            fallbackHash: `preview:${normalized}`,
+            info: {
+              status: "ready",
+              url: deps.storage.getPublicOrProxyUrl(workspaceRel),
+              width: info?.width,
+              height: info?.height,
+              mediaType: "video",
+              durationSec: info?.durationSec,
+            },
+          };
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const mime =
+          ext === ".jpg" || ext === ".jpeg"
+            ? "image/jpeg"
+            : ext === ".webp"
+              ? "image/webp"
+              : ext === ".png"
+                ? "image/png"
+                : undefined;
+        const dims = mime ? probeImageDimensions(bytes, mime) : {};
+        return {
+          fallbackHash: `preview:${normalized}`,
+          info: {
+            status: "ready",
+            url: deps.storage.getPublicOrProxyUrl(workspaceRel),
+            width: dims.width,
+            height: dims.height,
+            mediaType: "image",
+          },
+        };
+      }
+    } catch {
+      // fall through to degraded
+    }
+
+    return {
+      fallbackHash: "preview:missing",
+      info: {
+        status: "degraded",
+        url: null,
+        errorMessage: `Local asset file missing at ${normalized}`,
+      },
+    };
+  }
+
+  return null;
+}
+
+export async function resolveLocalPreviewMap(
+  deps: Pick<SceneHydrationDeps, "workspace" | "storage" | "uploadRepo">,
+  projectSlug: string,
+  draftIR: DraftIR,
+): Promise<LocalPreviewResolutionMap> {
+  const assets: Record<string, ResolvedLocalAssetInfo> = {};
+  const seenKeys = new Set<string>();
+
+  for (const scene of draftIR.scenes) {
+    for (const asset of scene.assets ?? []) {
+      if (asset.kind !== "local-upload") continue;
+      const key = getLocalAssetLocatorKey(asset);
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      const resolved = await resolveSingleLocalAssetInfo(deps, projectSlug, asset);
+      if (resolved) {
+        assets[key] = resolved.info;
+      }
+    }
+  }
+
+  const brandKitLogos: Record<string, string> = {};
+  const logo = await resolveBrandKitLogoUrl(deps, projectSlug, draftIR.meta);
+  if (logo) {
+    brandKitLogos[logo.key] = logo.url;
+  }
+
+  return {
+    assets,
+    ...(Object.keys(brandKitLogos).length > 0 ? { brandKitLogos } : {}),
+  };
 }
 
 export async function resolveLocalAssetsForPreview(
@@ -294,125 +466,13 @@ export async function resolveLocalAssetsForPreview(
         if (asset.kind !== "local-upload") continue;
         if (nextResolved[asset.id]?.status === "ready") continue;
 
-        if (asset.uploadId) {
-          const upload = deps.uploadRepo.findById(asset.uploadId);
-          if (upload) {
-            const absUpload = path.resolve(
-              deps.workspace.workspaceDir,
-              upload.file_path,
-            );
-            if (await Bun.file(absUpload).exists()) {
-              const isVideo = upload.mime_type?.startsWith("video/");
-              nextResolved[asset.id] = {
-                id: asset.id,
-                kind: asset.kind,
-                assetHash:
-                  nextResolved[asset.id]?.assetHash ?? `preview:${asset.uploadId}`,
-                status: "ready",
-                url: deps.storage.getPublicOrProxyUrl(upload.file_path),
-                width: upload.width ?? undefined,
-                height: upload.height ?? undefined,
-                mediaType: isVideo ? "video" : "image",
-                durationSec: upload.duration_sec ?? undefined,
-              };
-              continue;
-            }
-          }
+        const resolved = await resolveSingleLocalAssetInfo(deps, projectSlug, asset);
+        if (resolved) {
           nextResolved[asset.id] = {
             id: asset.id,
             kind: asset.kind,
-            assetHash: nextResolved[asset.id]?.assetHash ?? "preview:missing",
-            status: "degraded",
-            url: null,
-            errorMessage: `Upload "${asset.uploadId}" not found`,
-          };
-          continue;
-        }
-
-        if (asset.path) {
-          const normalized = normalizeRelativeAssetPath(asset.path);
-          if (!normalized) {
-            nextResolved[asset.id] = {
-              id: asset.id,
-              kind: asset.kind,
-              assetHash: nextResolved[asset.id]?.assetHash ?? "preview:invalid",
-              status: "degraded",
-              url: null,
-              errorMessage: `Invalid relative asset path "${asset.path}"`,
-            };
-            continue;
-          }
-
-          if (!projectSlug) {
-            nextResolved[asset.id] = {
-              id: asset.id,
-              kind: asset.kind,
-              assetHash: nextResolved[asset.id]?.assetHash ?? "preview:missing-project",
-              status: "degraded",
-              url: null,
-              errorMessage: `Relative local path "${normalized}" requires projectId in /api/preview (or use /api/projects/:id/preview)`,
-            };
-            continue;
-          }
-
-          const workspaceRel = `projects/${projectSlug}/${normalized}`;
-          try {
-            const absAsset =
-              await deps.workspace.resolveSafeWorkspacePath(workspaceRel);
-            const file = Bun.file(absAsset);
-            if (await file.exists()) {
-              const ext = path.extname(absAsset).toLowerCase();
-              const isVideo = ext === ".mp4" || ext === ".webm" || ext === ".mov";
-              if (isVideo) {
-                const info = await probeMediaInfo(absAsset).catch(() => null);
-                nextResolved[asset.id] = {
-                  id: asset.id,
-                  kind: asset.kind,
-                  assetHash:
-                    nextResolved[asset.id]?.assetHash ?? `preview:${normalized}`,
-                  status: "ready",
-                  url: deps.storage.getPublicOrProxyUrl(workspaceRel),
-                  width: info?.width,
-                  height: info?.height,
-                  mediaType: "video",
-                  durationSec: info?.durationSec,
-                };
-              } else {
-                const bytes = new Uint8Array(await file.arrayBuffer());
-                const mime =
-                  ext === ".jpg" || ext === ".jpeg"
-                    ? "image/jpeg"
-                    : ext === ".webp"
-                      ? "image/webp"
-                      : ext === ".png"
-                        ? "image/png"
-                        : undefined;
-                const dims = mime ? probeImageDimensions(bytes, mime) : {};
-                nextResolved[asset.id] = {
-                  id: asset.id,
-                  kind: asset.kind,
-                  assetHash:
-                    nextResolved[asset.id]?.assetHash ?? `preview:${normalized}`,
-                  status: "ready",
-                  url: deps.storage.getPublicOrProxyUrl(workspaceRel),
-                  width: dims.width,
-                  height: dims.height,
-                  mediaType: "image",
-                };
-              }
-              continue;
-            }
-          } catch {
-            // fall through to degraded
-          }
-
-          nextResolved[asset.id] = {
-            id: asset.id,
-            kind: asset.kind,
-            assetHash: nextResolved[asset.id]?.assetHash ?? "preview:missing",
-            status: "degraded",
-            url: null,
-            errorMessage: `Local asset file missing at ${normalized}`,
+            assetHash: nextResolved[asset.id]?.assetHash ?? resolved.fallbackHash,
+            ...resolved.info,
           };
         }
       }

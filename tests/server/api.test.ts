@@ -723,6 +723,43 @@ describe("HTTP REST / SSE API & media proxy security", () => {
       Array.from(pngBytes),
     );
 
+    // Before hydration, GET /api/projects/:id and PATCH /draft return localPreviewMap with ready local asset
+    const detailBeforeHydrate = (await fetch(
+      `${base}/api/projects/${created.project.id}`,
+    ).then((r) => r.json())) as {
+      hydratedScenes: Record<string, unknown>;
+      localPreviewMap?: {
+        assets: Record<
+          string,
+          { status: string; url: string | null; width?: number; height?: number; mediaType?: string }
+        >;
+      };
+    };
+    expect(Object.keys(detailBeforeHydrate.hydratedScenes)).toHaveLength(0);
+    expect(detailBeforeHydrate.localPreviewMap?.assets["path:assets/arch.png"]).toEqual({
+      status: "ready",
+      url: `/api/media/projects/${created.project.slug}/assets/arch.png`,
+      width: 144,
+      height: 96,
+      mediaType: "image",
+    });
+
+    const patchRes = await fetch(
+      `${base}/api/projects/${created.project.id}/draft`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draftIR: draft }),
+      },
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      localPreviewMap?: {
+        assets: Record<string, { status: string; url: string | null }>;
+      };
+    };
+    expect(patched.localPreviewMap?.assets["path:assets/arch.png"]?.status).toBe("ready");
+
     // Hydrate the media scene synchronously and confirm relative path resolves to ready URL + dimensions
     const hydrateRes = await fetch(
       `${base}/api/projects/${created.project.id}/scenes/${mediaScene.id}/hydrate?sync=true`,

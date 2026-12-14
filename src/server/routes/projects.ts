@@ -12,6 +12,7 @@ import {
 } from "../../shared/validator/validate";
 import type { AppContext } from "../app-context";
 import { deriveProjectCopy } from "../services/project-deriver";
+import { resolveLocalPreviewMap } from "../services/scene-hydrator";
 import { checkDraftSemanticConsistency } from "../services/semantic-checker";
 import { extractProjectZipBundle, ZipArchiveError } from "../utils/zip";
 
@@ -129,17 +130,17 @@ async function persistDraftAndSyncMeta(
     });
   }
 
-  const assetWarnings = await collectLocalUploadWarnings(
-    ctx,
-    project.slug,
-    draftIR,
-  );
+  const [assetWarnings, localPreviewMap] = await Promise.all([
+    collectLocalUploadWarnings(ctx, project.slug, draftIR),
+    resolveLocalPreviewMap(ctx, project.slug, draftIR),
+  ]);
 
   return {
     validation,
     sceneHashes,
     status: nextStatus,
     assetWarnings,
+    localPreviewMap,
   };
 }
 
@@ -666,11 +667,15 @@ export async function handleGetProject(
     project = ctx.projectRepo.findById(project.id) ?? project;
   }
 
-  const [sourceMarkdown, hydratedScenes, finalIR] = await Promise.all([
-    ctx.workspace.readSourceMarkdown(project.slug),
-    ctx.workspace.readHydratedScenes(project.slug),
-    ctx.workspace.readFinalIR(project.slug),
-  ]);
+  const [sourceMarkdown, hydratedScenes, finalIR, localPreviewMap] =
+    await Promise.all([
+      ctx.workspace.readSourceMarkdown(project.slug),
+      ctx.workspace.readHydratedScenes(project.slug),
+      ctx.workspace.readFinalIR(project.slug),
+      draftRead?.draftIR
+        ? resolveLocalPreviewMap(ctx, project.slug, draftRead.draftIR)
+        : Promise.resolve({ assets: {} }),
+    ]);
   const jobs = ctx.jobRepo.listByProject(project.id);
 
   return Response.json({
@@ -679,6 +684,7 @@ export async function handleGetProject(
     draftIR: draftRead?.draftIR ?? null,
     hydratedScenes,
     finalIR,
+    localPreviewMap,
     jobs,
     validationIssues,
   });
@@ -714,7 +720,7 @@ export async function handlePatchProjectDraft(
     return Response.json({ error: "draftIR is required" }, { status: 400 });
   }
 
-  const { validation, sceneHashes, status, assetWarnings } =
+  const { validation, sceneHashes, status, assetWarnings, localPreviewMap } =
     await persistDraftAndSyncMeta(ctx, project, body.draftIR);
 
   return Response.json({
@@ -723,6 +729,7 @@ export async function handlePatchProjectDraft(
     issues: validation.issues,
     sceneHashes,
     status,
+    localPreviewMap,
     ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
   });
 }
@@ -845,7 +852,7 @@ export async function handlePatchProjectScene(
     scenes: nextScenes,
   };
 
-  const { validation, sceneHashes, status, assetWarnings } =
+  const { validation, sceneHashes, status, assetWarnings, localPreviewMap } =
     await persistDraftAndSyncMeta(ctx, project, nextDraft);
 
   return Response.json({
@@ -855,6 +862,7 @@ export async function handlePatchProjectScene(
     issues: validation.issues,
     sceneHashes,
     status,
+    localPreviewMap,
     ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
   });
 }
@@ -1037,7 +1045,7 @@ export async function handlePatchProjectMeta(
     meta: nextMeta,
   };
 
-  const { validation, sceneHashes, status, assetWarnings } =
+  const { validation, sceneHashes, status, assetWarnings, localPreviewMap } =
     await persistDraftAndSyncMeta(ctx, project, nextDraft);
 
   return Response.json({
@@ -1046,6 +1054,7 @@ export async function handlePatchProjectMeta(
     issues: validation.issues,
     sceneHashes,
     status,
+    localPreviewMap,
     ...(assetWarnings.length > 0 ? { assetWarnings } : {}),
   });
 }

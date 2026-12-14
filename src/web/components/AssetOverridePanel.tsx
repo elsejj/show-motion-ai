@@ -86,6 +86,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
     hydrateCurrentScene,
     hydratingSceneId,
     setStatusMessage,
+    registerLocalAssetPreview,
   } = useWorkbenchStore();
 
   const [uploading, setUploading] = useState(false);
@@ -210,12 +211,20 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
         muted: uploaded.mediaType === "video" ? asset.muted ?? true : undefined,
         prompt: asset.prompt || file.name,
       });
+      registerLocalAssetPreview(`upload:${uploaded.uploadId}`, {
+        status: "ready",
+        url: uploaded.url,
+        mediaType: uploaded.mediaType,
+        width: uploaded.width ?? undefined,
+        height: uploaded.height ?? undefined,
+        durationSec: uploaded.durationSec ?? undefined,
+      });
       if (uploaded.mediaType === "video") {
         setSelectingRegion(false);
         const durLabel =
           uploaded.durationSec !== null ? ` · ${uploaded.durationSec.toFixed(1)}s` : "";
         setStatusMessage(
-          `已上传视频 ${file.name} (${uploaded.width ?? "?"}×${uploaded.height ?? "?"}${durLabel})，请点击水合应用到预览`,
+          `已上传视频 ${file.name} (${uploaded.width ?? "?"}×${uploaded.height ?? "?"}${durLabel})，已应用到预览`,
         );
       } else {
         setStatusMessage(

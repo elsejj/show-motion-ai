@@ -231,7 +231,7 @@ export const AssetVisualFrame: React.FC<{
             mermaidSource.length === 0 &&
             !resolved.url)));
 
-    const showFloatingCaption = Boolean(caption || captionTag);
+    const showCaptionBar = Boolean(caption || captionTag);
     const useFixedAspect = !isPortrait && !isHero;
     const objectPos = assetReq?.focalPoint
       ? `${Math.round(assetReq.focalPoint.x * 100)}% ${Math.round(assetReq.focalPoint.y * 100)}%`
@@ -254,16 +254,16 @@ export const AssetVisualFrame: React.FC<{
           display: "flex",
           flexDirection: "column",
           justifyContent: "center",
+          gap: showCaptionBar ? Math.round(s(vf.floatingCaptionOffset) * 0.75) : 0,
           minHeight: 0,
         }}
       >
         <div
           style={{
             position: "relative",
-            flex: useFixedAspect ? undefined : 1,
+            flex: useFixedAspect ? "0 1 auto" : 1,
             width: "100%",
             aspectRatio: useFixedAspect ? "16 / 10" : undefined,
-            maxHeight: "100%",
             backgroundColor: theme.bgSurface,
             border: `1px solid ${theme.borderStrong}`,
             borderRadius: s(vf.borderRadius),
@@ -277,28 +277,15 @@ export const AssetVisualFrame: React.FC<{
           }}
         >
           {shouldRenderMermaid ? (
-            <>
-              <MermaidDiagram
-                source={mermaidSource}
-                theme={theme}
-                borderRadius={s(vf.mermaidRadius)}
-                debounceMs={200}
-                onError={(message) =>
-                  setMermaidError({ key: mermaidKey, message })
-                }
-              />
-              {showFloatingCaption && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    background: vf.captionScrimGradient,
-                    pointerEvents: "none",
-                  }}
-                />
-              )}
-            </>
+            <MermaidDiagram
+              source={mermaidSource}
+              theme={theme}
+              borderRadius={s(vf.mermaidRadius)}
+              debounceMs={200}
+              onError={(message) =>
+                setMermaidError({ key: mermaidKey, message })
+              }
+            />
           ) : resolved?.status === "ready" && resolved.url ? (
             isVideo ? (
               (() => {
@@ -342,46 +329,33 @@ export const AssetVisualFrame: React.FC<{
                 );
 
                 return (
-                  <>
-                    <div
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        backgroundColor: theme.bgCode,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {playbackMode === "loop" ? (
-                        <Loop
-                          durationInFrames={clipDurationFrames}
-                          style={{ width: "100%", height: "100%" }}
-                        >
-                          {videoEl}
-                        </Loop>
-                      ) : (
-                        <Freeze
-                          frame={Math.max(0, clipDurationFrames - 1)}
-                          active={(f) => f >= Math.max(0, clipDurationFrames - 1)}
-                        >
-                          {videoEl}
-                        </Freeze>
-                      )}
-                    </div>
-                    {showFloatingCaption && (
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          position: "absolute",
-                          inset: 0,
-                          background: vf.captionScrimGradient,
-                          pointerEvents: "none",
-                        }}
-                      />
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      backgroundColor: theme.bgCode,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {playbackMode === "loop" ? (
+                      <Loop
+                        durationInFrames={clipDurationFrames}
+                        style={{ width: "100%", height: "100%" }}
+                      >
+                        {videoEl}
+                      </Loop>
+                    ) : (
+                      <Freeze
+                        frame={Math.max(0, clipDurationFrames - 1)}
+                        active={(f) => f >= Math.max(0, clipDurationFrames - 1)}
+                      >
+                        {videoEl}
+                      </Freeze>
                     )}
-                  </>
+                  </div>
                 );
               })()
             ) : (
@@ -440,17 +414,6 @@ export const AssetVisualFrame: React.FC<{
                       inset: 0,
                       background:
                         "radial-gradient(ellipse at center, transparent 58%, rgba(3, 20, 39, 0.45) 100%)",
-                      pointerEvents: "none",
-                    }}
-                  />
-                )}
-                {showFloatingCaption && (
-                  <div
-                    aria-hidden="true"
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      background: vf.captionScrimGradient,
                       pointerEvents: "none",
                     }}
                   />
@@ -553,70 +516,67 @@ export const AssetVisualFrame: React.FC<{
               </div>
             </div>
           )}
+        </div>
 
-          {/* Frosted Floating Caption Pill */}
-          {showFloatingCaption && (
+        {/* Caption Bar Below Media Frame */}
+        {showCaptionBar && (
+          <div
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: s(vf.floatingCaptionGap),
+              padding: `${s(vf.floatingCaptionPaddingY)}px ${s(vf.floatingCaptionPaddingX)}px`,
+              borderRadius: s(vf.floatingCaptionRadius),
+              backgroundColor: vf.floatingCaptionBg,
+              border: `1px solid ${theme.borderStrong}`,
+            }}
+          >
             <div
               style={{
-                position: "absolute",
-                bottom: s(vf.floatingCaptionOffset),
-                left: s(vf.floatingCaptionOffset),
-                right: s(vf.floatingCaptionOffset),
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
-                gap: s(vf.floatingCaptionGap),
-                padding: `${s(vf.floatingCaptionPaddingY)}px ${s(vf.floatingCaptionPaddingX)}px`,
-                borderRadius: s(vf.floatingCaptionRadius),
-                backgroundColor: vf.floatingCaptionBg,
-                border: `1px solid ${theme.borderStrong}`,
-                backdropFilter: "blur(8px)",
+                gap: s(vf.floatingCaptionInnerGap),
+                minWidth: 0,
+                flex: 1,
               }}
             >
-              <div
+              <span
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: s(vf.floatingCaptionInnerGap),
-                  minWidth: 0,
+                  width: s(vf.floatingCaptionDotSize),
+                  height: s(vf.floatingCaptionDotSize),
+                  borderRadius: "50%",
+                  backgroundColor: theme.accentPositive,
+                  flexShrink: 0,
                 }}
-              >
-                <span
-                  style={{
-                    width: s(vf.floatingCaptionDotSize),
-                    height: s(vf.floatingCaptionDotSize),
-                    borderRadius: "50%",
-                    backgroundColor: theme.accentPositive,
-                    flexShrink: 0,
-                  }}
+              />
+              {caption && (
+                <FitText
+                  text={caption}
+                  baseFontSize={s(vf.floatingCaptionFontSize)}
+                  maxWeightedLength={vf.floatingCaptionMaxWeightedLength}
+                  maxLines={1}
+                  fontFamily={theme.fontMono}
+                  color={theme.textHeading}
                 />
-                {caption && (
-                  <FitText
-                    text={caption}
-                    baseFontSize={s(vf.floatingCaptionFontSize)}
-                    maxWeightedLength={vf.floatingCaptionMaxWeightedLength}
-                    maxLines={1}
-                    fontFamily={theme.fontMono}
-                    color={theme.textHeading}
-                  />
-                )}
-              </div>
-              {captionTag && !isPortrait && (
-                <span
-                  style={{
-                    fontFamily: theme.fontMono,
-                    fontSize: s(vf.floatingCaptionTagFontSize),
-                    color: theme.accentPrimaryLight,
-                    whiteSpace: "nowrap",
-                    flexShrink: 0,
-                  }}
-                >
-                  {captionTag}
-                </span>
               )}
             </div>
-          )}
-        </div>
+            {captionTag && !isPortrait && (
+              <span
+                style={{
+                  fontFamily: theme.fontMono,
+                  fontSize: s(vf.floatingCaptionTagFontSize),
+                  color: theme.accentPrimaryLight,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                {captionTag}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     );
   };

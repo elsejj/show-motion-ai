@@ -1,3 +1,4 @@
+import type { LocalPreviewResolutionMap } from "../../shared/hydration/mock-hydrator";
 import type {
   BrandKitConfig,
   BrandKitPreset,
@@ -74,6 +75,7 @@ export interface ProjectDetailResponse {
   draftIR: DraftIR | null;
   hydratedScenes: Record<string, FinalScene>;
   finalIR: FinalIR | null;
+  localPreviewMap?: LocalPreviewResolutionMap;
   jobs: JobRecord[];
   validationIssues: ValidationIssue[];
 }
@@ -252,6 +254,7 @@ export const api = {
       issues: ValidationIssue[];
       sceneHashes: Record<string, string>;
       status: ProjectStatus;
+      localPreviewMap?: LocalPreviewResolutionMap;
     }>(`/api/projects/${encodeURIComponent(id)}/draft`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { computeSceneContentHashSync } from "../../shared/hydration/canonical-hash";
 import { estimateDeckMetrics, type DeckEstimate } from "../../shared/hydration/estimate";
-import { mockHydrate } from "../../shared/hydration/mock-hydrator";
+import {
+  mockHydrate,
+  type LocalPreviewResolutionMap,
+  type ResolvedLocalAssetInfo,
+} from "../../shared/hydration/mock-hydrator";
 import { createDefaultScene } from "../../shared/ir/defaults";
 import type {
   BrandKitConfig,
@@ -68,6 +72,7 @@ interface WorkbenchState {
   activeProject: ProjectRecord | null;
   draftIR: DraftIR | null;
   cachedRealScenes: Record<string, FinalScene>;
+  localPreviewMap: LocalPreviewResolutionMap;
   finalIR: FinalIR | null;
   validationIssues: ValidationIssue[];
   validationWarnings: ValidationWarning[];
@@ -94,6 +99,7 @@ interface WorkbenchState {
   setThumbnailFrameMode: (mode: "start" | "end") => void;
   selectScene: (sceneId: string | null) => void;
   setStatusMessage: (msg: string | null) => void;
+  registerLocalAssetPreview: (key: string, info: ResolvedLocalAssetInfo) => void;
 
   bootstrap: () => Promise<() => void>;
   loadProjects: () => Promise<void>;
@@ -178,10 +184,11 @@ function buildEffectiveCachedRealScenes(
 function recomputePreview(
   draftIR: DraftIR,
   cachedRealScenes: Record<string, FinalScene>,
+  localPreviewMap?: LocalPreviewResolutionMap,
 ) {
   const validation = validateDraftIR(draftIR);
   const validCache = buildEffectiveCachedRealScenes(draftIR, cachedRealScenes);
-  const finalIR = mockHydrate(draftIR, validCache);
+  const finalIR = mockHydrate(draftIR, validCache, localPreviewMap);
   const deckEstimate = estimateDeckMetrics(draftIR, validCache);
   const validationWarnings = collectDeckWarnings(draftIR, deckEstimate);
   return {
@@ -190,6 +197,24 @@ function recomputePreview(
     deckEstimate,
     validCache,
     finalIR,
+  };
+}
+
+function mergeLocalPreviewMaps(
+  base: LocalPreviewResolutionMap,
+  incoming?: LocalPreviewResolutionMap,
+): LocalPreviewResolutionMap {
+  if (!incoming) return base;
+  return {
+    assets: { ...base.assets, ...incoming.assets },
+    ...(base.brandKitLogos || incoming.brandKitLogos
+      ? {
+          brandKitLogos: {
+            ...base.brandKitLogos,
+            ...incoming.brandKitLogos,
+          },
+        }
+      : {}),
   };
 }
 
@@ -204,6 +229,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   activeProject: null,
   draftIR: null,
   cachedRealScenes: {},
+  localPreviewMap: { assets: {} },
   finalIR: null,
   validationIssues: [],
   validationWarnings: [],
@@ -294,6 +320,40 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
   setStatusMessage: (statusMessage) => set({ statusMessage }),
+
+  registerLocalAssetPreview: (key, info) => {
+    set((state) => {
+      const nextLocalPreviewMap: LocalPreviewResolutionMap = {
+        ...state.localPreviewMap,
+        assets: {
+          ...state.localPreviewMap.assets,
+          [key]: info,
+        },
+      };
+      if (!state.draftIR) {
+        return { localPreviewMap: nextLocalPreviewMap };
+      }
+      const {
+        validationIssues,
+        validationWarnings,
+        deckEstimate,
+        validCache,
+        finalIR,
+      } = recomputePreview(
+        state.draftIR,
+        state.cachedRealScenes,
+        nextLocalPreviewMap,
+      );
+      return {
+        localPreviewMap: nextLocalPreviewMap,
+        validationIssues,
+        validationWarnings,
+        deckEstimate,
+        cachedRealScenes: validCache,
+        finalIR,
+      };
+    });
+  },
 
   bootstrap: async () => {
     const deepLink =
@@ -449,6 +509,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const detail = await api.getProject(id);
       const draftIR = detail.draftIR;
       const hydratedMap = detail.hydratedScenes ?? {};
+      const nextLocalPreviewMap: LocalPreviewResolutionMap =
+        detail.localPreviewMap ?? { assets: {} };
       const latestJob = detail.jobs[0];
       const existingLive = get().activeJobsByProject[detail.project.id];
       const seededLiveJob: LiveJobEvent | undefined =
@@ -482,7 +544,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           deckEstimate,
           validCache,
           finalIR,
-        } = recomputePreview(draftIR, hydratedMap);
+        } = recomputePreview(draftIR, hydratedMap, nextLocalPreviewMap);
         const candidateScene = preferredSceneId ?? get().selectedSceneId;
         const nextSelected =
           candidateScene && draftIR.scenes.some((s) => s.id === candidateScene)
@@ -494,6 +556,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           activeProject: detail.project,
           draftIR,
           cachedRealScenes: validCache,
+          localPreviewMap: nextLocalPreviewMap,
           finalIR,
           validationIssues,
           validationWarnings,
@@ -520,6 +583,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           activeProject: detail.project,
           draftIR: null,
           cachedRealScenes: hydratedMap,
+          localPreviewMap: nextLocalPreviewMap,
           finalIR: detail.finalIR,
           validationIssues: detail.validationIssues ?? [],
           validationWarnings: [],
@@ -635,6 +699,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({
         activeProject: null,
         draftIR: null,
+        localPreviewMap: { assets: {} },
         finalIR: null,
         view: "projects",
       });
@@ -648,6 +713,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       workspaceInfo: ws,
       activeProject: null,
       draftIR: null,
+      localPreviewMap: { assets: {} },
       finalIR: null,
       view: "projects",
       statusMessage: `已切换主工作目录至 ${ws.workspaceDir}`,
@@ -696,7 +762,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         deckEstimate,
         validCache,
         finalIR,
-      } = recomputePreview(latestDraft, get().cachedRealScenes);
+      } = recomputePreview(
+        latestDraft,
+        get().cachedRealScenes,
+        get().localPreviewMap,
+      );
       set({
         validationIssues,
         validationWarnings,
@@ -715,17 +785,41 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         set({ saveState: "saving" });
         try {
           const saved = await api.patchDraft(projectId, latestDraft);
-          set((state) => ({
-            saveState: "saved",
-            validationIssues: saved.issues,
-            activeProject: state.activeProject
-              ? {
-                  ...state.activeProject,
-                  title: latestDraft.meta.title,
-                  status: saved.status,
-                }
-              : null,
-          }));
+          set((state) => {
+            const isSameProject = state.activeProject?.id === projectId;
+            const nextLocalPreviewMap =
+              isSameProject && saved.localPreviewMap
+                ? mergeLocalPreviewMaps(state.localPreviewMap, saved.localPreviewMap)
+                : state.localPreviewMap;
+            const refreshed =
+              isSameProject && saved.localPreviewMap && state.draftIR
+                ? recomputePreview(
+                    state.draftIR,
+                    state.cachedRealScenes,
+                    nextLocalPreviewMap,
+                  )
+                : null;
+            return {
+              saveState: "saved",
+              validationIssues: saved.issues,
+              localPreviewMap: nextLocalPreviewMap,
+              ...(refreshed
+                ? {
+                    validationWarnings: refreshed.validationWarnings,
+                    deckEstimate: refreshed.deckEstimate,
+                    cachedRealScenes: refreshed.validCache,
+                    finalIR: refreshed.finalIR,
+                  }
+                : {}),
+              activeProject: state.activeProject
+                ? {
+                    ...state.activeProject,
+                    title: latestDraft.meta.title,
+                    status: saved.status,
+                  }
+                : null,
+            };
+          });
         } catch (err) {
           set({
             saveState: "error",
@@ -841,7 +935,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         deckEstimate,
         validCache,
         finalIR,
-      } = recomputePreview(draftIR, mergedCache);
+      } = recomputePreview(draftIR, mergedCache, get().localPreviewMap);
       set({
         cachedRealScenes: validCache,
         finalIR,
