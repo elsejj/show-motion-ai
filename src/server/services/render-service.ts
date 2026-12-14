@@ -13,6 +13,7 @@ import type { FinalIR } from "../../shared/ir/types";
 import type { AppConfig } from "../config";
 import { serveSafeMediaRequest } from "../routes/static-media";
 import { NonRetryableError } from "../utils/errors";
+import { resolvePackagePath } from "../utils/package-root";
 import { postProcessVideo } from "./ffmpeg-post";
 import {
   collectDegradedAssets,
@@ -41,8 +42,8 @@ async function collectDirFingerprints(
 }
 
 export async function computeRemotionSourceFingerprint(
-  remotionDir = path.resolve("src/remotion"),
-  sharedDir = path.resolve("src/shared"),
+  remotionDir = resolvePackagePath("src", "remotion"),
+  sharedDir = resolvePackagePath("src", "shared"),
 ): Promise<string> {
   const lines: string[] = [];
   await collectDirFingerprints(remotionDir, "src/remotion", lines);
@@ -390,7 +391,7 @@ export class RenderService {
       }
 
       const outUrl = await bundle({
-        entryPoint: path.resolve("src/remotion/index.ts"),
+        entryPoint: resolvePackagePath("src", "remotion", "index.ts"),
         outDir: bundleDir,
       });
       await this.workspace.atomicWriteText(fpFile, currentFp);

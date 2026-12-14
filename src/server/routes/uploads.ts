@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import type { AppContext } from "../app-context";
 import { probeMediaInfo } from "../services/ffmpeg-post";
+import { resolvePackagePath } from "../utils/package-root";
 
 export async function handleListProjectUploads(
   ctx: AppContext,
@@ -86,7 +87,7 @@ export async function handleUploadAsset(
 }
 
 export async function handleListBgm(
-  assetsBgmDir = path.resolve("assets/bgm"),
+  assetsBgmDir = resolvePackagePath("assets", "bgm"),
 ): Promise<Response> {
   try {
     const entries = await readdir(assetsBgmDir, { withFileTypes: true });

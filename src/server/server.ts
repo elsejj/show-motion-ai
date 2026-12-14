@@ -1,3 +1,4 @@
+import path from "node:path";
 import { serve } from "bun";
 import { AppContext } from "./app-context";
 import {
@@ -16,7 +17,29 @@ export interface StartServerOptions {
   hostname?: string;
   idleTimeout?: number;
   htmlIndex?: unknown;
+  htmlBaseDir?: string;
   startQueue?: boolean;
+}
+
+interface BundledHtmlFile {
+  path: string;
+  headers?: Record<string, string>;
+}
+
+interface BundledHtmlManifest {
+  index: string;
+  files: BundledHtmlFile[];
+}
+
+function isBundledHtmlManifest(value: unknown): value is BundledHtmlManifest {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "index" in value &&
+    typeof (value as BundledHtmlManifest).index === "string" &&
+    "files" in value &&
+    Array.isArray((value as BundledHtmlManifest).files)
+  );
 }
 
 function isAddrInUseError(err: unknown): boolean {
@@ -49,7 +72,21 @@ export async function startServer(options: StartServerOptions = {}) {
       handleApiRequest(ctx, req, srv),
   };
 
-  if (options.htmlIndex) {
+  const isBundledHtml = isBundledHtmlManifest(options.htmlIndex);
+  if (isBundledHtml) {
+    const manifest = options.htmlIndex as BundledHtmlManifest;
+    const baseDir = options.htmlBaseDir ?? import.meta.dir;
+    for (const file of manifest.files) {
+      const routePath = `/${file.path.replace(/^\.\//, "")}`;
+      const absPath = path.resolve(baseDir, file.path);
+      const headers = file.headers;
+      routes[routePath] = () => new Response(Bun.file(absPath), { headers });
+    }
+    const indexEntry = manifest.files.find((file) => file.path === manifest.index);
+    const indexAbsPath = path.resolve(baseDir, manifest.index);
+    routes["/*"] = () =>
+      new Response(Bun.file(indexAbsPath), { headers: indexEntry?.headers });
+  } else if (options.htmlIndex) {
     routes["/*"] = options.htmlIndex;
   }
 
@@ -72,7 +109,8 @@ export async function startServer(options: StartServerOptions = {}) {
             return new Response("Not found", { status: 404 });
           },
           development: process.env.NODE_ENV !== "production" &&
-            Boolean(options.htmlIndex) && {
+            Boolean(options.htmlIndex) &&
+            !isBundledHtml && {
               hmr: true,
               console: true,
             },

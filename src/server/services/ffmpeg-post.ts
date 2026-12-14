@@ -3,6 +3,7 @@ import path from "node:path";
 import type { FinalIR } from "../../shared/ir/types";
 import { generateSRT } from "../../shared/narration/srt";
 import { logger } from "../utils/logger";
+import { resolvePackagePath } from "../utils/package-root";
 import type { WorkspaceService } from "./workspace-service";
 
 export interface MediaProbeInfo {
@@ -119,7 +120,7 @@ export async function probeMediaInfo(filePath: string): Promise<MediaProbeInfo> 
 export async function resolveBgmFilePath(
   bgmTrack: string | undefined,
   workspace: WorkspaceService,
-  assetsBgmDir = path.resolve("assets/bgm"),
+  assetsBgmDir = resolvePackagePath("assets", "bgm"),
 ): Promise<string | null> {
   if (!bgmTrack || bgmTrack.trim() === "") return null;
   const trimmed = bgmTrack.trim();
