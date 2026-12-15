@@ -8,12 +8,18 @@ export async function buildServer(outdir: string): Promise<void> {
 
   const result = await Bun.build({
     entrypoints: ["src/index.ts"],
+    root: ".",
     outdir,
     plugins: [tailwind],
     target: "bun",
     external: ["@remotion/bundler", "@remotion/renderer"],
     minify: true,
     sourcemap: "none",
+    naming: {
+      entry: "[name].[ext]",
+      chunk: "[name]-[hash].[ext]",
+      asset: "[dir]/[name].[ext]",
+    },
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
     },
