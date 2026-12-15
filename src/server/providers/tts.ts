@@ -120,6 +120,9 @@ export class DoubaoTTS3Provider implements TTSProvider {
     const url = `${this.baseUrl}/api/v3/text-to-speech/${encodeURIComponent(input.voice)}/streaming`;
     const languageCode = normalizeDoubaoLanguageCode(input.language);
     const toneMap = parsePronunciationDictionary(input.pronunciationDict);
+    const instructions = input.instructions
+      ?.map((item) => item.trim())
+      .filter((item) => item.length > 0);
 
     const body: Record<string, unknown> = {
       model_id: this.modelId,
@@ -132,9 +135,7 @@ export class DoubaoTTS3Provider implements TTSProvider {
       voice_settings: {
         speed: input.speechRate,
         fidelity_boost: true,
-        ...(input.instructions && input.instructions.length > 0
-          ? { instructions: input.instructions.join("; ") }
-          : {}),
+        ...(instructions && instructions.length > 0 ? { instructions } : {}),
       },
       enable_subtitle: true,
       enable_inline_tag: false,

@@ -92,7 +92,7 @@ describe("DoubaoTTS3Provider JSONL streaming & alignment", () => {
       voice: "multi_male_taocheng_v3_uranus_bigtts",
       speechRate: 1.1,
       language: "mixed",
-      instructions: ["专业沉稳"],
+      instructions: ["专业沉稳", "节奏清晰", "  "],
       pronunciationDict: ["重/(chong2)"],
       sessionId: "sess_1",
     });
@@ -101,6 +101,11 @@ describe("DoubaoTTS3Provider JSONL streaming & alignment", () => {
     expect(capturedHeaders["X-Request-Id"]).toBeTruthy();
     expect(capturedBody.model_id).toBe("doubao-seed-tts-3.0");
     expect(capturedBody.language_code).toBe("auto");
+    expect(capturedBody.voice_settings).toEqual({
+      speed: 1.1,
+      fidelity_boost: true,
+      instructions: ["专业沉稳", "节奏清晰"],
+    });
     expect(capturedBody.enable_inline_tag).toBe(false);
     expect(capturedBody.enable_markdown_filter).toBe(false);
     expect(capturedBody.enable_subtitle).toBe(true);
@@ -188,6 +193,10 @@ describe("DoubaoTTS3Provider JSONL streaming & alignment", () => {
     });
 
     expect(capturedBody.language_code).toBe("zh");
+    expect(capturedBody.voice_settings).toEqual({
+      speed: 1.0,
+      fidelity_boost: true,
+    });
   });
 });
 
