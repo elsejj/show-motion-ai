@@ -272,7 +272,7 @@ export interface ProjectMeta {
   voice: string;             // TTS 音色标识（豆包 3.0 仅支持 3.0 音色 ID）
   speechRate?: number;       // 语速倍率，范围 [0.8, 1.3]，默认 1.0（豆包 3.0 范围 0.5~2.0）
   voiceInstructions?: string[]; // 可选：表达指令数组，如 ["专业沉稳"]
-  pronunciationDict?: string[]; // 可选：发音纠偏规则，如 ["重/(chong2)", "SQL/S Q L"]
+  pronunciationDict?: string[]; // 可选：发音纠偏规则，如 ["重新/(chong2)新", "SQL/S Q L"]
   bgmTrack?: string;         // assets/bgm 下的文件名或自定义路径，空表示无 BGM
   bgmVolumeDb?: number;      // BGM 基准衰减，默认 -18（dB），范围 [-36, -6]
   burnCaptions: boolean;     // 是否将字幕烧录进 MP4 硬字幕（默认 false，始终输出独立 .srt）

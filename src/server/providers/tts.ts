@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { estimateSegmentTiming } from "../../shared/hydration/mock-hydrator";
 import { type AppConfig, resolveTtsApiKey } from "../config";
 import {
   NonRetryableError,
@@ -499,9 +500,11 @@ export class MockTTSProvider implements TTSProvider {
 
   async synthesize(input: TTSSynthesizeInput): Promise<TTSSynthesisResult> {
     const rate = Math.max(0.5, input.speechRate || 1.0);
-    // Estimate deterministic speech duration (~4.2 CJK chars/sec, ~2.6 English words/sec)
-    const charCount = Array.from(input.text.replace(/\s+/g, "")).length;
-    const durationMs = Math.max(450, Math.round((charCount / (4.2 * rate)) * 1000));
+    // Estimate deterministic speech duration (~5.0 CJK chars/sec, ~3.0 English words/sec, weighted punctuation)
+    const durationMs = Math.max(
+      450,
+      estimateSegmentTiming(input.text, 0, 0, rate).durationMs,
+    );
     const pcmBytes = createSilencePcm16(durationMs, this.sampleRate, 1);
     const exactDurationMs = computePcm16DurationMs(
       pcmBytes.byteLength,

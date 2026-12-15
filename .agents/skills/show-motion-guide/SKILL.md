@@ -3,7 +3,7 @@ name: show-motion-guide
 description: >-
   Author, validate, and import show motion script (演动脚本) v1.0 JSON files for show-motion-ai (演动AI)
   so any AI assistant or external app can compile outlines, docs, or code directly into
-  importable show motion script files covering all 9 scene templates, narration sync tags,
+  importable show motion script files covering all 11 scene templates, narration sync tags,
   length budgets, Doubao 3.0 voices, local service discovery (ports 23230-23240), schema
   validation API, and direct project creation API.
 ---
@@ -31,7 +31,7 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 
 - `schemaVersion`: must be `"1.0"`.
 - `scenes`: array of **1 to 40** scene objects. Every `scene.id` must be globally unique.
-- **Identifier rule (`ID_PATTERN`)**: all IDs (`scene.id`, `badgeId`, `statement.id`, `step.id`, `compare` column/item `id`, `highlight.id`, `card.id`, `point.id`, `chart` series/data/insight `id`, `table` column/row/highlight `id`, `emphasis.id`, `asset.id`) MUST match:
+- **Identifier rule (`ID_PATTERN`)**: all IDs (`scene.id`, `badgeId`, `statement.id`, `step.id`, `compare` column/item `id`, `highlight.id`, `card.id`, `milestone.id`, `point.id`, `chart` series/data/insight `id`, `table` column/row/highlight `id`, `emphasis.id`, `asset.id`) MUST match:
   `/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/`
 - **Per-scene ID uniqueness**: every declared element ID and `emphasis.id` inside a single scene must be unique within that scene.
 
@@ -48,7 +48,7 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 | `voice` | `string` (min 1) | Yes | Default: `"multi_male_taocheng_v3_uranus_bigtts"` (see `references/examples.md`) |
 | `speechRate` | number `0.8..1.3` | No | Default `1.0` |
 | `voiceInstructions` | `string[]` | No | Style instructions passed to TTS 3.0 (e.g. `["专业沉稳"]`) |
-| `pronunciationDict` | `string[]` | No | Entries formatted `"词/注音"` (e.g. `["重/(chong2)"]`) |
+| `pronunciationDict` | `string[]` | No | Entries formatted `"词组/注音"` (e.g. `["重新/(chong2)新", "调参/(tiao2)参"]`; avoid single-char global overrides which trigger `W_PRONUNCIATION_SINGLE_CHAR` and may mispronounce homographs; applies to Doubao 3.0 TTS) |
 | `bgmTrack` | `string` | No | `"ambient-tech.mp3"` or omit for no BGM |
 | `bgmVolumeDb` | number `-36..-6` | No | Default `-18` |
 | `sfxEnabled` | `boolean` | No | Enable/disable UI reveal & transition SFX (default `true`) |
@@ -78,10 +78,11 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
    - Default rule: after stripping all tags, clean spoken text weighted length MUST be in **`[15, 160]`**.
    - **Keynote short-phrase / silent-hold bypass**: if the scene specifies explicit timing (`minDurationMs >= 500`, `holdAfterMs > 0`, or `[pause:>=500ms]`), short spoken lines (`< 15`, or even `0` spoken chars with cue/pause tags) are valid (max `160` still applies).
 3. **Strict show vs. mark separation (`E_REF_INTEGRITY`)**:
-   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `code.points[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`.
+   - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `code.points[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`, `cards.cards[].id`, `timeline.milestones[].id`.
+   - For `steps`, `cards`, `timeline`, and `metrics` scenes with `>= 3` items, omitting all `[show:...]` cues triggers `W_MISSING_REVEAL_CUES` (all cards appear on frame 0).
    - `[mark:<id>]` may ONLY reference **`emphasis.id`**, **`code.highlights[].id`**, or **`table.highlights[].id`** (`code.highlights[].id` is valid for both `[show:id]` and `[mark:id]`; `table.highlights[].id` is for `[mark:id]` only).
    - Never pass an `emphasis.id` to `[show:...]` and never pass a non-highlight element ID to `[mark:...]`.
-4. **Emphasis substring rule (`E_EMPHASIS_TARGET`)**: if `emphasis.targetText` is set, that exact substring MUST exist inside the host text (`statement.text`, `step.title + " " + step.description`, `compare item.text`, `highlight.label ?? ""`, `code.points[].title + " " + code.points[].text`, `card.label + " " + card.value + " " + card.delta + " " + card.caption`, or `point.text`).
+4. **Emphasis substring rule (`E_EMPHASIS_TARGET`)**: if `emphasis.targetText` is set, that exact substring MUST exist inside the host text (`statement.text`, `step.title + " " + step.description`, `compare item.text + value + valueNote`, `code.highlights[].label + description`, `code.points[].title + text`, `metrics card.label + value + delta + caption`, `media.points[].title + text`, `chart.data[].label + annotation`, `chart.insights[].label + value`, `cards[].title + description + metric`, or `timeline.milestones[].timeLabel + title + description`).
 
 ## 5. Scene Templates & Field Budgets
 
@@ -123,7 +124,7 @@ Every scene shares common top-level fields:
    - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24)
    - `points` (**0..6** items): `[{ id, badge? (<= 4), title? (<= 18), text (<= 26), emphasis?, regionZoom? }]`
    - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", fit?: "cover" | "contain", uploadId?, path?, fallbackText? }]`
-     - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`).
+     - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`). For 16:9 `media` panels, prefer `flowchart LR` over tall `flowchart TD` and keep Chinese node labels concise (`<= 6–8` chars) to avoid awkward line-wrapping.
      - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal). Set `fit: "contain"` for diagrams/screenshots so edges are never cropped.
 8. **`chart`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `scaleType?`: `"linear" | "log"` (`bar`/`line` only; requires all values `> 0`), `valueFormat?`: `"auto" | "raw" | "compact" | "percent" | "wan" | "yi"`, `referenceLine?`: `{ value: number, label? (<= 18), tone?: "primary" | "secondary" | "positive" | "negative" }`, `unit?` (<= 8), `sourceNote?` (<= 24)
@@ -145,7 +146,7 @@ Every scene shares common top-level fields:
 
 ## 6. Authoring Workflow for External AI Apps
 
-1. **Plan 5–10 scenes** starting with `cover`, alternating visual rhythm (`statement`, `steps`, `compare`, `code`, `metrics`, `media`, `chart`, `table`).
+1. **Plan 5–10 scenes** starting with `cover`, alternating visual rhythm (`statement`, `steps`, `compare`, `code`, `metrics`, `media`, `chart`, `table`, `cards`, `timeline`).
 2. **Choose `meta.voice` and `meta.language`** consistently (default `"zh"` + `"multi_male_taocheng_v3_uranus_bigtts"`, or pick an English voice from `references/examples.md` for English decks).
 3. **Write concise slide copy first**, checking weighted lengths against the budgets above.
 4. **Write `narration` with natural pacing** (15–160 weighted length per scene) and bind `[show:...]` / `[mark:...]` tags only to IDs declared in that scene.
@@ -196,11 +197,17 @@ Validates a complete show motion script (`DraftIR`) against both strict JSON Sch
 ```json
 {
   "valid": true,
-  "issues": []
+  "issues": [],
+  "warnings": [],
+  "estimate": {
+    "totalDurationSec": 42.5,
+    "sceneCount": 7,
+    "scenes": [ ... ]
+  }
 }
 ```
 
-When `valid` is `false`, `issues` contains structured entries `{ code, sceneIndex?, sceneId?, fieldPath, message, currentValue?, limit?, actual? }`. Returns `400 Bad Request` only if the request body is not valid JSON.
+When `valid` is `false`, `issues` contains structured entries `{ code, sceneIndex?, sceneId?, fieldPath, message, currentValue?, limit?, actual? }`. Non-blocking pacing, cue-coverage, and pronunciation warnings (`W_*`) are returned in `warnings` (and `estimate` is included whenever the JSON passes structural schema parsing). Returns `400 Bad Request` only if the request body is not valid JSON.
 
 ### 7.3 Create Project from Schema or ZIP (`POST /api/projects`)
 
@@ -282,17 +289,36 @@ External agents and tools can inspect static layout, transitions (`iris`, `clock
 
 Agents have full parity with the Web Workbench for inspecting and editing projects:
 
-- **Inspect**: `GET /api/projects/:id`, `GET /api/projects/:id/scenes/:sceneId`, `GET /api/projects/:id/assets`, `GET /api/projects/:id/uploads`, `GET /api/projects/:id/files`
+- **Inspect**:
+  - `GET /api/projects/:id` → `{ project, sourceMarkdown, draftIR, hydratedScenes, finalIR, localPreviewMap, jobs, validationIssues }` (note: `jobs` is sorted newest-first, each entry has `{ id, project_id, batch_id, pool, type, payload_json, status, progress, stage_message, error_message, details_json?, created_at, updated_at }`)
+  - `GET /api/projects/:id/scenes/:sceneId`, `GET /api/projects/:id/assets`, `GET /api/projects/:id/uploads`, `GET /api/projects/:id/files`
 - **Modify**:
-  - `PATCH /api/projects/:id/draft` (replace full `draftIR`)
-  - `PATCH /api/projects/:id/meta` (update `meta` fields such as `width`, `height`, `theme`, `voice`, `sfxEnabled`, `brandKit`)
-  - `PATCH /api/projects/:id/scenes/:sceneId` (update/patch a single scene), `POST /api/projects/:id/scenes` (insert scene), `DELETE /api/projects/:id/scenes/:sceneId`
+  - `PATCH /api/projects/:id/draft` (replace full `draftIR`) → `{ draftIR, valid, issues, sceneHashes, status, localPreviewMap, assetWarnings? }`
+  - `PATCH /api/projects/:id/meta` (update `meta` fields such as `width`, `height`, `theme`, `voice`, `sfxEnabled`, `brandKit`) → `{ meta, valid, issues, sceneHashes, status, localPreviewMap, assetWarnings? }`
+  - `PATCH /api/projects/:id/scenes/:sceneId` → `{ scene, sceneIndex, valid, issues, sceneHashes, status, localPreviewMap, assetWarnings? }`
+  - `POST /api/projects/:id/scenes` (`201 Created`) → `{ scene, sceneIndex, totalScenes, valid, issues, sceneHashes, status, assetWarnings? }`
+  - `DELETE /api/projects/:id/scenes/:sceneId` → `{ deletedSceneId, totalScenes, valid, issues, sceneHashes, status }`
   - `POST /api/projects/:id/uploads` (upload local image/video)
-- **Hydrate & Render (Fail-Fast)**:
-  - `POST /api/projects/:id/hydrate` (supports `{ "onlyFailed": true, "sceneIds": [...], "forceRefresh": false, "autoRender": false, "allowDegraded": false }`), `POST /api/projects/:id/scenes/:sceneId/hydrate`, `POST /api/projects/:id/render`
-  - `GET /api/projects/:id/estimate` (pre-hydration duration, spoken chars, AI image count, cache hits, pacing warnings)
-  - `POST /api/validate/semantic` & `POST /api/projects/:id/semantic-check` (deterministic + LLM narration-visual alignment check)
-  - `POST /api/projects/:id/derive` (`{ "mode": "portrait" | "teaser", "targetDurationSec"?: 15, "portrait"?: boolean }` to clone an independent 9:16 or teaser project)
+- **Async Job Protocol & Project State Machine**:
+  - Long-running endpoints return **`202 Accepted`** with `{ "jobId": "..." }`:
+    - `POST /api/projects/:id/generate`
+    - `POST /api/projects/:id/hydrate` (`{ "onlyFailed"?: boolean, "sceneIds"?: string[], "forceRefresh"?: boolean, "autoRender"?: boolean, "allowDegraded"?: boolean }`)
+    - `POST /api/projects/:id/scenes/:sceneId/hydrate` (async `202` by default; pass `?sync=true` or `{ "sync": true }` for synchronous `200 OK`)
+    - `POST /api/projects/:id/render` (`{ "allowDegraded"?: boolean }`)
+  - **Poll job status**: `GET /api/jobs/:jobId` → `{ id, project_id, batch_id, pool, type, status, progress, stage_message, error_message, details?, created_at, updated_at }` where `status` is `"queued" | "running" | "succeeded" | "failed" | "cancelled"` and `progress` is `0..100`. Cancel via `POST /api/jobs/:jobId/cancel` or stream live updates via `GET /api/events` (SSE).
+  - **Project `status` state machine**: `draft` → `generating` → `validation_failed` | `ready_for_review` → `hydrating` → `hydrated` → `rendering` → `completed` (or `failed`).
   - Full hydration (`hydrate`) and rendering (`render`) **fail-fast** by default if any scene asset has `status: "degraded"` (missing `local-upload` file, failed `ai-image`, or empty `mermaid`). Pass `{ "allowDegraded": true }` only if you explicitly want to render fallback placeholder cards.
+- **Estimate, Semantic Check & Derive**:
+  - `GET /api/projects/:id/estimate` → `{ valid, issues, warnings, estimate }` (pre-hydration duration, spoken chars, AI image count, cache hits, pacing/cue/pronunciation warnings)
+  - `POST /api/validate/semantic` & `POST /api/projects/:id/semantic-check` (deterministic + LLM narration-visual alignment check)
+  - `POST /api/projects/:id/derive` (`{ "mode": "portrait" | "teaser", "targetDurationSec"?: 15, "portrait"?: boolean }` to clone an independent 9:16 or teaser project) → `201 Created` `{ project, draftIR, validation, estimate }`
+- **Publish & Export (Thumbnail, Summary & URL Manifest)**:
+  - `GET /api/projects/:id/thumbnail` → `{ thumbnail: { config, width, height, mimeType, sizeBytes, imageRelPath, source, url, absoluteUrl, updatedAt } }` (pass `?format=png` or `?raw=true` for binary image; `404` if not yet generated)
+  - `POST /api/projects/:id/thumbnail` (`201 Created`) → renders a high-contrast platform feed cover PNG (`16:9` / `4:3` / `3:4`) using `ThumbnailCard` composition (`{ title?, highlightText?, badge?, subtitle?, metricValue?, metricLabel?, theme?, style?: "bold-contrast" | "editorial-punch" | "split-card", aspectRatio?, accentColor?, backgroundUploadId?, backgroundPath?, useLLM? }`; pass `?format=png` for raw PNG)
+  - `PATCH /api/projects/:id/thumbnail` (`200 OK`) → accepts either JSON partial config updates (setting optional fields to `null` clears them and re-renders) OR `multipart/form-data` (`file`/`image`) to upload a custom PNG/JPEG/WebP thumbnail (`<= 10 MB`)
+  - `GET /api/projects/:id/summary` → `{ summary, tags, charCount, maxChars, platform?, source, relPath, url, absoluteUrl, updatedAt }` (`404` if not yet generated)
+  - `POST /api/projects/:id/summary` (`201 Created`) → generates a platform summary (`{ maxChars?: 200, platform?: "bilibili" | "youtube" | "wechat" | "general", instruction?, useLLM? }`) and topic `tags[]`
+  - `PATCH /api/projects/:id/summary` (`200 OK`) → manually updates `{ summary?, tags?, maxChars?, platform? }` (validates `charCount <= maxChars`, returning `400` with `{ charCount, maxChars }` if exceeded)
+  - `GET /api/projects/:id/export` → returns a structured URL manifest (`{ project, artifacts: { video, srt, thumbnail, summary, draftIR, finalIR, sourceMarkdown }, assets, files }`) where every generated file exposes `/api/media/...` URLs (supporting HTTP `Range` requests) without packing large binaries into ZIP archives
 
 For the compiled JSON Schema, read [references/show-motion-script.schema.json](./references/show-motion-script.schema.json). For a complete validated 7-scene JSON template, read [references/example.json](./references/example.json), and for curated Doubao 3.0 voice presets, read [references/examples.md](./references/examples.md).

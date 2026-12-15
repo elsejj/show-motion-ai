@@ -10,6 +10,10 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import type {
+  ProjectSummaryRecord,
+  ThumbnailRecord,
+} from "../../shared/ir/publish";
+import type {
   BrandKitConfig,
   BrandKitPreset,
   DraftIR,
@@ -175,6 +179,9 @@ export class WorkspaceService {
       outputDir: path.join(dir, "output"),
       outputMp4: path.join(dir, "output", "final.mp4"),
       outputSrt: path.join(dir, "output", "final.srt"),
+      thumbnailPng: path.join(dir, "output", "thumbnail.png"),
+      thumbnailJson: path.join(dir, "output", "thumbnail.json"),
+      summaryJson: path.join(dir, "output", "summary.json"),
     };
   }
 
@@ -364,6 +371,46 @@ export class WorkspaceService {
     await this.atomicWriteText(
       this.getProjectSubPaths(slug).finalIrJson,
       JSON.stringify(finalIR, null, 2),
+    );
+  }
+
+  async readThumbnailRecord(slug: string): Promise<ThumbnailRecord | null> {
+    const file = Bun.file(this.getProjectSubPaths(slug).thumbnailJson);
+    if (!(await file.exists())) return null;
+    try {
+      return (await file.json()) as ThumbnailRecord;
+    } catch {
+      return null;
+    }
+  }
+
+  async writeThumbnailRecord(
+    slug: string,
+    record: ThumbnailRecord,
+  ): Promise<void> {
+    await this.atomicWriteText(
+      this.getProjectSubPaths(slug).thumbnailJson,
+      JSON.stringify(record, null, 2),
+    );
+  }
+
+  async readSummaryRecord(slug: string): Promise<ProjectSummaryRecord | null> {
+    const file = Bun.file(this.getProjectSubPaths(slug).summaryJson);
+    if (!(await file.exists())) return null;
+    try {
+      return (await file.json()) as ProjectSummaryRecord;
+    } catch {
+      return null;
+    }
+  }
+
+  async writeSummaryRecord(
+    slug: string,
+    record: ProjectSummaryRecord,
+  ): Promise<void> {
+    await this.atomicWriteText(
+      this.getProjectSubPaths(slug).summaryJson,
+      JSON.stringify(record, null, 2),
     );
   }
 

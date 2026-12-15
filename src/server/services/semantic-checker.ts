@@ -13,6 +13,7 @@ export interface SemanticIssue {
     | "narration-visual-mismatch"
     | "count-mismatch"
     | "fact-inconsistency"
+    | "pronunciation"
     | "pacing";
   message: string;
   suggestion: string;
@@ -72,7 +73,9 @@ function warningToSemanticIssue(w: ValidationWarning): SemanticIssue {
       ? "count-mismatch"
       : w.code === "W_MISSING_REVEAL_CUES"
         ? "narration-visual-mismatch"
-        : "pacing";
+        : w.code === "W_PRONUNCIATION_SINGLE_CHAR"
+          ? "pronunciation"
+          : "pacing";
 
   return {
     sceneId: w.sceneId ?? "(deck)",
@@ -85,7 +88,9 @@ function warningToSemanticIssue(w: ValidationWarning): SemanticIssue {
         ? "核对旁白提到的数量/类别数与画面卡片或列表数量是否一致。"
         : category === "narration-visual-mismatch"
           ? "为关键视觉元素补充 [show:<id>] 锚点，确保口播节奏与画面同步显现。"
-          : "调整该页旁白长度、targetDurationMs 或拆分场景以均衡全片节奏。",
+          : category === "pronunciation"
+            ? '避免对单字配置全局 pronunciationDict，改为包含上下文的多字词组（例如 "重新/(chong2)新"），防止误伤同片其他多音字。'
+            : "调整该页旁白长度、targetDurationMs 或拆分场景以均衡全片节奏。",
     source: "deterministic",
   };
 }

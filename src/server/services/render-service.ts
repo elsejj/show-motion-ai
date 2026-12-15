@@ -9,7 +9,12 @@ import {
   selectComposition,
   type HeadlessBrowser,
 } from "@remotion/renderer";
-import type { FinalIR } from "../../shared/ir/types";
+import type { ThumbnailCompositionProps } from "../../remotion/ThumbnailComposition";
+import {
+  THUMBNAIL_DIMENSIONS,
+  type ThumbnailConfig,
+} from "../../shared/ir/publish";
+import type { BrandKitConfig, FinalIR } from "../../shared/ir/types";
 import type { AppConfig } from "../config";
 import { serveSafeMediaRequest } from "../routes/static-media";
 import { NonRetryableError } from "../utils/errors";
@@ -53,23 +58,29 @@ export async function computeRemotionSourceFingerprint(
   return hasher.digest("hex");
 }
 
+function toLoopbackAbsoluteUrl(
+  url: string | null | undefined,
+  baseUrl: string,
+): string | null {
+  if (!url) return null;
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("data:")
+  ) {
+    return url;
+  }
+  const normalizedBase = baseUrl.replace(/\/+$/, "");
+  if (url.startsWith("/")) return `${normalizedBase}${url}`;
+  return `${normalizedBase}/${url}`;
+}
+
 export function rewriteMediaUrlsForRender(
   finalIR: FinalIR,
   baseUrl: string,
 ): FinalIR {
-  const normalizedBase = baseUrl.replace(/\/+$/, "");
-  const toAbsolute = (url: string | null): string | null => {
-    if (!url) return null;
-    if (
-      url.startsWith("http://") ||
-      url.startsWith("https://") ||
-      url.startsWith("data:")
-    ) {
-      return url;
-    }
-    if (url.startsWith("/")) return `${normalizedBase}${url}`;
-    return `${normalizedBase}/${url}`;
-  };
+  const toAbsolute = (url: string | null) =>
+    toLoopbackAbsoluteUrl(url, baseUrl);
 
   const nextBrandKit = finalIR.meta.brandKit
     ? {
@@ -887,6 +898,84 @@ export class RenderService {
         hydrationState: targetScene.hydrationState,
         ...(layoutIssues ? { layoutIssues } : {}),
       };
+    } finally {
+      loopbackServer.stop(true);
+      await rm(tmpOut, { force: true }).catch(() => undefined);
+    }
+  }
+
+  async renderThumbnailStill(input: {
+    config: ThumbnailConfig;
+    brandKit?: BrandKitConfig;
+    backgroundImageUrl?: string | null;
+  }): Promise<{
+    pngBytes: Uint8Array;
+    width: number;
+    height: number;
+  }> {
+    const { width, height } = THUMBNAIL_DIMENSIONS[input.config.aspectRatio];
+    const serveUrl = await this.ensureRemotionBundle();
+    const loopbackServer = this.startLoopbackMediaServer();
+    const tmpOut = path.join(
+      os.tmpdir(),
+      `ppt2vid-thumb-${crypto.randomUUID()}.png`,
+    );
+
+    try {
+      const baseUrl = `http://127.0.0.1:${loopbackServer.port}`;
+      const rewrittenBrandKit = input.brandKit
+        ? {
+            ...input.brandKit,
+            ...(input.brandKit.logoUrl
+              ? {
+                  logoUrl:
+                    toLoopbackAbsoluteUrl(input.brandKit.logoUrl, baseUrl) ??
+                    undefined,
+                }
+              : {}),
+          }
+        : undefined;
+      const inputProps: ThumbnailCompositionProps = {
+        config: input.config,
+        width,
+        height,
+        ...(rewrittenBrandKit ? { brandKit: rewrittenBrandKit } : {}),
+        backgroundImageUrl: toLoopbackAbsoluteUrl(
+          input.backgroundImageUrl,
+          baseUrl,
+        ),
+      };
+
+      const runWithBrowser = async () => {
+        const browser = await this.getOrCreateBrowser();
+        const composition = await selectComposition({
+          serveUrl,
+          id: "ThumbnailCard",
+          inputProps,
+          puppeteerInstance: browser,
+        });
+        await renderStill({
+          composition,
+          serveUrl,
+          output: tmpOut,
+          frame: 0,
+          imageFormat: "png",
+          inputProps,
+          puppeteerInstance: browser,
+        });
+      };
+
+      try {
+        await runWithBrowser();
+      } catch (err) {
+        await this.resetBrowser();
+        await runWithBrowser().catch(() => {
+          throw err;
+        });
+      }
+
+      const pngBytes = new Uint8Array(await Bun.file(tmpOut).arrayBuffer());
+      return { pngBytes, width, height };
     } finally {
       loopbackServer.stop(true);
       await rm(tmpOut, { force: true }).catch(() => undefined);

@@ -111,6 +111,149 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
     </div>
   );
 
+  const ringsDecorLayer =
+    !isPortrait && !hasCoverAsset && heroLayout === "rings" ? (
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          right: s(st.rings.rightOffset) + s(theme.sceneTheme.padding.x),
+          top: "50%",
+          transform: "translateY(-50%)",
+          width: ringSize,
+          height: ringSize,
+          pointerEvents: "none",
+          opacity: st.rings.opacity,
+          zIndex: 0,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: "50%",
+            border: `1px solid ${theme.borderSubtle}`,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: s(st.rings.innerDashedInset),
+            borderRadius: "50%",
+            border: `1px dashed ${theme.accentSecondary}`,
+            opacity: st.rings.innerDashedOpacity,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: s(st.rings.middleInset),
+            borderRadius: "50%",
+            border: `1px solid ${theme.borderStrong}`,
+            backgroundColor: st.rings.middleBackground,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: s(st.rings.coreInset),
+            borderRadius: "50%",
+            background: `linear-gradient(135deg, ${theme.glowPrimary}, ${theme.glowSecondary})`,
+            border: `1px solid ${theme.borderStrong}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              width: s(st.rings.coreDotSize),
+              height: s(st.rings.coreDotSize),
+              borderRadius: "50%",
+              backgroundColor: theme.accentPrimary,
+              boxShadow: `0 0 ${s(st.rings.coreDotGlowBlur)}px ${theme.accentPrimary}`,
+            }}
+          />
+        </div>
+
+        {content.highlights?.[0] && (
+          <div
+            style={{
+              position: "absolute",
+              top: s(st.rings.highlightCard.firstTop),
+              left: s(st.rings.highlightCard.firstLeft),
+              padding: `${s(st.rings.highlightCard.paddingY)}px ${s(st.rings.highlightCard.paddingX)}px`,
+              borderRadius: s(st.rings.highlightCard.borderRadius),
+              backgroundColor: theme.bgSurface,
+              border: `1px solid ${theme.borderStrong}`,
+              boxShadow: st.rings.highlightCard.shadow,
+            }}
+          >
+            <div
+              style={{
+                fontFamily: theme.fontMono,
+                fontSize: s(st.rings.highlightCard.labelFontSize),
+                letterSpacing: st.rings.highlightCard.labelLetterSpacing,
+                color: theme.accentPrimaryLight,
+                textTransform: "uppercase",
+              }}
+            >
+              {content.highlights[0].label}
+            </div>
+            <div
+              style={{
+                fontFamily: theme.fontMono,
+                fontSize: s(st.rings.highlightCard.valueFontSize),
+                fontWeight: 700,
+                color: theme.accentPositive,
+                marginTop: s(st.rings.highlightCard.valueMarginTop),
+              }}
+            >
+              {content.highlights[0].value}
+            </div>
+          </div>
+        )}
+
+        {content.highlights?.[1] && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: s(st.rings.highlightCard.secondBottom),
+              left: s(st.rings.highlightCard.secondLeft),
+              padding: `${s(st.rings.highlightCard.paddingY)}px ${s(st.rings.highlightCard.paddingX)}px`,
+              borderRadius: s(st.rings.highlightCard.borderRadius),
+              backgroundColor: theme.bgSurface,
+              border: `1px solid ${theme.borderSubtle}`,
+              boxShadow: st.rings.highlightCard.shadow,
+            }}
+          >
+            <div
+              style={{
+                fontFamily: theme.fontMono,
+                fontSize: s(st.rings.highlightCard.labelFontSize),
+                letterSpacing: st.rings.highlightCard.labelLetterSpacing,
+                color: theme.accentSecondaryLight,
+                textTransform: "uppercase",
+              }}
+            >
+              {content.highlights[1].label}
+            </div>
+            <div
+              style={{
+                fontFamily: theme.fontMono,
+                fontSize: s(st.rings.highlightCard.valueFontSize),
+                fontWeight: 700,
+                color: theme.textHeading,
+                marginTop: s(st.rings.highlightCard.valueMarginTop),
+              }}
+            >
+              {content.highlights[1].value}
+            </div>
+          </div>
+        )}
+      </div>
+    ) : null;
+
   return (
     <SceneContainer
       theme={theme}
@@ -124,6 +267,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
       glowVariant="cover"
       hideFooter
       topChromeLeft={topChromeLeft}
+      decorLayer={ringsDecorLayer}
       brandKit={brandKit}
     >
       {/* Full-bleed background visual with contrast scrim when heroLayout === "bg-scrim" */}
@@ -156,149 +300,6 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
                 : "linear-gradient(95deg, rgba(248, 250, 252, 0.94) 0%, rgba(248, 250, 252, 0.80) 52%, rgba(248, 250, 252, 0.42) 100%)",
             }}
           />
-        </div>
-      )}
-
-      {/* Right Decorative Geometric Rings & Floating Telemetry Nodes (Landscape) */}
-      {!isPortrait && !hasCoverAsset && heroLayout === "rings" && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            right: s(st.rings.rightOffset),
-            top: "50%",
-            transform: "translateY(-50%)",
-            width: ringSize,
-            height: ringSize,
-            pointerEvents: "none",
-            opacity: st.rings.opacity,
-            zIndex: 0,
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              borderRadius: "50%",
-              border: `1px solid ${theme.borderSubtle}`,
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: s(st.rings.innerDashedInset),
-              borderRadius: "50%",
-              border: `1px dashed ${theme.accentSecondary}`,
-              opacity: st.rings.innerDashedOpacity,
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: s(st.rings.middleInset),
-              borderRadius: "50%",
-              border: `1px solid ${theme.borderStrong}`,
-              backgroundColor: st.rings.middleBackground,
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: s(st.rings.coreInset),
-              borderRadius: "50%",
-              background: `linear-gradient(135deg, ${theme.glowPrimary}, ${theme.glowSecondary})`,
-              border: `1px solid ${theme.borderStrong}`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <div
-              style={{
-                width: s(st.rings.coreDotSize),
-                height: s(st.rings.coreDotSize),
-                borderRadius: "50%",
-                backgroundColor: theme.accentPrimary,
-                boxShadow: `0 0 ${s(st.rings.coreDotGlowBlur)}px ${theme.accentPrimary}`,
-              }}
-            />
-          </div>
-
-          {content.highlights?.[0] && (
-            <div
-              style={{
-                position: "absolute",
-                top: s(st.rings.highlightCard.firstTop),
-                left: s(st.rings.highlightCard.firstLeft),
-                padding: `${s(st.rings.highlightCard.paddingY)}px ${s(st.rings.highlightCard.paddingX)}px`,
-                borderRadius: s(st.rings.highlightCard.borderRadius),
-                backgroundColor: theme.bgSurface,
-                border: `1px solid ${theme.borderStrong}`,
-                boxShadow: st.rings.highlightCard.shadow,
-              }}
-            >
-              <div
-                style={{
-                  fontFamily: theme.fontMono,
-                  fontSize: s(st.rings.highlightCard.labelFontSize),
-                  letterSpacing: st.rings.highlightCard.labelLetterSpacing,
-                  color: theme.accentPrimaryLight,
-                  textTransform: "uppercase",
-                }}
-              >
-                {content.highlights[0].label}
-              </div>
-              <div
-                style={{
-                  fontFamily: theme.fontMono,
-                  fontSize: s(st.rings.highlightCard.valueFontSize),
-                  fontWeight: 700,
-                  color: theme.accentPositive,
-                  marginTop: s(st.rings.highlightCard.valueMarginTop),
-                }}
-              >
-                {content.highlights[0].value}
-              </div>
-            </div>
-          )}
-
-          {content.highlights?.[1] && (
-            <div
-              style={{
-                position: "absolute",
-                bottom: s(st.rings.highlightCard.secondBottom),
-                left: s(st.rings.highlightCard.secondLeft),
-                padding: `${s(st.rings.highlightCard.paddingY)}px ${s(st.rings.highlightCard.paddingX)}px`,
-                borderRadius: s(st.rings.highlightCard.borderRadius),
-                backgroundColor: theme.bgSurface,
-                border: `1px solid ${theme.borderSubtle}`,
-                boxShadow: st.rings.highlightCard.shadow,
-              }}
-            >
-              <div
-                style={{
-                  fontFamily: theme.fontMono,
-                  fontSize: s(st.rings.highlightCard.labelFontSize),
-                  letterSpacing: st.rings.highlightCard.labelLetterSpacing,
-                  color: theme.accentSecondaryLight,
-                  textTransform: "uppercase",
-                }}
-              >
-                {content.highlights[1].label}
-              </div>
-              <div
-                style={{
-                  fontFamily: theme.fontMono,
-                  fontSize: s(st.rings.highlightCard.valueFontSize),
-                  fontWeight: 700,
-                  color: theme.textHeading,
-                  marginTop: s(st.rings.highlightCard.valueMarginTop),
-                }}
-              >
-                {content.highlights[1].value}
-              </div>
-            </div>
-          )}
         </div>
       )}
 

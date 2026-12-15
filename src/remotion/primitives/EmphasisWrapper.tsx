@@ -93,6 +93,7 @@ export const InlineEmphasisText: React.FC<InlineEmphasisTextProps> = ({
           <span>{target}</span>
           {progress > 0 && (
             <svg
+              data-emphasis-svg="underline"
               viewBox="0 0 200 14"
               preserveAspectRatio="none"
               style={{
@@ -132,6 +133,7 @@ export const InlineEmphasisText: React.FC<InlineEmphasisTextProps> = ({
           <span>{target}</span>
           {progress > 0 && (
             <svg
+              data-emphasis-svg="circle"
               viewBox="-6 -4 212 68"
               preserveAspectRatio="none"
               style={{

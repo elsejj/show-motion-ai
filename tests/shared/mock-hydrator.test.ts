@@ -8,6 +8,7 @@ import {
   computeAssetHash,
   computeAudioHash,
   computeSceneContentHashSync,
+  estimateSegmentTiming,
   mockHydrate,
   sha256Hex,
   sha256HexSync,
@@ -291,5 +292,27 @@ describe("mockHydrate localPreviewMap resolution", () => {
       mediaAiScene.type === "media" ? mediaAiScene.content.assetId : "";
     expect(hydrated.scenes[2]!.resolvedAssets[aiAssetId]?.status).toBe("mock");
     expect(hydrated.scenes[2]!.resolvedAssets[aiAssetId]?.url).toBeNull();
+  });
+});
+
+describe("estimateSegmentTiming calibration", () => {
+  test("weights pause punctuation lightly, ignores quote/bracket punctuation, and scales inversely with speechRate", () => {
+    const plain = "今天我们来介绍演动引擎的核心架构设计原理与实践经验分享给大家听一听"; // 32 CJK chars
+    const withQuotes = "《今天》我们来介绍“演动引擎”的（核心架构）设计原理与实践经验分享给大家听一听";
+    const segPlain = estimateSegmentTiming(plain, 0, 0, 1.0);
+    const segQuoted = estimateSegmentTiming(withQuotes, 0, 0, 1.0);
+
+    // Non-pause quote/bracket punctuation should not inflate duration
+    expect(segQuoted.durationMs).toBe(segPlain.durationMs);
+
+    // 100 CJK chars + 10 pause marks at 1.0x -> ~20.9s (vs ~26.2s under old 4.2 char/s uniform rule)
+    const sample100 = "这是一段用于测试中文语速与标点权重校准的示例旁白文本内容，".repeat(3) + "我们一起来看具体结果，非常清晰！";
+    const est1x = estimateSegmentTiming(sample100, 0, 0, 1.0);
+    const estFast = estimateSegmentTiming(sample100, 0, 0, 1.25);
+
+    expect(est1x.durationMs).toBeGreaterThan(18_000);
+    expect(est1x.durationMs).toBeLessThan(23_500);
+    expect(estFast.durationMs).toBeLessThan(est1x.durationMs);
+    expect(Math.abs(estFast.durationMs / est1x.durationMs - 1 / 1.25)).toBeLessThan(0.02);
   });
 });

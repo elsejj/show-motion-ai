@@ -300,6 +300,7 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
           );
           checkEls.forEach((node) => {
             const el = node as HTMLElement;
+            if (el.closest('[data-scene-decor="true"]')) return;
             const sw = Math.round(el.scrollWidth);
             const cw = Math.round(el.clientWidth);
             const sh = Math.round(el.scrollHeight);
@@ -307,13 +308,34 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
             if (cw <= 0 || ch <= 0) return;
 
             const isRoot = el.hasAttribute("data-scene-root");
-            const tol = isRoot ? 4 : 2;
+            const hasInlineEmphasisSvg =
+              !isRoot && Boolean(el.querySelector("[data-emphasis-svg]"));
+            const hasCircleEmphasisSvg =
+              !isRoot && Boolean(el.querySelector('[data-emphasis-svg="circle"]'));
+            const hTol = (isRoot ? 4 : 2) + (hasCircleEmphasisSvg ? 10 : 0);
+            let vTol = isRoot ? 4 : 2;
+            if (!isRoot && el.hasAttribute("data-fit-text")) {
+              const cs = window.getComputedStyle(el);
+              const fontSize = parseFloat(cs.fontSize) || 16;
+              const parsedLh = parseFloat(cs.lineHeight);
+              const lineHeightPx = Number.isFinite(parsedLh) ? parsedLh : fontSize * 1.35;
+              const lhRatio = lineHeightPx / fontSize;
+              const glyphOverhangAllowance =
+                lhRatio < 1.35
+                  ? Math.min(
+                      Math.ceil((1.45 - lhRatio) * fontSize) + 2,
+                      Math.floor(lineHeightPx * 0.55),
+                    )
+                  : 0;
+              vTol = Math.max(2, glyphOverhangAllowance) + (hasInlineEmphasisSvg ? 6 : 0);
+            }
+
             const rawText = (el.textContent ?? "").trim().replace(/\s+/g, " ");
             const snippet = isRoot
               ? "(scene-root)"
               : rawText.slice(0, 40) || "(element)";
 
-            if (sh > ch + tol) {
+            if (sh > ch + vTol) {
               const kind = el.hasAttribute("data-fit-text")
                 ? "text-clipped"
                 : "vertical-overflow";
@@ -329,7 +351,7 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                   clientHeight: ch,
                 });
               }
-            } else if (sw > cw + tol) {
+            } else if (sw > cw + hTol) {
               const key = `horizontal-overflow:${snippet}`;
               if (!seen.has(key)) {
                 seen.add(key);

@@ -135,6 +135,21 @@ export function collectDeckWarnings(
 ): ValidationWarning[] {
   const warnings: ValidationWarning[] = [];
 
+  draftIR.meta.pronunciationDict?.forEach((entry, idx) => {
+    const slashIdx = entry.indexOf("/");
+    if (slashIdx <= 0) return;
+    const term = entry.slice(0, slashIdx).trim();
+    const chars = Array.from(term);
+    if (chars.length === 1 && (chars[0]!.codePointAt(0) ?? 0) > 0x7f) {
+      warnings.push({
+        code: "W_PRONUNCIATION_SINGLE_CHAR",
+        fieldPath: `meta.pronunciationDict[${idx}]`,
+        message: `发音词典条目 "${entry}" 使用了单字全局替换，容易误伤同片其他多音词，建议改为包含上下文的多字词组`,
+        currentValue: entry,
+      });
+    }
+  });
+
   if (
     estimate.targetTotalDurationSec !== undefined &&
     estimate.totalDurationSec > estimate.targetTotalDurationSec * 1.1

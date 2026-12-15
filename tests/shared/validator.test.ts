@@ -1008,5 +1008,24 @@ describe("validator gate error rules", () => {
     expect(analysis.warnings.some((w) => w.code === "W_DECK_DURATION_BUDGET")).toBe(true);
     expect(analysis.warnings.some((w) => w.code === "W_SCENE_DURATION_BUDGET")).toBe(true);
     expect(analysis.warnings.some((w) => w.code === "W_SEMANTIC_COUNT_MISMATCH")).toBe(true);
+
+    // 4. Single-char pronunciationDict warning vs multi-char safe entries
+    const singleCharDeck = createSampleDeckDraftIR({
+      title: "Pronunciation Single Char",
+      pronunciationDict: ["重/(chong2)", "调/(tiao2)"],
+    });
+    const singleCharWarnings = analyzeDraftIR(singleCharDeck).warnings.filter(
+      (w) => w.code === "W_PRONUNCIATION_SINGLE_CHAR",
+    );
+    expect(singleCharWarnings).toHaveLength(2);
+
+    const multiCharDeck = createSampleDeckDraftIR({
+      title: "Pronunciation Multi Char",
+      pronunciationDict: ["重新/(chong2)新", "SQL/S Q L"],
+    });
+    const multiCharWarnings = analyzeDraftIR(multiCharDeck).warnings.filter(
+      (w) => w.code === "W_PRONUNCIATION_SINGLE_CHAR",
+    );
+    expect(multiCharWarnings).toHaveLength(0);
   });
 });

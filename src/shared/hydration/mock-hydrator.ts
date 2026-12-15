@@ -21,6 +21,9 @@ import {
   type WordTiming,
 } from "./timeline";
 
+const PAUSE_PUNCT_RE = /^[，。！？；：、,.!?;:]$/;
+const NON_PAUSE_PUNCT_RE = /^[\p{P}\p{S}]$/u;
+
 export function estimateSegmentTiming(
   text: string,
   index: number,
@@ -28,8 +31,9 @@ export function estimateSegmentTiming(
   speechRate: number,
 ): SegmentTimingInput {
   const rate = Math.max(0.5, speechRate);
-  const cjkCharDurationMs = 1000 / (4.2 * rate);
-  const englishWordDurationMs = 1000 / (2.6 * rate);
+  const cjkCharDurationMs = 1000 / (5.0 * rate);
+  const englishWordDurationMs = 1000 / (3.0 * rate);
+  const pausePunctDurationMs = 90 / rate;
 
   const tokens = Array.from(text.matchAll(/[A-Za-z0-9_'-]+|\s+|./gu));
   const weights: Array<{
@@ -45,7 +49,16 @@ export function estimateSegmentTiming(
     const end = start + val.length;
     if (/^\s+$/.test(val)) continue;
     const isAsciiWord = /^[A-Za-z0-9_'-]+$/.test(val);
-    const weightMs = isAsciiWord ? englishWordDurationMs : cjkCharDurationMs;
+    let weightMs: number;
+    if (isAsciiWord) {
+      weightMs = englishWordDurationMs;
+    } else if (PAUSE_PUNCT_RE.test(val)) {
+      weightMs = pausePunctDurationMs;
+    } else if (NON_PAUSE_PUNCT_RE.test(val)) {
+      continue;
+    } else {
+      weightMs = cjkCharDurationMs;
+    }
     weights.push({ text: val, charStart: start, charEnd: end, weightMs });
   }
 

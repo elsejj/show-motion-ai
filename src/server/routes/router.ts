@@ -40,6 +40,15 @@ import {
   handleSemanticValidateDraft,
   handleValidateDraftIR,
 } from "./projects";
+import {
+  handleCreateProjectSummary,
+  handleCreateProjectThumbnail,
+  handleExportProject,
+  handleGetProjectSummary,
+  handleGetProjectThumbnail,
+  handlePatchProjectSummary,
+  handlePatchProjectThumbnail,
+} from "./publish";
 import { serveSafeMediaRequest } from "./static-media";
 import {
   handleListBgm,
@@ -228,6 +237,55 @@ export async function handleApiRequest(
         decodeURIComponent(match[1]!),
         req,
       );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/export$/.exec(pathname);
+    if (match && method === "GET") {
+      return await handleExportProject(
+        ctx,
+        decodeURIComponent(match[1]!),
+        req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/thumbnail$/.exec(pathname);
+    if (match) {
+      const idOrSlug = decodeURIComponent(match[1]!);
+      if (method === "GET") {
+        return await handleGetProjectThumbnail(ctx, idOrSlug, url, req);
+      }
+      if (method === "POST") {
+        return await handleCreateProjectThumbnail(
+          ctx,
+          idOrSlug,
+          url,
+          req,
+          server,
+        );
+      }
+      if (method === "PATCH") {
+        return await handlePatchProjectThumbnail(
+          ctx,
+          idOrSlug,
+          url,
+          req,
+          server,
+        );
+      }
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/summary$/.exec(pathname);
+    if (match) {
+      const idOrSlug = decodeURIComponent(match[1]!);
+      if (method === "GET") {
+        return await handleGetProjectSummary(ctx, idOrSlug, req);
+      }
+      if (method === "POST") {
+        return await handleCreateProjectSummary(ctx, idOrSlug, req);
+      }
+      if (method === "PATCH") {
+        return await handlePatchProjectSummary(ctx, idOrSlug, req);
+      }
     }
 
     match = /^\/api\/projects\/([^/]+)\/generate$/.exec(pathname);

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,8 +9,8 @@ import { RenderService } from "../../src/server/services/render-service";
 import { WorkspaceService } from "../../src/server/services/workspace-service";
 import { createSolidPng, probeImageDimensions } from "../../src/server/utils/image-probe";
 import { mockHydrate } from "../../src/shared/hydration/mock-hydrator";
-import { createDefaultMeta } from "../../src/shared/ir/defaults";
-import type { DraftIR, DraftScene, ThemeId } from "../../src/shared/ir/types";
+import { createDefaultMeta, createDefaultScene } from "../../src/shared/ir/defaults";
+import type { DraftIR, DraftScene, SceneType, ThemeId } from "../../src/shared/ir/types";
 import { validateDraftIR } from "../../src/shared/validator/validate";
 
 function createMaxLengthScenes(): DraftScene[] {
@@ -588,4 +589,89 @@ describe("T4.5 + Wave 2 Visual anti-overflow regression matrix (12 scenes × 3 t
       expect(dims.height).toBe(1080);
     }
   }, 180_000);
+});
+
+describe("checkOverflow=true regression baseline", () => {
+  test("example.json and all 11 scene templates report 0 layoutIssues, while genuine text clipping is detected", async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-overflow-"));
+    cleanups.push(() => rm(tmpDir, { recursive: true, force: true }));
+
+    const config = loadConfig({ WORKSPACE_DIR: tmpDir });
+    const workspace = new WorkspaceService(tmpDir);
+    await workspace.ensureInitialized();
+    const renderService = new RenderService(config, workspace);
+    cleanups.push(() => renderService.dispose());
+
+    const examplePath = path.resolve(
+      import.meta.dir,
+      "../../.agents/skills/show-motion-guide/references/example.json",
+    );
+    const exampleDraft = JSON.parse(await readFile(examplePath, "utf8")) as DraftIR;
+    const exampleRes = await renderService.renderDeckPreview({
+      finalIR: mockHydrate(exampleDraft),
+      frameMode: "end",
+      includeSheet: false,
+      checkLayoutOverflow: true,
+    });
+    expect(exampleRes.layoutIssues).toEqual([]);
+
+    const allTypes: SceneType[] = [
+      "cover",
+      "statement",
+      "steps",
+      "compare",
+      "code",
+      "metrics",
+      "media",
+      "chart",
+      "table",
+      "cards",
+      "timeline",
+    ];
+    const allScenes = allTypes.map((t, idx) => createDefaultScene(t, `s${idx + 1}_${t}`));
+    const mermaidScene = createDefaultScene("media", "s12_mermaid");
+    if (mermaidScene.type === "media") {
+      mermaidScene.assets = [
+        {
+          id: "mmd_1",
+          kind: "mermaid",
+          aspectRatio: "16:9",
+          prompt: "flowchart LR\n  A[自动搭环境写策略] --> B[并发回测验证]\n  B --> C[生成演动视频]",
+        },
+      ];
+      mermaidScene.content.assetId = "mmd_1";
+    }
+    allScenes.push(mermaidScene);
+
+    const allRes = await renderService.renderDeckPreview({
+      finalIR: mockHydrate({
+        schemaVersion: "1.0",
+        meta: createDefaultMeta({ title: "All 11 Templates", theme: "tech-dark" }),
+        scenes: allScenes,
+      }),
+      frameMode: "end",
+      includeSheet: false,
+      checkLayoutOverflow: true,
+    });
+    expect(allRes.layoutIssues).toEqual([]);
+
+    const badScene = createDefaultScene("steps", "s_overflow");
+    if (badScene.type === "steps") {
+      badScene.content.layout = "horizontal";
+      badScene.content.steps[0]!.description =
+        "这是一段故意非常非常长用来测试真实文本被截断时溢出检测器依然能够精准捕获告警的描述文字内容，我们需要足够多的字数让它远远超过四行的限制从而触发真实的多行文本裁剪告警，确保检测门禁对真正的排版溢出保持百分百灵敏且绝不漏报！";
+    }
+    const badRes = await renderService.renderSceneStill({
+      finalIR: mockHydrate({
+        schemaVersion: "1.0",
+        meta: createDefaultMeta({ title: "Intentional Overflow" }),
+        scenes: [badScene],
+      }),
+      sceneIndex: 0,
+      frameMode: "end",
+      checkLayoutOverflow: true,
+    });
+    expect(badRes.layoutIssues?.length).toBeGreaterThan(0);
+    expect(badRes.layoutIssues?.[0]?.kind).toBe("text-clipped");
+  }, 120_000);
 });

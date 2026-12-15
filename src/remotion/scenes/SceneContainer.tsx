@@ -26,6 +26,7 @@ export interface SceneContainerProps {
   glowVariant?: SceneType;
   hideFooter?: boolean;
   topChromeLeft?: React.ReactNode;
+  decorLayer?: React.ReactNode;
   brandKit?: BrandKitConfig;
   children: React.ReactNode;
 }
@@ -72,6 +73,7 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
   glowVariant = "cover",
   hideFooter = false,
   topChromeLeft,
+  decorLayer,
   brandKit,
   children,
 }) => {
@@ -159,39 +161,55 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
         overflow: "hidden",
       }}
     >
-      {/* Background texture */}
-      {patternStyle && (
+      {/* Decorative Background Layer (clipped to viewport so negative offsets never inflate scene-root scroll bounds) */}
+      {(patternStyle || glowSpotlights.length > 0 || decorLayer) && (
         <div
           aria-hidden="true"
+          data-scene-decor="true"
           style={{
             position: "absolute",
             inset: 0,
+            overflow: "hidden",
             pointerEvents: "none",
-            ...patternStyle,
           }}
-        />
-      )}
+        >
+          {/* Background texture */}
+          {patternStyle && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                ...patternStyle,
+              }}
+            />
+          )}
 
-      {/* Ambient radial spotlights matching each template */}
-      {glowSpotlights.map((spot, idx) => (
-        <div
-          key={`${glowVariant}-glow-${idx}`}
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            top: resolveGlowOffset(spot.top, s),
-            right: resolveGlowOffset(spot.right, s),
-            bottom: resolveGlowOffset(spot.bottom, s),
-            left: resolveGlowOffset(spot.left, s),
-            transform: spot.transform,
-            width: s(spot.width),
-            height: s(spot.height),
-            borderRadius: "50%",
-            background: `radial-gradient(circle, ${resolveGlowColor(spot.tone, theme)} 0%, transparent ${spot.stopPercent}%)`,
-            pointerEvents: "none",
-          }}
-        />
-      ))}
+          {/* Ambient radial spotlights matching each template */}
+          {glowSpotlights.map((spot, idx) => (
+            <div
+              key={`${glowVariant}-glow-${idx}`}
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                top: resolveGlowOffset(spot.top, s),
+                right: resolveGlowOffset(spot.right, s),
+                bottom: resolveGlowOffset(spot.bottom, s),
+                left: resolveGlowOffset(spot.left, s),
+                transform: spot.transform,
+                width: s(spot.width),
+                height: s(spot.height),
+                borderRadius: "50%",
+                background: `radial-gradient(circle, ${resolveGlowColor(spot.tone, theme)} 0%, transparent ${spot.stopPercent}%)`,
+                pointerEvents: "none",
+              }}
+            />
+          ))}
+
+          {decorLayer}
+        </div>
+      )}
 
       <div
         style={{

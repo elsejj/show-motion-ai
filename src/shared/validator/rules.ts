@@ -17,7 +17,8 @@ export type ValidationWarningCode =
   | "W_DECK_DURATION_BUDGET"
   | "W_PACING_IMBALANCE"
   | "W_SEMANTIC_COUNT_MISMATCH"
-  | "W_MISSING_REVEAL_CUES";
+  | "W_MISSING_REVEAL_CUES"
+  | "W_PRONUNCIATION_SINGLE_CHAR";
 
 export interface ValidationIssue {
   code: ValidationCode;

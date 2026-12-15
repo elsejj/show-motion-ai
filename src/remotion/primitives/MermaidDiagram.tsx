@@ -103,6 +103,13 @@ function renderMermaidCached(
       securityLevel: "loose",
       theme: theme.mermaidTheme,
       fontFamily: theme.fontBody,
+      flowchart: {
+        htmlLabels: true,
+        wrappingWidth: 320,
+        nodeSpacing: 44,
+        rankSpacing: 52,
+      },
+      themeCSS: ".nodeLabel { text-wrap: balance; }",
       themeVariables: {
         fontSize: "20px",
         primaryColor: theme.bgElevated,
