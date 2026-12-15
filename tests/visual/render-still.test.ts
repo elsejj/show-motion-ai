@@ -393,7 +393,14 @@ describe("T4.5 + Wave 2 Visual anti-overflow regression matrix (12 scenes × 3 t
     await workspace.ensureInitialized();
     const renderService = new RenderService(config, workspace);
 
+    // Seed stale artifacts + outdated fingerprint to verify ensureRemotionBundle clears them.
+    const staleChunkPath = path.join(workspace.remotionBundleDir, "stale-old.bundle.js");
+    await Bun.write(staleChunkPath, "// stale chunk");
+    await Bun.write(path.join(workspace.remotionBundleDir, ".fingerprint"), "stale-fp");
+
     const serveUrl = await renderService.ensureRemotionBundle();
+    expect(await Bun.file(staleChunkPath).exists()).toBe(false);
+    expect(await Bun.file(path.join(workspace.remotionBundleDir, "index.html")).exists()).toBe(true);
     const browser = await openBrowser("chrome");
     cleanups.push(() => browser.close({ silent: true }));
 

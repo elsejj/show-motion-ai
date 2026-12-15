@@ -725,6 +725,10 @@ export class RenderService {
         }
       }
 
+      // Clear stale chunks from previous builds so old code-split assets do not accumulate.
+      await rm(bundleDir, { recursive: true, force: true });
+      await mkdir(bundleDir, { recursive: true });
+
       const outUrl = await bundle({
         entryPoint: resolvePackagePath("src", "remotion", "index.ts"),
         outDir: bundleDir,
