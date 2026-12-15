@@ -620,10 +620,14 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
   );
 
   const useHeroGrid = isHero && !isPortrait && content.points.length >= 4;
-  const effectiveListGap =
-    content.points.length >= 5
-      ? Math.round(s(ptTheme.listGap) * 0.6)
-      : s(ptTheme.listGap);
+  const isDensePoints = content.points.length >= 5;
+  const effectiveListGap = isDensePoints
+    ? Math.round(s(ptTheme.listGap) * 0.6)
+    : s(ptTheme.listGap);
+  const badgeSize = s(isDensePoints ? ptTheme.denseBadgeSize : ptTheme.badgeSize);
+  const rowPaddingY = isDensePoints
+    ? Math.round(s(ptTheme.rowPaddingY) * 0.7)
+    : s(ptTheme.rowPaddingY);
 
   const pointsNode = (
     <div
@@ -655,15 +659,15 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
                 display: "flex",
                 alignItems: "flex-start",
                 gap: s(ptTheme.rowGap),
-                padding: `${s(ptTheme.rowPaddingY)}px ${s(ptTheme.rowPaddingX)}px`,
+                padding: `${rowPaddingY}px ${s(ptTheme.rowPaddingX)}px`,
                 borderRadius: s(ptTheme.rowRadius),
               }}
             >
               <div
                 style={{
                   marginTop: s(ptTheme.badgeMarginTop),
-                  width: s(ptTheme.badgeSize),
-                  height: s(ptTheme.badgeSize),
+                  width: badgeSize,
+                  height: badgeSize,
                   borderRadius: s(ptTheme.badgeRadius),
                   backgroundColor: badgeAccent.bg,
                   border: `1px solid ${badgeAccent.border}`,
@@ -684,7 +688,7 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
                 {pt.title && (
                   <FitText
                     text={pt.title}
-                    baseFontSize={s(ptTheme.titleFontSize)}
+                    baseFontSize={s(isDensePoints ? ptTheme.denseTitleFontSize : ptTheme.titleFontSize)}
                     maxWeightedLength={ptTheme.titleMaxWeightedLength}
                     maxLines={ptTheme.titleMaxLines}
                     fontWeight={700}
@@ -698,7 +702,13 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
                 <FitText
                   text={pt.text}
                   baseFontSize={s(
-                    pt.title ? ptTheme.textFontSizeWithTitle : ptTheme.textFontSizeWithoutTitle,
+                    pt.title
+                      ? isDensePoints
+                        ? ptTheme.denseTextFontSizeWithTitle
+                        : ptTheme.textFontSizeWithTitle
+                      : isDensePoints
+                        ? ptTheme.denseTextFontSizeWithoutTitle
+                        : ptTheme.textFontSizeWithoutTitle,
                   )}
                   maxWeightedLength={ptTheme.textMaxWeightedLength}
                   maxLines={ptTheme.textMaxLines}
@@ -768,7 +778,11 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
           maxLines={snTheme.subtitleMaxLines}
           lineHeight={snTheme.subtitleLineHeight}
           color={theme.textSecondary}
-          style={{ marginBottom: s(snTheme.subtitleMarginBottom) }}
+          style={{
+            marginBottom: isDensePoints
+              ? Math.round(s(snTheme.subtitleMarginBottom) * 0.7)
+              : s(snTheme.subtitleMarginBottom),
+          }}
         />
       )}
 

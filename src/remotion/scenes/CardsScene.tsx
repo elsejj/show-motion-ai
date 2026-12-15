@@ -70,6 +70,7 @@ export const CardsScene: React.FC<CardsSceneProps> = ({
       : 2
     : content.columns ?? (count === 3 || count >= 5 ? 3 : 2);
   const rows = Math.max(1, Math.ceil(count / cols));
+  const isDense = !isPortrait && cols >= 3 && rows >= 2;
 
   return (
     <SceneContainer
@@ -81,7 +82,7 @@ export const CardsScene: React.FC<CardsSceneProps> = ({
       totalScenes={totalScenes}
       deckTitle={deckTitle}
       badgeLabel={content.badge}
-      templateTag="CARDS"
+      templateTag=""
       bgPattern="dots"
       glowVariant="cards"
       brandKit={brandKit}
@@ -109,7 +110,7 @@ export const CardsScene: React.FC<CardsSceneProps> = ({
                   backgroundColor: theme.bgSurface,
                   border: `1px solid ${theme.borderSubtle}`,
                   fontFamily: theme.fontMono,
-                  fontSize: s(16),
+                  fontSize: s(19),
                   color: theme.textSecondary,
                   display: "flex",
                   alignItems: "center",
@@ -144,6 +145,7 @@ export const CardsScene: React.FC<CardsSceneProps> = ({
               theme={theme}
               scale={scale}
               isPortrait={isPortrait}
+              isDense={isDense}
             />
           ))}
         </div>
@@ -159,13 +161,16 @@ const CardWallTile: React.FC<{
   theme: ThemeTokens;
   scale: number;
   isPortrait: boolean;
-}> = ({ card, index, cues, theme, scale, isPortrait }) => {
+  isDense: boolean;
+}> = ({ card, index, cues, theme, scale, isPortrait, isDense }) => {
   const st = theme.sceneTheme.CardsScene.card;
   const s = (val: ResponsiveValue<number>) => scaleThemeValue(val, isPortrait, scale);
   const markProgress = useMarkProgress(card.emphasis, cues);
   const isActive = Boolean(card.highlighted || markProgress > 0.2);
   const tone = resolveToneColors(card.tone, theme);
   const badgeText = card.badge ?? String(index + 1).padStart(2, "0");
+  const cardPadding = isDense ? st.densePadding : st.padding;
+  const cardGap = isDense ? st.denseGap : st.gap;
 
   return (
     <RevealSlot id={card.id} cues={cues} style={{ height: "100%", minHeight: 0 }}>
@@ -178,18 +183,18 @@ const CardWallTile: React.FC<{
           backgroundColor: isActive ? theme.bgElevated : theme.bgSurface,
           border: `1px solid ${isActive ? tone.border : theme.borderSubtle}`,
           borderRadius: s(st.borderRadius),
-          padding: s(st.padding),
+          padding: s(cardPadding),
           boxShadow: isActive
             ? `0 0 ${s(st.highlightGlowBlur)}px ${tone.bg}`
             : st.shadow,
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          gap: s(st.gap),
+          gap: s(cardGap),
           minHeight: 0,
         }}
       >
-        <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: s(st.gap) }}>
+        <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: s(cardGap) }}>
           <div
             style={{
               display: "flex",
@@ -203,7 +208,7 @@ const CardWallTile: React.FC<{
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                padding: `${s(4)}px ${s(10)}px`,
+                padding: `${s(5)}px ${s(12)}px`,
                 borderRadius: s(8),
                 backgroundColor: tone.bg,
                 border: `1px solid ${tone.border}`,
@@ -232,9 +237,10 @@ const CardWallTile: React.FC<{
 
           <FitText
             text={card.title}
-            baseFontSize={s(st.titleFontSize)}
+            baseFontSize={s(isDense ? st.denseTitleFontSize : st.titleFontSize)}
             maxWeightedLength={st.titleMaxWeightedLength}
             maxLines={st.titleMaxLines}
+            lineHeight={1.25}
             fontWeight={700}
             fontFamily={theme.fontDisplay}
             color={theme.textHeading}
@@ -245,7 +251,7 @@ const CardWallTile: React.FC<{
 
           <FitText
             text={card.description}
-            baseFontSize={s(st.descFontSize)}
+            baseFontSize={s(isDense ? st.denseDescFontSize : st.descFontSize)}
             maxWeightedLength={st.descMaxWeightedLength}
             maxLines={st.descMaxLines}
             lineHeight={1.45}
@@ -259,10 +265,10 @@ const CardWallTile: React.FC<{
         {card.metric && (
           <div
             style={{
-              paddingTop: s(10),
+              paddingTop: s(12),
               borderTop: `1px solid ${theme.borderSubtle}`,
               fontFamily: theme.fontMono,
-              fontSize: s(st.metricFontSize),
+              fontSize: s(isDense ? st.denseMetricFontSize : st.metricFontSize),
               fontWeight: 700,
               color: tone.accent,
             }}

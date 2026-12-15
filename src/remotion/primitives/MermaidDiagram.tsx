@@ -104,6 +104,7 @@ function renderMermaidCached(
       theme: theme.mermaidTheme,
       fontFamily: theme.fontBody,
       themeVariables: {
+        fontSize: "20px",
         primaryColor: theme.bgElevated,
         primaryTextColor: theme.textPrimary,
         primaryBorderColor: theme.accentPrimary,

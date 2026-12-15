@@ -83,6 +83,41 @@ describe("SceneTheme integration in ThemeTokens", () => {
     );
     expect(scaleThemeValue(20, false, 0.5)).toBe(10);
   });
+
+  test("CardsScene, StepsScene, and MediaScene expose enlarged and dense typography tokens", () => {
+    const theme = getThemeTokens("tech-dark");
+    const landscape = createSceneMetrics(1920, 1080);
+    const portrait = createSceneMetrics(1080, 1920);
+
+    const cards = theme.sceneTheme.CardsScene.card;
+    expect(landscape.s(cards.titleFontSize)).toBe(36);
+    expect(landscape.s(cards.descFontSize)).toBe(28);
+    expect(landscape.s(cards.metricFontSize)).toBe(23);
+    expect(landscape.s(cards.denseTitleFontSize)).toBe(33);
+    expect(landscape.s(cards.denseDescFontSize)).toBe(25);
+    expect(portrait.s(cards.titleFontSize)).toBe(38);
+    expect(portrait.s(cards.descFontSize)).toBe(29);
+
+    const steps = theme.sceneTheme.StepsScene;
+    expect(landscape.s(steps.horizontal.titleFontSize)).toBe(39);
+    expect(landscape.s(steps.horizontal.descriptionFontSize)).toBe(29);
+    expect(landscape.s(steps.horizontal.denseTitleFontSize)).toBe(33);
+    expect(landscape.s(steps.horizontal.denseDescriptionFontSize)).toBe(25);
+    expect(landscape.s(steps.vertical.titleFontSize)).toBe(38);
+    expect(landscape.s(steps.vertical.descriptionFontSize)).toBe(28);
+    expect(portrait.s(steps.vertical.titleFontSize)).toBe(42);
+    expect(portrait.s(steps.vertical.descriptionFontSize)).toBe(33);
+
+    const media = theme.sceneTheme.MediaScene;
+    expect(landscape.s(media.points.titleFontSize)).toBe(32);
+    expect(landscape.s(media.points.textFontSizeWithTitle)).toBe(26);
+    expect(landscape.s(media.points.denseTitleFontSize)).toBe(27);
+    expect(landscape.s(media.points.denseTextFontSizeWithTitle)).toBe(22);
+    expect(landscape.s(media.splitNarrative.titleFontSize)).toBe(56);
+    expect(landscape.s(media.splitNarrative.subtitleFontSize)).toBe(29);
+    expect(portrait.s(media.points.titleFontSize)).toBe(36);
+    expect(portrait.s(media.points.textFontSizeWithTitle)).toBe(30);
+  });
 });
 
 describe("Brand Kit palette derivation in getThemeTokens", () => {

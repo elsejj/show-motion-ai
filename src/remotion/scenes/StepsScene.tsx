@@ -184,7 +184,7 @@ const StepCard: React.FC<{
 
               <FitText
                 text={step.title}
-                baseFontSize={s(ht.titleFontSize)}
+                baseFontSize={s(denseFive ? ht.denseTitleFontSize : ht.titleFontSize)}
                 maxWeightedLength={ht.titleMaxWeightedLength}
                 maxLines={ht.titleMaxLines}
                 lineHeight={ht.titleLineHeight}
@@ -199,7 +199,7 @@ const StepCard: React.FC<{
               {step.description && (
                 <FitText
                   text={step.description}
-                  baseFontSize={s(ht.descriptionFontSize)}
+                  baseFontSize={s(denseFive ? ht.denseDescriptionFontSize : ht.descriptionFontSize)}
                   maxWeightedLength={ht.descriptionMaxWeightedLength}
                   maxLines={ht.descriptionMaxLines}
                   lineHeight={ht.descriptionLineHeight}
@@ -228,7 +228,7 @@ const StepCard: React.FC<{
                 <span
                   style={{
                     fontFamily: theme.fontMono,
-                    fontSize: s(ht.metricLabelFontSize),
+                    fontSize: s(denseFive ? ht.denseMetricLabelFontSize : ht.metricLabelFontSize),
                     color: isHighlighted ? theme.accentPrimaryLight : theme.textMuted,
                   }}
                 >
@@ -238,7 +238,7 @@ const StepCard: React.FC<{
                   <span
                     style={{
                       fontFamily: theme.fontMono,
-                      fontSize: s(ht.metricValueFontSize),
+                      fontSize: s(denseFive ? ht.denseMetricValueFontSize : ht.metricValueFontSize),
                       fontWeight: 700,
                       color: isHighlighted ? theme.accentPositive : palette.text,
                     }}
@@ -306,6 +306,7 @@ const StepCard: React.FC<{
                   baseFontSize={s(vt.titleFontSize)}
                   maxWeightedLength={vt.titleMaxWeightedLength}
                   maxLines={vt.titleMaxLines}
+                  lineHeight={1.25}
                   fontWeight={vt.titleFontWeight}
                   fontFamily={theme.fontDisplay}
                   color={theme.textHeading}

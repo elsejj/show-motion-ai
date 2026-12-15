@@ -271,11 +271,13 @@ export interface StepsSceneTheme {
     tagFontSize: ResponsiveValue<number>;
     tagLetterSpacing: string;
     titleFontSize: ResponsiveValue<number>;
+    denseTitleFontSize: ResponsiveValue<number>;
     titleMaxWeightedLength: number;
     titleMaxLines: number;
     titleLineHeight: number;
     titleFontWeight: number;
     descriptionFontSize: ResponsiveValue<number>;
+    denseDescriptionFontSize: ResponsiveValue<number>;
     descriptionMaxWeightedLength: number;
     descriptionMaxLines: number;
     descriptionLineHeight: number;
@@ -284,7 +286,9 @@ export interface StepsSceneTheme {
     footerMarginTop: ResponsiveValue<number>;
     footerGap: ResponsiveValue<number>;
     metricLabelFontSize: ResponsiveValue<number>;
+    denseMetricLabelFontSize: ResponsiveValue<number>;
     metricValueFontSize: ResponsiveValue<number>;
+    denseMetricValueFontSize: ResponsiveValue<number>;
   };
   vertical: {
     listGap: ResponsiveValue<number>;
@@ -557,13 +561,17 @@ export interface MediaSceneTheme {
     rowRadius: ResponsiveValue<number>;
     badgeMarginTop: ResponsiveValue<number>;
     badgeSize: ResponsiveValue<number>;
+    denseBadgeSize: ResponsiveValue<number>;
     badgeRadius: ResponsiveValue<number>;
     badgeFontSize: ResponsiveValue<number>;
     titleFontSize: ResponsiveValue<number>;
+    denseTitleFontSize: ResponsiveValue<number>;
     titleMaxWeightedLength: number;
     titleMaxLines: number;
     textFontSizeWithTitle: ResponsiveValue<number>;
+    denseTextFontSizeWithTitle: ResponsiveValue<number>;
     textFontSizeWithoutTitle: ResponsiveValue<number>;
+    denseTextFontSizeWithoutTitle: ResponsiveValue<number>;
     textMaxWeightedLength: number;
     textMaxLines: number;
     textLineHeight: number;
@@ -651,18 +659,23 @@ export interface CardsSceneTheme {
   card: {
     borderRadius: ResponsiveValue<number>;
     padding: ResponsiveValue<number>;
+    densePadding: ResponsiveValue<number>;
     gap: ResponsiveValue<number>;
+    denseGap: ResponsiveValue<number>;
     highlightGlowBlur: ResponsiveValue<number>;
     shadow: string;
     badgeFontSize: ResponsiveValue<number>;
     tagFontSize: ResponsiveValue<number>;
     titleFontSize: ResponsiveValue<number>;
+    denseTitleFontSize: ResponsiveValue<number>;
     titleMaxWeightedLength: number;
     titleMaxLines: number;
     descFontSize: ResponsiveValue<number>;
+    denseDescFontSize: ResponsiveValue<number>;
     descMaxWeightedLength: number;
     descMaxLines: number;
     metricFontSize: ResponsiveValue<number>;
+    denseMetricFontSize: ResponsiveValue<number>;
   };
 }
 
@@ -730,7 +743,7 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
     titleFontSize: { portrait: 52, landscape: 56 },
     titleMaxWeightedLength: 20,
     titleMaxLines: 2,
-    titleLineHeight: 1.15,
+    titleLineHeight: 1.2,
     titleFontWeight: 800,
     subtitleFontSize: { portrait: 28, landscape: 25 },
     subtitleMaxWeightedLength: 42,
@@ -995,12 +1008,12 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         titleFontSize: { portrait: 78, landscape: 88 },
         titleMaxWeightedLength: 20,
         titleMaxLines: 3,
-        titleLineHeight: 1.12,
+        titleLineHeight: 1.2,
         titleFontWeight: 800,
         titleAccentFontSize: { portrait: 72, landscape: 84 },
         titleAccentMaxWeightedLength: 18,
         titleAccentMaxLines: 2,
-        titleAccentLineHeight: 1.14,
+        titleAccentLineHeight: 1.22,
         titleAccentFontWeight: 800,
         titleAccentMarginTop: 4,
         subtitleMarginTop: { portrait: 28, landscape: 30 },
@@ -1087,7 +1100,7 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
     StepsScene: {
       activeBadgeTextColor: isDark ? "#001E2C" : "#FFFFFF",
       summaryPill: {
-        fontSize: { portrait: 20, landscape: 18 },
+        fontSize: { portrait: 22, landscape: 20 },
         paddingY: fromHtmlPx(8),
         paddingX: fromHtmlPx(14),
         borderRadius: fromHtmlPx(8),
@@ -1108,34 +1121,38 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         cardPadding: fromHtmlPx(24),
         cardHighlightGlowBlur: fromHtmlPx(36),
         headerGap: fromHtmlPx(10),
-        headerMarginBottom: fromHtmlPx(20),
+        headerMarginBottom: fromHtmlPx(18),
         badgeSize: fromHtmlPx(50),
         badgePaddingX: fromHtmlPx(12),
         badgeRadius: fromHtmlPx(12),
-        badgeFontSize: 28,
+        badgeFontSize: 31,
         badgeFontWeight: 800,
         badgeHighlightGlowBlur: fromHtmlPx(22),
         badgeShadowBlur: fromHtmlPx(14),
         tagPaddingY: fromHtmlPx(3),
         tagPaddingX: fromHtmlPx(8),
         tagRadius: fromHtmlPx(6),
-        tagFontSize: 16,
+        tagFontSize: 19,
         tagLetterSpacing: "0.1em",
-        titleFontSize: 33,
+        titleFontSize: 39,
+        denseTitleFontSize: 33,
         titleMaxWeightedLength: 16,
         titleMaxLines: 2,
         titleLineHeight: 1.25,
         titleFontWeight: 700,
-        descriptionFontSize: 23,
+        descriptionFontSize: 29,
+        denseDescriptionFontSize: 25,
         descriptionMaxWeightedLength: 32,
         descriptionMaxLines: 4,
-        descriptionLineHeight: 1.55,
-        descriptionMarginTop: fromHtmlPx(12),
+        descriptionLineHeight: 1.48,
+        descriptionMarginTop: fromHtmlPx(14),
         footerPaddingTop: fromHtmlPx(14),
-        footerMarginTop: fromHtmlPx(14),
+        footerMarginTop: fromHtmlPx(12),
         footerGap: fromHtmlPx(8),
-        metricLabelFontSize: 17,
-        metricValueFontSize: 20,
+        metricLabelFontSize: 21,
+        denseMetricLabelFontSize: 18,
+        metricValueFontSize: 25,
+        denseMetricValueFontSize: 21,
       },
       vertical: {
         listGap: { portrait: 22, landscape: 18 },
@@ -1151,26 +1168,26 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         denseBadgeHeight: 50,
         badgePaddingX: 14,
         badgeRadius: fromHtmlPx(11),
-        badgeFontSize: { portrait: 28, landscape: 25 },
+        badgeFontSize: { portrait: 31, landscape: 27 },
         badgeFontWeight: 800,
         badgeHighlightGlowBlur: fromHtmlPx(20),
         badgeShadowBlur: fromHtmlPx(12),
         titleRowGap: fromHtmlPx(10),
-        titleFontSize: { portrait: 38, landscape: 34 },
+        titleFontSize: { portrait: 42, landscape: 38 },
         titleMaxWeightedLength: 16,
         titleMaxLines: 2,
         titleFontWeight: 700,
-        tagFontSize: { portrait: 18, landscape: 16 },
+        tagFontSize: { portrait: 21, landscape: 19 },
         tagLetterSpacing: "0.08em",
-        descriptionFontSize: { portrait: 29, landscape: 25 },
+        descriptionFontSize: { portrait: 33, landscape: 28 },
         descriptionMaxWeightedLength: 32,
         descriptionMaxLines: 2,
         descriptionMarginTop: 6,
         metricBoxPaddingLeft: fromHtmlPx(16),
         metricBoxMinWidth: 150,
-        metricBoxMaxWidth: 320,
-        metricLabelFontSize: 15,
-        metricValueFontSize: 20,
+        metricBoxMaxWidth: 360,
+        metricLabelFontSize: 19,
+        metricValueFontSize: 24,
       },
     },
 
@@ -1376,9 +1393,9 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         degradedRadius: fromHtmlPx(12),
         degradedPadding: fromHtmlPx(28),
         degradedGap: fromHtmlPx(14),
-        degradedLabelFontSize: { portrait: 22, landscape: 18 },
+        degradedLabelFontSize: { portrait: 24, landscape: 20 },
         degradedLabelLetterSpacing: "0.08em",
-        degradedTextFontSize: { portrait: 30, landscape: 26 },
+        degradedTextFontSize: { portrait: 32, landscape: 28 },
         degradedTextMaxWeightedLength: 36,
         degradedTextMaxLines: 4,
         mockRadius: fromHtmlPx(12),
@@ -1386,8 +1403,8 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         mockGap: fromHtmlPx(14),
         mockBadgePaddingY: fromHtmlPx(5),
         mockBadgePaddingX: fromHtmlPx(12),
-        mockBadgeFontSize: { portrait: 22, landscape: 18 },
-        mockPromptFontSize: { portrait: 24, landscape: 20 },
+        mockBadgeFontSize: { portrait: 24, landscape: 20 },
+        mockPromptFontSize: { portrait: 26, landscape: 22 },
         mockPromptLineHeight: 1.5,
         mockPromptMaxLines: 6,
         floatingCaptionOffset: fromHtmlPx(14),
@@ -1400,9 +1417,9 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
           : "rgba(255, 255, 255, 0.92)",
         floatingCaptionInnerGap: fromHtmlPx(10),
         floatingCaptionDotSize: fromHtmlPx(7),
-        floatingCaptionFontSize: { portrait: 22, landscape: 18 },
+        floatingCaptionFontSize: { portrait: 25, landscape: 22 },
         floatingCaptionMaxWeightedLength: 28,
-        floatingCaptionTagFontSize: 16,
+        floatingCaptionTagFontSize: 19,
       },
       points: {
         listGap: { portrait: 18, landscape: 20 },
@@ -1411,36 +1428,40 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
         rowPaddingX: fromHtmlPx(8),
         rowRadius: fromHtmlPx(12),
         badgeMarginTop: fromHtmlPx(3),
-        badgeSize: fromHtmlPx(28),
+        badgeSize: fromHtmlPx(32),
+        denseBadgeSize: fromHtmlPx(26),
         badgeRadius: fromHtmlPx(8),
-        badgeFontSize: { portrait: 20, landscape: 18 },
-        titleFontSize: { portrait: 30, landscape: 25 },
+        badgeFontSize: { portrait: 24, landscape: 22 },
+        titleFontSize: { portrait: 36, landscape: 32 },
+        denseTitleFontSize: { portrait: 31, landscape: 27 },
         titleMaxWeightedLength: 18,
         titleMaxLines: 1,
-        textFontSizeWithTitle: { portrait: 25, landscape: 21 },
-        textFontSizeWithoutTitle: { portrait: 30, landscape: 26 },
+        textFontSizeWithTitle: { portrait: 30, landscape: 26 },
+        denseTextFontSizeWithTitle: { portrait: 26, landscape: 22 },
+        textFontSizeWithoutTitle: { portrait: 34, landscape: 30 },
+        denseTextFontSizeWithoutTitle: { portrait: 29, landscape: 26 },
         textMaxWeightedLength: 26,
         textMaxLines: 3,
-        textLineHeight: 1.55,
+        textLineHeight: 1.48,
         textMarginTopWithTitle: fromHtmlPx(4),
       },
       splitNarrative: {
         headerMarginBottomWithSubtitle: fromHtmlPx(14),
         headerMarginBottomWithoutSubtitle: fromHtmlPx(26),
-        titleFontSize: 52,
+        titleFontSize: 56,
         titleMaxWeightedLength: 20,
         titleMaxLines: 2,
-        titleLineHeight: 1.18,
+        titleLineHeight: 1.22,
         titleFontWeight: 800,
-        titleAccentFontSize: 52,
+        titleAccentFontSize: 56,
         titleAccentMaxWeightedLength: 16,
         titleAccentMaxLines: 1,
-        titleAccentLineHeight: 1.18,
-        subtitleFontSize: 24,
+        titleAccentLineHeight: 1.22,
+        subtitleFontSize: 29,
         subtitleMaxWeightedLength: 48,
         subtitleMaxLines: 3,
-        subtitleLineHeight: 1.55,
-        subtitleMarginBottom: fromHtmlPx(28),
+        subtitleLineHeight: 1.48,
+        subtitleMarginBottom: fromHtmlPx(24),
       },
     },
 
@@ -1509,21 +1530,26 @@ export function createSceneTheme(options: { isDark: boolean }): SceneTheme {
       gridGap: { portrait: 16, landscape: 24 },
       card: {
         borderRadius: fromHtmlPx(16),
-        padding: { portrait: 22, landscape: 26 },
-        gap: { portrait: 10, landscape: 12 },
+        padding: { portrait: 26, landscape: 30 },
+        densePadding: 24,
+        gap: { portrait: 14, landscape: 16 },
+        denseGap: 12,
         highlightGlowBlur: fromHtmlPx(28),
         shadow: isDark
           ? "0 14px 36px rgba(0, 0, 0, 0.28)"
           : "0 10px 28px rgba(15, 23, 42, 0.08)",
-        badgeFontSize: { portrait: 20, landscape: 17 },
-        tagFontSize: { portrait: 18, landscape: 16 },
-        titleFontSize: { portrait: 30, landscape: 28 },
+        badgeFontSize: { portrait: 23, landscape: 21 },
+        tagFontSize: { portrait: 20, landscape: 19 },
+        titleFontSize: { portrait: 38, landscape: 36 },
+        denseTitleFontSize: 33,
         titleMaxWeightedLength: 18,
         titleMaxLines: 2,
-        descFontSize: { portrait: 24, landscape: 21 },
+        descFontSize: { portrait: 29, landscape: 28 },
+        denseDescFontSize: 25,
         descMaxWeightedLength: 42,
         descMaxLines: 3,
-        metricFontSize: { portrait: 20, landscape: 18 },
+        metricFontSize: { portrait: 24, landscape: 23 },
+        denseMetricFontSize: 21,
       },
     },
 

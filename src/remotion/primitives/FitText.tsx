@@ -63,6 +63,12 @@ export const FitText: React.FC<FitTextProps> = ({
         WebkitLineClamp: maxLines,
         WebkitBoxOrient: "vertical",
         overflow: "hidden",
+        ...(lineHeight < 1.32
+          ? {
+              paddingBottom: "0.14em",
+              marginBottom: "-0.14em",
+            }
+          : {}),
       }
     : {};
 
