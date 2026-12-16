@@ -67,6 +67,7 @@ export async function serveSafeMediaRequest(
   workspace: WorkspaceService,
   relPath: string,
   req: Request,
+  options?: { cacheControl?: string },
 ): Promise<Response> {
   let decodedPath: string;
   try {
@@ -92,6 +93,7 @@ export async function serveSafeMediaRequest(
 
   const totalSize = file.size;
   const contentType = guessContentType(absPath, file.type);
+  const cacheControl = options?.cacheControl ?? "no-store";
   const rangeHeader = req.headers.get("range");
 
   if (rangeHeader) {
@@ -118,7 +120,7 @@ export async function serveSafeMediaRequest(
         "Content-Length": String(chunkSize),
         "Content-Range": `bytes ${start}-${end}/${totalSize}`,
         "Accept-Ranges": "bytes",
-        "Cache-Control": "no-store",
+        "Cache-Control": cacheControl,
       },
     });
   }
@@ -129,7 +131,7 @@ export async function serveSafeMediaRequest(
       "Content-Type": contentType,
       "Content-Length": String(totalSize),
       "Accept-Ranges": "bytes",
-      "Cache-Control": "no-store",
+      "Cache-Control": cacheControl,
     },
   });
 }

@@ -1,8 +1,9 @@
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
 import {
+  makeCancelSignal,
   openBrowser,
   renderMedia,
   renderStill,
@@ -18,6 +19,7 @@ import type { BrandKitConfig, FinalIR } from "../../shared/ir/types";
 import type { AppConfig } from "../config";
 import { serveSafeMediaRequest } from "../routes/static-media";
 import { NonRetryableError } from "../utils/errors";
+import { logger } from "../utils/logger";
 import { resolvePackagePath } from "../utils/package-root";
 import { postProcessVideo } from "./ffmpeg-post";
 import {
@@ -660,6 +662,164 @@ async function composeContactSheetWithFfmpeg(input: {
   };
 }
 
+export interface RenderChunkPlan {
+  ranges: Array<[number, number]>;
+  perChunkConcurrency: number;
+}
+
+export function resolveRenderChunkPlan(input: {
+  totalFrames: number;
+  configuredChunks: number;
+  frameConcurrency: number;
+  minFramesPerChunk: number;
+  maxCpus: number;
+}): RenderChunkPlan {
+  const safeCpus = Math.max(1, Math.floor(input.maxCpus));
+  const safeTotal = Math.max(1, Math.floor(input.totalFrames));
+  const safeFrameConc = Math.max(
+    1,
+    Math.min(safeCpus, Math.floor(input.frameConcurrency)),
+  );
+  const safeConfigured = Math.max(1, Math.floor(input.configuredChunks));
+  const safeMinFrames = Math.max(1, Math.floor(input.minFramesPerChunk));
+
+  const maxUsefulChunks = Math.max(1, Math.floor(safeTotal / safeMinFrames));
+  const effectiveChunks = Math.min(safeConfigured, maxUsefulChunks, safeTotal);
+
+  if (effectiveChunks <= 1) {
+    return {
+      ranges: [[0, safeTotal - 1]],
+      perChunkConcurrency: safeFrameConc,
+    };
+  }
+
+  const base = Math.floor(safeTotal / effectiveChunks);
+  const remainder = safeTotal % effectiveChunks;
+  const ranges: Array<[number, number]> = [];
+  let cursor = 0;
+  for (let i = 0; i < effectiveChunks; i++) {
+    const len = base + (i < remainder ? 1 : 0);
+    ranges.push([cursor, cursor + len - 1]);
+    cursor += len;
+  }
+
+  const perChunkConcurrency = Math.max(
+    1,
+    Math.min(safeFrameConc, Math.min(8, Math.floor(safeCpus / effectiveChunks))),
+  );
+
+  return { ranges, perChunkConcurrency };
+}
+
+function escapeFfmpegConcatPath(filePath: string): string {
+  return filePath.replace(/'/g, "'\\''");
+}
+
+async function concatStreamCopyShards(input: {
+  filePaths: string[];
+  outputPath: string;
+  listFilePath: string;
+  codecFlag: "-c:v" | "-c:a";
+}): Promise<void> {
+  const listText = input.filePaths
+    .map((p) => `file '${escapeFfmpegConcatPath(p)}'`)
+    .join("\n");
+  await Bun.write(input.listFilePath, listText);
+
+  const dropOtherStreamFlag = input.codecFlag === "-c:v" ? "-an" : "-vn";
+  const proc = Bun.spawn(
+    [
+      "ffmpeg",
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      input.listFilePath,
+      dropOtherStreamFlag,
+      input.codecFlag,
+      "copy",
+      input.outputPath,
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+
+  const [stderr, exitCode] = await Promise.all([
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(
+      `ffmpeg stream-copy concat (${input.codecFlag}) failed (${exitCode}): ${stderr}`,
+    );
+  }
+}
+
+async function concatVideoAndAudioShards(input: {
+  videoPaths: string[];
+  audioPaths: string[];
+  outputPath: string;
+  workDir: string;
+}): Promise<void> {
+  const videoListPath = path.join(input.workDir, "video-list.txt");
+  const audioListPath = path.join(input.workDir, "audio-list.txt");
+  const videoListText = input.videoPaths
+    .map((p) => `file '${escapeFfmpegConcatPath(p)}'`)
+    .join("\n");
+  const audioListText = input.audioPaths
+    .map((p) => `file '${escapeFfmpegConcatPath(p)}'`)
+    .join("\n");
+
+  await Promise.all([
+    Bun.write(videoListPath, videoListText),
+    Bun.write(audioListPath, audioListText),
+  ]);
+
+  const proc = Bun.spawn(
+    [
+      "ffmpeg",
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      videoListPath,
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      audioListPath,
+      "-map",
+      "0:v",
+      "-map",
+      "1:a",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "320k",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      input.outputPath,
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+
+  const [stderr, exitCode] = await Promise.all([
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`ffmpeg shard concat failed (${exitCode}): ${stderr}`);
+  }
+}
+
 export class RenderService {
   private bundleLock: Promise<string> | null = null;
   private browserLock: Promise<HeadlessBrowser> | null = null;
@@ -709,7 +869,9 @@ export class RenderService {
         const url = new URL(req.url);
         if (url.pathname.startsWith("/api/media/")) {
           const relPath = url.pathname.slice("/api/media/".length);
-          return serveSafeMediaRequest(this.workspace, relPath, req);
+          return serveSafeMediaRequest(this.workspace, relPath, req, {
+            cacheControl: "private, max-age=3600",
+          });
         }
         return new Response("Not found", { status: 404 });
       },
@@ -1608,10 +1770,11 @@ export class RenderService {
   async renderRawVideo(input: {
     finalIR: FinalIR;
     rawMp4Path: string;
+    rawAudioPath?: string;
     allowDegraded?: boolean;
     onProgress?: (progress: number, stageMessage: string) => void;
-  }): Promise<{ rawMp4Path: string }> {
-    const { finalIR, rawMp4Path, allowDegraded, onProgress } = input;
+  }): Promise<{ rawMp4Path: string; rawAudioPath?: string }> {
+    const { finalIR, rawMp4Path, rawAudioPath, allowDegraded, onProgress } = input;
 
     const mockScene = finalIR.scenes.find((s) => s.hydrationState !== "real");
     if (mockScene) {
@@ -1628,6 +1791,9 @@ export class RenderService {
     }
 
     await mkdir(path.dirname(rawMp4Path), { recursive: true });
+    if (rawAudioPath) {
+      await mkdir(path.dirname(rawAudioPath), { recursive: true });
+    }
     onProgress?.(2, "remotion:bundling");
     const serveUrl = await this.ensureRemotionBundle();
 
@@ -1650,28 +1816,161 @@ export class RenderService {
         },
       });
 
-      await renderMedia({
-        composition,
-        serveUrl,
-        codec: "h264",
-        pixelFormat: "yuv420p",
-        audioCodec: "aac",
-        sampleRate: 48000,
-        enforceAudioTrack: true,
-        concurrency: this.config.renderFrameConcurrency,
-        outputLocation: rawMp4Path,
-        overwrite: true,
-        inputProps: {
-          ir: renderIR,
-          previewShowCaptions: false,
-        },
-        onProgress: ({ progress }) => {
-          const mapped = Math.min(85, Math.max(5, Math.round(5 + progress * 80)));
-          onProgress?.(mapped, `remotion:${Math.round(progress * 100)}%`);
-        },
+      const totalFrames = composition.durationInFrames;
+      const chunkPlan = resolveRenderChunkPlan({
+        totalFrames,
+        configuredChunks: this.config.renderChunkCount,
+        frameConcurrency: this.config.renderFrameConcurrency,
+        minFramesPerChunk: this.config.renderMinFramesPerChunk,
+        maxCpus: Math.max(1, os.availableParallelism()),
       });
 
-      return { rawMp4Path };
+      const renderStartMs = Date.now();
+      logger.info("renderRawVideo started", {
+        stage: "render",
+        chunks: chunkPlan.ranges.length,
+        concurrency: chunkPlan.perChunkConcurrency,
+        x264Preset: this.config.renderX264Preset,
+        totalFrames,
+      });
+
+      let concatDurationMs: number | undefined;
+
+      if (chunkPlan.ranges.length <= 1) {
+        await renderMedia({
+          composition,
+          serveUrl,
+          codec: "h264",
+          pixelFormat: "yuv420p",
+          x264Preset: this.config.renderX264Preset,
+          audioCodec: rawAudioPath ? "pcm-16" : "aac",
+          sampleRate: 48000,
+          enforceAudioTrack: true,
+          concurrency: chunkPlan.perChunkConcurrency,
+          outputLocation: rawMp4Path,
+          ...(rawAudioPath ? { separateAudioTo: rawAudioPath } : {}),
+          overwrite: true,
+          inputProps: {
+            ir: renderIR,
+            previewShowCaptions: false,
+          },
+          onProgress: ({ progress }) => {
+            const mapped = Math.min(85, Math.max(5, Math.round(5 + progress * 80)));
+            onProgress?.(mapped, `remotion:${Math.round(progress * 100)}%`);
+          },
+        });
+      } else {
+        const shardsDir = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-shards-"));
+        try {
+          const { cancelSignal, cancel } = makeCancelSignal();
+          const chunkLengths = chunkPlan.ranges.map(([s, e]) => e - s + 1);
+          const chunkProgress = chunkPlan.ranges.map(() => 0);
+          let lastMapped = 5;
+
+          const videoPaths: string[] = [];
+          const audioPaths: string[] = [];
+
+          await Promise.all(
+            chunkPlan.ranges.map(async (range, idx) => {
+              const suffix = String(idx).padStart(3, "0");
+              const chunkMp4Path = path.join(shardsDir, `chunk_${suffix}.mp4`);
+              const chunkWavPath = path.join(shardsDir, `chunk_${suffix}.wav`);
+              videoPaths[idx] = chunkMp4Path;
+              audioPaths[idx] = chunkWavPath;
+
+              try {
+                await renderMedia({
+                  composition,
+                  serveUrl,
+                  codec: "h264",
+                  pixelFormat: "yuv420p",
+                  x264Preset: this.config.renderX264Preset,
+                  audioCodec: "pcm-16",
+                  sampleRate: 48000,
+                  enforceAudioTrack: true,
+                  frameRange: range,
+                  concurrency: chunkPlan.perChunkConcurrency,
+                  outputLocation: chunkMp4Path,
+                  separateAudioTo: chunkWavPath,
+                  overwrite: true,
+                  inputProps: {
+                    ir: renderIR,
+                    previewShowCaptions: false,
+                  },
+                  cancelSignal,
+                  onProgress: ({ progress }) => {
+                    chunkProgress[idx] = progress;
+                    let completedWeighted = 0;
+                    for (let j = 0; j < chunkPlan.ranges.length; j++) {
+                      completedWeighted += chunkProgress[j]! * chunkLengths[j]!;
+                    }
+                    const agg = Math.max(
+                      0,
+                      Math.min(1, completedWeighted / Math.max(1, totalFrames)),
+                    );
+                    const mapped = Math.min(
+                      83,
+                      Math.max(5, Math.round(5 + agg * 78)),
+                    );
+                    if (mapped > lastMapped) {
+                      lastMapped = mapped;
+                      onProgress?.(mapped, `remotion:${Math.round(agg * 100)}%`);
+                    }
+                  },
+                });
+              } catch (err) {
+                cancel();
+                throw err;
+              }
+            }),
+          );
+
+          onProgress?.(84, "remotion:concat");
+          const concatStartMs = Date.now();
+          if (rawAudioPath) {
+            await Promise.all([
+              concatStreamCopyShards({
+                filePaths: videoPaths,
+                outputPath: rawMp4Path,
+                listFilePath: path.join(shardsDir, "video-list.txt"),
+                codecFlag: "-c:v",
+              }),
+              concatStreamCopyShards({
+                filePaths: audioPaths,
+                outputPath: rawAudioPath,
+                listFilePath: path.join(shardsDir, "audio-list.txt"),
+                codecFlag: "-c:a",
+              }),
+            ]);
+          } else {
+            await concatVideoAndAudioShards({
+              videoPaths,
+              audioPaths,
+              outputPath: rawMp4Path,
+              workDir: shardsDir,
+            });
+          }
+          concatDurationMs = Date.now() - concatStartMs;
+          onProgress?.(85, "remotion:100%");
+        } finally {
+          await rm(shardsDir, { recursive: true, force: true }).catch(
+            () => undefined,
+          );
+        }
+      }
+
+      logger.info("renderRawVideo completed", {
+        stage: "render",
+        chunks: chunkPlan.ranges.length,
+        concurrency: chunkPlan.perChunkConcurrency,
+        x264Preset: this.config.renderX264Preset,
+        totalFrames,
+        durationMs: Date.now() - renderStartMs,
+        ...(concatDurationMs !== undefined ? { concatDurationMs } : {}),
+        ...(rawAudioPath ? { separateRawAudio: true } : {}),
+      });
+
+      return rawAudioPath ? { rawMp4Path, rawAudioPath } : { rawMp4Path };
     } finally {
       loopbackServer.stop(true);
     }
@@ -1715,21 +2014,35 @@ export class RenderService {
         ? input.outputMp4Path.replace(/\.mp4$/i, "") + ".srt"
         : versionedPaths.outputSrt);
 
+    const rawId = crypto.randomUUID();
     const rawMp4Path = path.join(
       path.dirname(outputMp4Path),
-      `.raw.${crypto.randomUUID()}.mp4`,
+      `.raw.${rawId}.mp4`,
+    );
+    const rawAudioPath = path.join(
+      path.dirname(outputMp4Path),
+      `.raw.${rawId}.wav`,
     );
 
-    await this.renderRawVideo({
-      finalIR: input.finalIR,
-      rawMp4Path,
-      allowDegraded: input.allowDegraded,
-      onProgress: input.onProgress,
-    });
+    let raw: { rawMp4Path: string; rawAudioPath?: string };
+    try {
+      raw = await this.renderRawVideo({
+        finalIR: input.finalIR,
+        rawMp4Path,
+        rawAudioPath,
+        allowDegraded: input.allowDegraded,
+        onProgress: input.onProgress,
+      });
+    } catch (err) {
+      await rm(rawMp4Path, { force: true }).catch(() => undefined);
+      await rm(rawAudioPath, { force: true }).catch(() => undefined);
+      throw err;
+    }
 
     const post = await postProcessVideo({
       finalIR: input.finalIR,
-      rawMp4Path,
+      rawMp4Path: raw.rawMp4Path,
+      rawAudioPath: raw.rawAudioPath,
       outputMp4Path,
       outputSrtPath,
       workspace: this.workspace,

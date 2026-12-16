@@ -167,6 +167,7 @@ export async function resolveBgmFilePath(
 export interface PostProcessInput {
   finalIR: FinalIR;
   rawMp4Path: string;
+  rawAudioPath?: string;
   outputMp4Path: string;
   outputSrtPath: string;
   workspace: WorkspaceService;
@@ -180,6 +181,7 @@ export async function postProcessVideo(
   const {
     finalIR,
     rawMp4Path,
+    rawAudioPath,
     outputMp4Path,
     outputSrtPath,
     workspace,
@@ -199,9 +201,14 @@ export async function postProcessVideo(
     onProgress?.(88, "ffmpeg:mixing");
 
     const rawInfo = await probeMediaInfo(rawMp4Path);
+    const audioInfo = rawAudioPath
+      ? await probeMediaInfo(rawAudioPath)
+      : undefined;
+    const hasAudio = rawAudioPath ? Boolean(audioInfo?.hasAudio) : rawInfo.hasAudio;
     const durationSec = Math.max(
       0.5,
       rawInfo.durationSec ||
+        audioInfo?.durationSec ||
         finalIR.meta.totalDurationInFrames / Math.max(1, finalIR.meta.fps),
     );
 
@@ -212,7 +219,7 @@ export async function postProcessVideo(
     );
 
     let ffmpegArgs: string[];
-    if (bgmPath && rawInfo.hasAudio) {
+    if (bgmPath && hasAudio) {
       const bgmVolDb = Math.max(
         -36,
         Math.min(-6, finalIR.meta.bgmVolumeDb ?? -18),
@@ -221,9 +228,12 @@ export async function postProcessVideo(
       const fadeOut = Math.min(2.0, durationSec / 2);
       const fadeOutStart = Math.max(0, durationSec - fadeOut);
 
+      const voiceInputIdx = rawAudioPath ? 1 : 0;
+      const bgmInputIdx = rawAudioPath ? 2 : 1;
+
       const filterComplex = [
-        "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice_sc][voice_mix]",
-        `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS,volume=${bgmVolDb}dB,afade=t=in:st=0:d=${fadeIn.toFixed(3)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}[bgm_pre]`,
+        `[${voiceInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice_sc][voice_mix]`,
+        `[${bgmInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS,volume=${bgmVolDb}dB,afade=t=in:st=0:d=${fadeIn.toFixed(3)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}[bgm_pre]`,
         "[bgm_pre][voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=450[bgm_ducked]",
         "[voice_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
       ].join(";");
@@ -233,6 +243,7 @@ export async function postProcessVideo(
         "-y",
         "-i",
         rawMp4Path,
+        ...(rawAudioPath ? ["-i", rawAudioPath] : []),
         "-stream_loop",
         "-1",
         "-i",
@@ -257,28 +268,58 @@ export async function postProcessVideo(
         "+faststart",
         tmpFinalMp4,
       ];
-    } else if (rawInfo.hasAudio) {
-      ffmpegArgs = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        rawMp4Path,
-        "-af",
-        "aformat=sample_rates=48000:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-ar",
-        "48000",
-        "-ac",
-        "2",
-        "-movflags",
-        "+faststart",
-        tmpFinalMp4,
-      ];
+    } else if (hasAudio) {
+      if (rawAudioPath) {
+        ffmpegArgs = [
+          "ffmpeg",
+          "-y",
+          "-i",
+          rawMp4Path,
+          "-i",
+          rawAudioPath,
+          "-filter_complex",
+          "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
+          "-map",
+          "0:v",
+          "-map",
+          "[aout]",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          tmpFinalMp4,
+        ];
+      } else {
+        ffmpegArgs = [
+          "ffmpeg",
+          "-y",
+          "-i",
+          rawMp4Path,
+          "-af",
+          "aformat=sample_rates=48000:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          tmpFinalMp4,
+        ];
+      }
     } else {
       ffmpegArgs = [
         "ffmpeg",
@@ -316,10 +357,13 @@ export async function postProcessVideo(
     return {
       outputMp4Path,
       outputSrtPath,
-      usedBgm: Boolean(bgmPath && rawInfo.hasAudio),
+      usedBgm: Boolean(bgmPath && hasAudio),
     };
   } finally {
     await rm(tmpFinalMp4, { force: true }).catch(() => undefined);
     await rm(rawMp4Path, { force: true }).catch(() => undefined);
+    if (rawAudioPath) {
+      await rm(rawAudioPath, { force: true }).catch(() => undefined);
+    }
   }
 }

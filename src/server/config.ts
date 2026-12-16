@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_PORT = 23230;
@@ -11,6 +12,40 @@ export type ImageProviderName =
   | "openai-compatible"
   | "dashscope-wanx"
   | "mock";
+
+export const X264_PRESETS = [
+  "ultrafast",
+  "superfast",
+  "veryfast",
+  "faster",
+  "fast",
+  "medium",
+  "slow",
+  "slower",
+  "veryslow",
+  "placebo",
+] as const;
+export type X264Preset = (typeof X264_PRESETS)[number];
+
+export function computeDefaultRenderFrameConcurrency(
+  cpuCount = os.availableParallelism(),
+): number {
+  const safeCpus = Math.max(1, Math.floor(cpuCount));
+  return Math.max(
+    1,
+    Math.min(safeCpus, Math.min(12, Math.max(2, Math.floor(safeCpus / 2)))),
+  );
+}
+
+export function computeDefaultRenderChunkCount(
+  cpuCount = os.availableParallelism(),
+): number {
+  const safeCpus = Math.max(1, Math.floor(cpuCount));
+  if (safeCpus < 8) return 1;
+  if (safeCpus < 16) return 2;
+  if (safeCpus < 24) return 3;
+  return 4;
+}
 
 export interface AppConfig {
   port: number;
@@ -44,6 +79,9 @@ export interface AppConfig {
   ioWorkerConcurrency: number;
   renderWorkerConcurrency: number;
   renderFrameConcurrency: number;
+  renderX264Preset: X264Preset;
+  renderChunkCount: number;
+  renderMinFramesPerChunk: number;
 }
 
 function parseIntWithDefault(raw: string | undefined, fallback: number): number {
@@ -73,6 +111,7 @@ function parseEnum<T extends string>(
 export function loadConfig(
   env: Record<string, string | undefined> = process.env,
 ): AppConfig {
+  const maxCpus = Math.max(1, os.availableParallelism());
   return {
     port: parseIntWithDefault(env.PORT, DEFAULT_PORT),
     workspaceDir: path.resolve(env.WORKSPACE_DIR?.trim() || "./workspace"),
@@ -125,7 +164,29 @@ export function loadConfig(
 
     ioWorkerConcurrency: parseIntWithDefault(env.IO_WORKER_CONCURRENCY, 3),
     renderWorkerConcurrency: parseIntWithDefault(env.RENDER_WORKER_CONCURRENCY, 1),
-    renderFrameConcurrency: parseIntWithDefault(env.RENDER_FRAME_CONCURRENCY, 2),
+    renderFrameConcurrency: Math.min(
+      maxCpus,
+      parseIntWithDefault(
+        env.RENDER_FRAME_CONCURRENCY,
+        computeDefaultRenderFrameConcurrency(maxCpus),
+      ),
+    ),
+    renderX264Preset: parseEnum(
+      env.RENDER_X264_PRESET,
+      X264_PRESETS,
+      "faster",
+    ),
+    renderChunkCount: Math.min(
+      Math.min(8, maxCpus),
+      parseIntWithDefault(
+        env.RENDER_CHUNK_COUNT,
+        computeDefaultRenderChunkCount(maxCpus),
+      ),
+    ),
+    renderMinFramesPerChunk: parseIntWithDefault(
+      env.RENDER_MIN_FRAMES_PER_CHUNK,
+      300,
+    ),
   };
 }
 
