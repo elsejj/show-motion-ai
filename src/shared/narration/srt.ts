@@ -39,8 +39,9 @@ export function generateSRT(finalIR: FinalIR): string {
         endMs = startMs + 1;
       }
 
+      const line = cap.speakerName ? `${cap.speakerName}：${text}` : text;
       blocks.push(
-        `${cueIndex}\n${formatSrtTimestamp(startMs)} --> ${formatSrtTimestamp(endMs)}\n${text}`,
+        `${cueIndex}\n${formatSrtTimestamp(startMs)} --> ${formatSrtTimestamp(endMs)}\n${line}`,
       );
       cueIndex += 1;
       prevEndMs = endMs;

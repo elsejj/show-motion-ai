@@ -1,6 +1,7 @@
 import type { DraftIR, FinalScene } from "../ir/types";
 import { parseNarration } from "../narration/parser";
 import { weightedLength } from "../validator/rules";
+import { resolveEffectiveSegmentVoice } from "./canonical-hash";
 import { estimateSegmentTiming, mockHydrate } from "./mock-hydrator";
 import { computeTailPaddingFrames } from "./timeline";
 
@@ -137,7 +138,8 @@ export function estimateDeckMetrics(
         seg.text,
         seg.index,
         seg.pauseAfterMs,
-        draftScene.speechRate ?? speechRate,
+        resolveEffectiveSegmentVoice(draftIR.meta, draftScene, seg.speakerId)
+          .speechRate,
       ),
     );
     const rawSpeechSum = segTimings.reduce((acc, s) => acc + s.durationMs, 0);

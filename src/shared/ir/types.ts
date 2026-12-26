@@ -86,6 +86,14 @@ export interface BrandKitPreset {
   updatedAt: number;
 }
 
+export interface SpeakerVoiceConfig {
+  voice: string;
+  name?: string;
+  speechRate?: number;
+  voiceInstructions?: string[];
+  accentColor?: string;
+}
+
 export interface ProjectMeta {
   title: string;
   theme: ThemeId;
@@ -94,6 +102,7 @@ export interface ProjectMeta {
   height: number;
   language: "zh-CN" | "en-US" | "mixed" | string;
   voice: string;
+  voices?: Record<string, SpeakerVoiceConfig>;
   speechRate?: number;
   voiceInstructions?: string[];
   pronunciationDict?: string[];
@@ -521,6 +530,8 @@ export interface DraftSceneBase {
   voice?: string;
   speechRate?: number;
   voiceInstructions?: string[];
+  bgmTrack?: string;
+  bgmVolumeDb?: number;
   holdAfterMs?: number;
   minDurationMs?: number;
   targetDurationMs?: number;
@@ -619,6 +630,8 @@ export interface CaptionSegment {
   text: string;
   startFrame: number;
   endFrame: number;
+  speakerId?: string;
+  speakerName?: string;
 }
 
 export interface VisualCue {

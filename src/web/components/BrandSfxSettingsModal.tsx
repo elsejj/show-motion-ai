@@ -1,4 +1,4 @@
-import { BookmarkPlus, Check, ImagePlus, RotateCcw, Trash2, Volume2 } from "lucide-react";
+import { BookmarkPlus, Check, ImagePlus, Plus, RotateCcw, Trash2, Users, Volume2 } from "lucide-react";
 import React, { useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -10,11 +10,13 @@ import type {
   BrandLogoPosition,
   FinanceColorScheme,
   ProjectMeta,
+  SpeakerVoiceConfig,
 } from "../../shared/ir/types";
 import { getThemeTokens, parseHexColor } from "../../shared/theme/tokens";
 import { api } from "../lib/api";
 import { useWorkbenchStore } from "../store/workbench-store";
 import { NativeModal } from "./NativeModal";
+import { VoiceSelect } from "./VoiceSelect";
 
 export interface BrandSfxSettingsModalProps {
   open: boolean;
@@ -767,6 +769,153 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
           <p className="text-[11px] text-muted-foreground">
             应用模板或新建项目时会将配色、Logo、字体预设与风格前缀深拷贝固化至项目快照；后续修改团队模板不会影响历史项目导出结果。
           </p>
+        </section>
+
+        {/* Section: Multi-Speaker Podcast Voices */}
+        <section className="space-y-2.5 rounded-lg border border-border bg-background/40 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-foreground">
+              <Users className="h-3.5 w-3.5 text-sky-400" />
+              <span>多角色播客音色池 (meta.voices)</span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const existing = meta.voices ?? {};
+                const nextIdx = Object.keys(existing).length + 1;
+                const candidate =
+                  !existing.host
+                    ? "host"
+                    : !existing.guest
+                      ? "guest"
+                      : `speaker_${nextIdx}`;
+                const nextVoices: Record<string, SpeakerVoiceConfig> = {
+                  ...existing,
+                  [candidate]: {
+                    voice: meta.voice,
+                    name: candidate === "host" ? "主理人" : candidate === "guest" ? "嘉宾" : `角色${nextIdx}`,
+                    accentColor: candidate === "host" ? "#38BDF8" : "#F59E0B",
+                  },
+                };
+                onUpdateMeta({ voices: nextVoices });
+              }}
+              className="h-7 gap-1 px-2 text-[11px]"
+            >
+              <Plus className="h-3 w-3" />
+              <span>添加角色</span>
+            </Button>
+          </div>
+
+          {!meta.voices || Object.keys(meta.voices).length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              未配置多角色音色池；添加后即可在旁白中使用{" "}
+              <code className="font-mono text-sky-300">[say:host]</code> /{" "}
+              <code className="font-mono text-amber-300">[say:guest]</code> 实现双人播客对话。
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {Object.entries(meta.voices).map(([speakerId, cfg]) => (
+                <div
+                  key={speakerId}
+                  className="space-y-1.5 rounded border border-border/70 bg-background/60 p-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-sky-300">
+                      [say:{speakerId}]
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        aria-label={`角色 ${speakerId} 字幕角标颜色`}
+                        value={parseHexColor(cfg.accentColor)?.hex ?? "#38BDF8"}
+                        onChange={(e) =>
+                          onUpdateMeta({
+                            voices: {
+                              ...meta.voices,
+                              [speakerId]: {
+                                ...cfg,
+                                accentColor: e.target.value.toUpperCase(),
+                              },
+                            },
+                          })
+                        }
+                        className="h-6 w-7 cursor-pointer rounded border border-input bg-transparent p-0.5"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`删除角色 ${speakerId}`}
+                        onClick={() => {
+                          const next = { ...meta.voices };
+                          delete next[speakerId];
+                          onUpdateMeta({
+                            voices: Object.keys(next).length > 0 ? next : undefined,
+                          });
+                        }}
+                        className="text-rose-400 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Input
+                      aria-label={`角色 ${speakerId} 显示名`}
+                      value={cfg.name ?? ""}
+                      onChange={(e) =>
+                        onUpdateMeta({
+                          voices: {
+                            ...meta.voices,
+                            [speakerId]: {
+                              ...cfg,
+                              name: e.target.value || undefined,
+                            },
+                          },
+                        })
+                      }
+                      placeholder="显示名称（如 主理人）"
+                      className="h-7 text-[11px]"
+                    />
+                    <VoiceSelect
+                      value={cfg.voice}
+                      onChange={(voice) =>
+                        onUpdateMeta({
+                          voices: {
+                            ...meta.voices,
+                            [speakerId]: { ...cfg, voice },
+                          },
+                        })
+                      }
+                      ariaLabel={`角色 ${speakerId} TTS 音色`}
+                      className="h-7 text-[11px]"
+                    />
+                  </div>
+                  <Input
+                    aria-label={`角色 ${speakerId} 语气指令`}
+                    value={(cfg.voiceInstructions ?? []).join(", ")}
+                    onChange={(e) => {
+                      const list = e.target.value
+                        .split(/[,，\n]+/)
+                        .map((s) => s.trim())
+                        .filter((s) => s.length > 0);
+                      onUpdateMeta({
+                        voices: {
+                          ...meta.voices,
+                          [speakerId]: {
+                            ...cfg,
+                            voiceInstructions: list.length > 0 ? list : undefined,
+                          },
+                        },
+                      });
+                    }}
+                    placeholder="专属语气指令（逗号分隔，可选）"
+                    className="h-7 text-[11px]"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <div className="flex items-center justify-between pt-1">

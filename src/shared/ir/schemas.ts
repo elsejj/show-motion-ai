@@ -22,6 +22,7 @@ import type {
   MetricsContent,
   ProjectMeta,
   RegionZoom,
+  SpeakerVoiceConfig,
   StatementContent,
   StepsContent,
   TableColumn,
@@ -149,6 +150,15 @@ export const brandKitPresetSchema: z.ZodType<BrandKitPreset> = z.strictObject({
   updatedAt: z.number().int().nonnegative(),
 });
 
+export const speakerVoiceConfigSchema: z.ZodType<SpeakerVoiceConfig> =
+  z.strictObject({
+    voice: z.string().min(1),
+    name: z.string().min(1).max(20).optional(),
+    speechRate: z.number().min(0.8).max(1.3).optional(),
+    voiceInstructions: z.array(z.string().min(1)).optional(),
+    accentColor: hexColorSchema.optional(),
+  });
+
 export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
   title: z.string().min(1),
   theme: themeIdSchema,
@@ -157,6 +167,7 @@ export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
   height: z.number().int().min(320).max(3840),
   language: z.string().min(1),
   voice: z.string().min(1),
+  voices: z.record(z.string(), speakerVoiceConfigSchema).optional(),
   speechRate: z.number().min(0.8).max(1.3).optional(),
   voiceInstructions: z.array(z.string().min(1)).optional(),
   pronunciationDict: z.array(z.string().min(1)).optional(),
@@ -600,6 +611,8 @@ const draftSceneBaseShape = {
   voice: z.string().min(1).optional(),
   speechRate: z.number().min(0.8).max(1.3).optional(),
   voiceInstructions: z.array(z.string().min(1)).optional(),
+  bgmTrack: z.string().min(1).optional(),
+  bgmVolumeDb: z.number().min(-36).max(-6).optional(),
   holdAfterMs: z.number().int().min(0).max(15000).optional(),
   minDurationMs: z.number().int().min(500).max(30000).optional(),
   targetDurationMs: z.number().int().min(500).max(60000).optional(),
@@ -688,6 +701,8 @@ export const captionSegmentSchema = z.strictObject({
   text: z.string(),
   startFrame: z.number().int().min(0),
   endFrame: z.number().int().min(1),
+  speakerId: idSchema.optional(),
+  speakerName: z.string().min(1).optional(),
 });
 
 export const visualCueSchema = z.strictObject({
@@ -796,6 +811,7 @@ export const finalMetaSchema = z.strictObject({
   height: z.number().int().min(320).max(3840),
   language: z.string().min(1),
   voice: z.string().min(1),
+  voices: z.record(z.string(), speakerVoiceConfigSchema).optional(),
   speechRate: z.number().min(0.8).max(1.3).optional(),
   voiceInstructions: z.array(z.string().min(1)).optional(),
   pronunciationDict: z.array(z.string().min(1)).optional(),

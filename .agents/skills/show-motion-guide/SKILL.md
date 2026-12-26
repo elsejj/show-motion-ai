@@ -46,10 +46,11 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 | `height` | integer `320..3840` | Yes | `1080` (16:9) or `1920` (9:16) |
 | `language` | `"zh"` \| `"en"` \| `"mixed"` | Yes | TTS language code (`"zh"` for Chinese, `"en"` for English, `"mixed"` for auto) |
 | `voice` | `string` (min 1) | Yes | Default: `"multi_male_taocheng_v3_uranus_bigtts"` (see `references/examples.md`) |
+| `voices` | `Record<speakerId, SpeakerVoiceConfig>` | No | Multi-speaker podcast voice map (`{ voice, name?, speechRate?, voiceInstructions?, accentColor? }`) referenced via `[say:<speakerId>]` |
 | `speechRate` | number `0.8..1.3` | No | Default `1.0` |
 | `voiceInstructions` | `string[]` | No | Style instructions passed to TTS 3.0 (e.g. `["专业沉稳"]`) |
 | `pronunciationDict` | `string[]` | No | Entries formatted `"词组/注音"` (e.g. `["重新/(chong2)新", "调参/(tiao2)参"]`; avoid single-char global overrides which trigger `W_PRONUNCIATION_SINGLE_CHAR` and may mispronounce homographs; applies to Doubao 3.0 TTS) |
-| `bgmTrack` | `string` | No | `"ambient-tech.mp3"` or omit for no BGM |
+| `bgmTrack` | `string` | No | `"ambient-tech.mp3"`, `"tense-pulse.mp3"`, `"epic-rise.mp3"`, `"Ravel-Bolero.mp3"`, or omit for no BGM |
 | `bgmVolumeDb` | number `-36..-6` | No | Default `-18` |
 | `sfxEnabled` | `boolean` | No | Enable/disable UI reveal & transition SFX (default `true`) |
 | `sfxVolumeDb` | number `-36..-6` | No | SFX gain in dB (default `-20`) |
@@ -75,9 +76,10 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
    - `[show:<id>]` — reveals an element when the speaker reaches that word.
    - `[mark:<id>]` — triggers an emphasis animation (`highlight`, `underline`, `circle`, `zoom`).
    - `[pause:<ms>ms]` — inserts silence; `<ms>` MUST be an integer in **`100..3000`**.
+   - `[say:<speakerId>]` — switches podcast speaker mid-scene (references keys declared in `meta.voices`; automatically inserts a natural `180ms` turn pause when switching speakers).
 2. **Spoken text pace (`E_NARRATION_PACE`)**:
-   - Default rule: after stripping all tags, clean spoken text weighted length MUST be in **`[15, 160]`** (deep-dive `media`, `chart`, and `table` scenes allow up to **`240`**).
-   - **Keynote short-phrase / silent-hold bypass**: if the scene specifies explicit timing (`minDurationMs >= 500`, `holdAfterMs > 0`, or `[pause:>=500ms]`), short spoken lines (`< 15`, or even `0` spoken chars with cue/pause tags) are valid (max `160`, or `240` for `media`/`chart`/`table`, still applies).
+   - Default rule: after stripping all tags, clean spoken text weighted length MUST be in **`[15, 160]`** (deep-dive `media`, `chart`, and `table` scenes allow up to **`240`**; multi-speaker dialogue scenes with `>= 2` speakers allow up to **`300`**).
+   - **Keynote short-phrase / silent-hold bypass**: if the scene specifies explicit timing (`minDurationMs >= 500`, `holdAfterMs > 0`, or `[pause:>=500ms]`), short spoken lines (`< 15`, or even `0` spoken chars with cue/pause tags) are valid (max `160` / `240` / `300` still applies).
 3. **Strict show vs. mark separation (`E_REF_INTEGRITY`)**:
    - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `code.points[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`, `cards.cards[].id`, `timeline.milestones[].id`.
    - For `steps`, `cards`, `timeline`, and `metrics` scenes with `>= 3` items, omitting all `[show:...]` cues triggers `W_MISSING_REVEAL_CUES` (all cards appear on frame 0).
@@ -96,6 +98,8 @@ Every scene shares common top-level fields:
 - `voice?`: optional per-scene TTS voice override
 - `speechRate?`: number `0.8..1.3` (optional per-scene speech rate override)
 - `voiceInstructions?`: `string[]` (optional per-scene TTS style instructions override)
+- `bgmTrack?`: `string` (optional per-scene/per-act BGM switch; inherits previous scene when omitted; `"none"` explicitly mutes; consecutive acts crossfade automatically in FFmpeg)
+- `bgmVolumeDb?`: number `-36..-6` (optional per-scene BGM volume override)
 - `holdAfterMs?`: integer `0..15000` (extra silent visual hold after speech ends)
 - `minDurationMs?`: integer `500..30000` (minimum total scene duration in milliseconds)
 - `targetDurationMs?`: integer `500..60000` (soft target scene duration budget in ms)

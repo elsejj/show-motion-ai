@@ -144,3 +144,88 @@ export function decodeWavToPcm16(wavBytes: Uint8Array): {
 
   throw new Error("WAV missing data chunk");
 }
+
+export function normalizePcm16Rms(
+  pcmBytes: Uint8Array,
+  targetRmsDbfs = -18,
+  peakLimitDbfs = -1,
+): Uint8Array {
+  const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+  if (sampleCount === 0) return pcmBytes;
+
+  const view = new DataView(
+    pcmBytes.buffer,
+    pcmBytes.byteOffset,
+    pcmBytes.byteLength,
+  );
+  let sumSq = 0;
+  let peak = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const s = view.getInt16(i * 2, true) / 32768;
+    sumSq += s * s;
+    const abs = Math.abs(s);
+    if (abs > peak) peak = abs;
+  }
+
+  const rms = Math.sqrt(sumSq / sampleCount);
+  if (rms < 1e-4) {
+    return pcmBytes;
+  }
+
+  const targetRms = Math.pow(10, targetRmsDbfs / 20);
+  const peakLimit = Math.pow(10, peakLimitDbfs / 20);
+  const gain = Math.min(targetRms / rms, peakLimit / Math.max(peak, 1e-6));
+
+  if (Math.abs(gain - 1) < 0.02) {
+    return pcmBytes;
+  }
+
+  const out = new Uint8Array(pcmBytes.byteLength);
+  const outView = new DataView(out.buffer);
+  for (let i = 0; i < sampleCount; i++) {
+    const scaled = (view.getInt16(i * 2, true) / 32768) * gain;
+    const clamped = Math.max(-1, Math.min(1, scaled));
+    outView.setInt16(i * 2, Math.round(clamped * 32767), true);
+  }
+  return out;
+}
+
+export function resamplePcm16Mono(
+  pcmBytes: Uint8Array,
+  fromRate: number,
+  toRate: number,
+): Uint8Array {
+  if (
+    !Number.isFinite(fromRate) ||
+    !Number.isFinite(toRate) ||
+    fromRate <= 0 ||
+    toRate <= 0 ||
+    fromRate === toRate ||
+    pcmBytes.byteLength < 4
+  ) {
+    return pcmBytes;
+  }
+
+  const srcSamples = Math.floor(pcmBytes.byteLength / 2);
+  const dstSamples = Math.max(1, Math.round((srcSamples * toRate) / fromRate));
+  const srcView = new DataView(
+    pcmBytes.buffer,
+    pcmBytes.byteOffset,
+    pcmBytes.byteLength,
+  );
+  const out = new Uint8Array(dstSamples * 2);
+  const outView = new DataView(out.buffer);
+  const ratio = fromRate / toRate;
+
+  for (let i = 0; i < dstSamples; i++) {
+    const srcPos = i * ratio;
+    const idx0 = Math.min(srcSamples - 1, Math.floor(srcPos));
+    const idx1 = Math.min(srcSamples - 1, idx0 + 1);
+    const frac = srcPos - idx0;
+    const s0 = srcView.getInt16(idx0 * 2, true);
+    const s1 = srcView.getInt16(idx1 * 2, true);
+    const val = Math.max(-32768, Math.min(32767, Math.round(s0 + (s1 - s0) * frac)));
+    outView.setInt16(i * 2, val, true);
+  }
+  return out;
+}

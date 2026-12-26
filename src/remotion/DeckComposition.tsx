@@ -453,6 +453,7 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                 {showCaptions && (
                   <CaptionOverlay
                     captions={scene.audio.captions}
+                    voices={ir.meta.voices}
                     theme={theme}
                     width={ir.meta.width}
                     height={ir.meta.height}

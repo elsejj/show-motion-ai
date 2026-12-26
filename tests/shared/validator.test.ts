@@ -1284,4 +1284,53 @@ describe("validator gate error rules", () => {
       validateScene(badChapter).issues.some((i) => i.fieldPath.endsWith(".chapter")),
     ).toBe(true);
   });
+
+  test("Wave 3: multi-speaker meta.voices, [say:speakerId], 300-char dialogue budget, and per-scene bgmTrack", () => {
+    const dialogueText =
+      "[say:host]" +
+      "这是一段主理人展开核心数据和结构逻辑的长篇分析内容。".repeat(4) +
+      "[say:guest]" +
+      "作为听众我非常想追问这背后的关键机制与风险边界是什么？".repeat(4);
+
+    const validDeck = createSampleDeckDraftIR({
+      title: "Podcast Dialogue Deck",
+      voices: {
+        host: { voice: "male_host_v3", name: "主理人", accentColor: "#38BDF8" },
+        guest: { voice: "female_guest_v3", name: "嘉宾", accentColor: "#F59E0B" },
+      },
+    });
+    validDeck.scenes[1]!.narration = dialogueText;
+    validDeck.scenes[1]!.bgmTrack = "tense-pulse.mp3";
+    validDeck.scenes[1]!.bgmVolumeDb = -20;
+    validDeck.scenes[2]!.bgmTrack = "none";
+
+    expect(validateDraftIR(validDeck)).toEqual({ valid: true, issues: [] });
+
+    // Unknown speaker ID triggers E_REF_INTEGRITY
+    const unknownSpeakerDeck = structuredClone(validDeck);
+    unknownSpeakerDeck.scenes[1]!.narration =
+      "[say:host]开场说明。[say:mystery]这是未注册的角色发言内容。";
+    expect(
+      validateDraftIR(unknownSpeakerDeck).issues.some(
+        (i) => i.code === "E_REF_INTEGRITY" && i.currentValue === "[say:mystery]",
+      ),
+    ).toBe(true);
+
+    // Invalid speaker key in meta.voices triggers E_SCHEMA
+    const badKeyDeck = structuredClone(validDeck);
+    badKeyDeck.meta.voices = { "123-bad": { voice: "v1" } };
+    expect(
+      validateDraftIR(badKeyDeck).issues.some(
+        (i) => i.code === "E_SCHEMA" && i.fieldPath === "meta.voices.123-bad",
+      ),
+    ).toBe(true);
+
+    // Over 300 weighted chars even with 2 speakers triggers E_NARRATION_PACE
+    const tooLongDeck = structuredClone(validDeck);
+    tooLongDeck.scenes[1]!.narration =
+      "[say:host]" + "长文本分析".repeat(40) + "[say:guest]" + "长文本追问".repeat(40);
+    expect(
+      validateDraftIR(tooLongDeck).issues.some((i) => i.code === "E_NARRATION_PACE"),
+    ).toBe(true);
+  });
 });

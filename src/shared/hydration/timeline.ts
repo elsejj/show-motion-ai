@@ -26,6 +26,8 @@ export interface SegmentTimingInput {
   durationMs: number;
   pauseAfterMs: number;
   wordTimings: WordTiming[];
+  speakerId?: string;
+  speakerName?: string;
 }
 
 export interface SceneFrameMetrics {
@@ -435,6 +437,8 @@ export function splitCaptions(
         text: chunk.text,
         startFrame,
         endFrame,
+        ...(seg.speakerId ? { speakerId: seg.speakerId } : {}),
+        ...(seg.speakerName ? { speakerName: seg.speakerName } : {}),
       });
       prevEndFrame = endFrame;
     }

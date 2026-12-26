@@ -138,6 +138,7 @@ export const SceneEditorForm: React.FC = () => {
     validationIssues,
     validationWarnings,
     deckEstimate,
+    bgmList,
     updateScene,
     rewriteCurrentScene,
   } = useWorkbenchStore();
@@ -190,7 +191,11 @@ export const SceneEditorForm: React.FC = () => {
 
   const parsedNarration = parseNarration(scene.narration);
   const narrationWeightedLen = weightedLength(parsedNarration.cleanText);
-  const maxNarrationLen = getMaxNarrationWeightedLength(scene.type);
+  const isMultiSpeaker = parsedNarration.speakersUsed.length >= 2;
+  const maxNarrationLen = getMaxNarrationWeightedLength(
+    scene.type,
+    isMultiSpeaker,
+  );
   const hasExplicitTiming =
     (scene.minDurationMs !== undefined && scene.minDurationMs >= 500) ||
     (scene.holdAfterMs !== undefined && scene.holdAfterMs > 0) ||
@@ -5329,6 +5334,31 @@ export const SceneEditorForm: React.FC = () => {
                 className="h-7 font-mono text-[11px]"
               />
             </div>
+            <div className="col-span-3 space-y-1">
+              <Label htmlFor={`bgm-scene-${scene.id}`} className="text-[10px] text-muted-foreground">
+                分幕配乐覆写 (bgmTrack · 缺省继承上一幕)
+              </Label>
+              <select
+                id={`bgm-scene-${scene.id}`}
+                value={scene.bgmTrack ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  updateScene(scene.id, (prev) => ({
+                    ...prev,
+                    bgmTrack: v ? v : undefined,
+                  }));
+                }}
+                className="h-7 w-full rounded border border-input bg-background px-1.5 text-[11px]"
+              >
+                <option value="">继承上一幕 / 全局默认</option>
+                <option value="none">静音 (none)</option>
+                {bgmList.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.durationSec}s)
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <Textarea
@@ -5358,6 +5388,17 @@ export const SceneEditorForm: React.FC = () => {
               >
                 +[pause:300ms]
               </button>
+              {draftIR.meta.voices &&
+                Object.entries(draftIR.meta.voices).map(([spId, cfg]) => (
+                  <button
+                    key={`say-${spId}`}
+                    type="button"
+                    onClick={() => insertNarrationTag(`[say:${spId}]`)}
+                    className="rounded border border-violet-500/40 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-300 hover:bg-violet-500/25"
+                  >
+                    +[say:{spId}]{cfg.name ? ` ${cfg.name}` : ""}
+                  </button>
+                ))}
               {targets &&
                 Array.from(targets.showIds).map((id) => (
                   <button

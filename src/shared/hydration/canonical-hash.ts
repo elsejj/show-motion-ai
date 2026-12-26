@@ -1,4 +1,5 @@
 import type { AssetRequest, DraftScene, ProjectMeta } from "../ir/types";
+import { parseNarration } from "../narration/parser";
 
 export interface AudioHashConfig {
   ttsProvider?: string;
@@ -27,6 +28,70 @@ export function resolveEffectiveSceneVoice(
         ? scene.voiceInstructions
         : (meta.voiceInstructions ?? []),
   };
+}
+
+export function resolveEffectiveSegmentVoice(
+  meta: ProjectMeta,
+  scene?: SceneVoiceOverrides,
+  speakerId?: string,
+): {
+  voice: string;
+  speechRate: number;
+  voiceInstructions: string[];
+} {
+  const sp =
+    speakerId && meta.voices && Object.prototype.hasOwnProperty.call(meta.voices, speakerId)
+      ? meta.voices[speakerId]
+      : undefined;
+  if (!sp) {
+    return resolveEffectiveSceneVoice(meta, scene);
+  }
+  return {
+    voice: sp.voice,
+    speechRate: sp.speechRate ?? scene?.speechRate ?? meta.speechRate ?? 1.0,
+    voiceInstructions:
+      sp.voiceInstructions !== undefined
+        ? sp.voiceInstructions
+        : scene?.voiceInstructions !== undefined
+          ? scene.voiceInstructions
+          : (meta.voiceInstructions ?? []),
+  };
+}
+
+function collectUsedSpeakersAudioPayload(
+  meta: ProjectMeta,
+  narration: string,
+): Record<string, { voice: string; speechRate: number; voiceInstructions: string[] }> | undefined {
+  const speakersUsed = parseNarration(narration).speakersUsed;
+  if (speakersUsed.length === 0) return undefined;
+  const out: Record<string, { voice: string; speechRate: number; voiceInstructions: string[] }> = {};
+  for (const id of [...speakersUsed].sort()) {
+    const resolved = resolveEffectiveSegmentVoice(meta, undefined, id);
+    out[id] = resolved;
+  }
+  return out;
+}
+
+function collectUsedSpeakersContentPayload(
+  meta: ProjectMeta,
+  narration: string,
+): Record<string, unknown> | undefined {
+  const speakersUsed = parseNarration(narration).speakersUsed;
+  if (speakersUsed.length === 0) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const id of [...speakersUsed].sort()) {
+    const sp = meta.voices?.[id];
+    if (sp) {
+      out[id] = {
+        voice: sp.voice,
+        name: sp.name ?? id,
+        speechRate: sp.speechRate ?? null,
+        voiceInstructions: sp.voiceInstructions ?? [],
+        accentColor: sp.accentColor ?? null,
+      };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export interface AssetHashConfig {
@@ -175,6 +240,7 @@ function buildAudioPayload(
   sceneOverrides?: SceneVoiceOverrides,
 ) {
   const effective = resolveEffectiveSceneVoice(meta, sceneOverrides);
+  const speakers = collectUsedSpeakersAudioPayload(meta, narration);
   return {
     voice: effective.voice,
     speechRate: effective.speechRate,
@@ -183,6 +249,7 @@ function buildAudioPayload(
     ttsModelId: config?.ttsModelId ?? "doubao-seed-tts-3.0",
     voiceInstructions: effective.voiceInstructions,
     pronunciationDict: meta.pronunciationDict ?? [],
+    ...(speakers ? { speakers } : {}),
     narration,
   };
 }
@@ -191,9 +258,13 @@ function buildSegmentPayload(
   meta: ProjectMeta,
   segmentText: string,
   config?: AudioHashConfig,
-  sceneOverrides?: SceneVoiceOverrides,
+  sceneOverrides?: SceneVoiceOverrides & { speakerId?: string },
 ) {
-  const effective = resolveEffectiveSceneVoice(meta, sceneOverrides);
+  const effective = resolveEffectiveSegmentVoice(
+    meta,
+    sceneOverrides,
+    sceneOverrides?.speakerId,
+  );
   return {
     voice: effective.voice,
     speechRate: effective.speechRate,
@@ -263,6 +334,8 @@ export function extractPureDraftScene(scene: DraftScene): DraftScene {
     ...(scene.voiceInstructions !== undefined
       ? { voiceInstructions: scene.voiceInstructions }
       : {}),
+    ...(scene.bgmTrack !== undefined ? { bgmTrack: scene.bgmTrack } : {}),
+    ...(scene.bgmVolumeDb !== undefined ? { bgmVolumeDb: scene.bgmVolumeDb } : {}),
     ...(scene.holdAfterMs !== undefined ? { holdAfterMs: scene.holdAfterMs } : {}),
     ...(scene.minDurationMs !== undefined ? { minDurationMs: scene.minDurationMs } : {}),
     ...(scene.assets !== undefined ? { assets: scene.assets } : {}),
@@ -281,6 +354,7 @@ function buildSceneContentPayload(meta: ProjectMeta, scene: DraftScene) {
   const imageStylePrefix = hasAiImage
     ? (meta.brandKit?.imageStylePrefix?.trim() ?? "")
     : undefined;
+  const speakers = collectUsedSpeakersContentPayload(meta, scene.narration);
 
   return {
     meta: {
@@ -292,6 +366,7 @@ function buildSceneContentPayload(meta: ProjectMeta, scene: DraftScene) {
       voice: meta.voice,
       speechRate: meta.speechRate ?? 1.0,
       ...(imageStylePrefix !== undefined ? { imageStylePrefix } : {}),
+      ...(speakers ? { speakers } : {}),
     },
     scene: extractPureDraftScene(scene),
   };
@@ -320,7 +395,7 @@ export async function computeSegmentHash(
   meta: ProjectMeta,
   segmentText: string,
   config?: AudioHashConfig,
-  sceneOverrides?: SceneVoiceOverrides,
+  sceneOverrides?: SceneVoiceOverrides & { speakerId?: string },
 ): Promise<string> {
   const hex = await sha256Hex(canonicalStringify(buildSegmentPayload(meta, segmentText, config, sceneOverrides)));
   return `sha256:${hex}`;

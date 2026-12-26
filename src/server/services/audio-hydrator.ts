@@ -2,7 +2,7 @@ import path from "node:path";
 import {
   computeAudioHash,
   computeSegmentHash,
-  resolveEffectiveSceneVoice,
+  resolveEffectiveSegmentVoice,
 } from "../../shared/hydration/canonical-hash";
 import {
   computeSceneFrameMetrics,
@@ -36,6 +36,8 @@ import {
   createSilencePcm16,
   decodeWavToPcm16,
   encodePcm16ToWav,
+  normalizePcm16Rms,
+  resamplePcm16Mono,
 } from "../utils/wav";
 import type { WorkspaceService } from "./workspace-service";
 
@@ -72,7 +74,8 @@ export async function hydrateSceneAudio(
   const { config, workspace, storage, cacheRepo, ttsProvider, aligner } = deps;
   const { projectSlug, meta, scene, isLastScene } = input;
   const parsed = parseNarration(scene.narration);
-  const effectiveVoice = resolveEffectiveSceneVoice(meta, scene);
+  const effectiveVoice = resolveEffectiveSegmentVoice(meta, scene, undefined);
+  const isMultiSpeaker = parsed.speakersUsed.length >= 2;
 
   const hashCfg = {
     ttsProvider: config.ttsProvider,
@@ -158,23 +161,35 @@ export async function hydrateSceneAudio(
   }
 
   // 2. Synthesize segments (checking segmentHash cache when session_id is off)
-  const sessionId = config.ttsUseSessionId
-    ? `${scene.id}_${crypto.randomUUID().slice(0, 8)}`
-    : undefined;
+  const speakerSessionIds = new Map<string, string>();
+  const getSessionId = (speakerId?: string): string | undefined => {
+    if (!config.ttsUseSessionId) return undefined;
+    const key = speakerId ?? "__default__";
+    let sid = speakerSessionIds.get(key);
+    if (!sid) {
+      sid = `${scene.id}_${key}_${crypto.randomUUID().slice(0, 8)}`;
+      speakerSessionIds.set(key, sid);
+    }
+    return sid;
+  };
 
   const pcmSegments: Array<{ pcmBytes: Uint8Array; pauseAfterMs: number }> = [];
   const segmentTimings: SegmentTimingInput[] = [];
+  let targetSampleRate: number | null = null;
   let sampleRate = 48000;
   let overallAlignmentSource: AlignmentSource = "tts-native";
 
   for (const seg of parsed.segments) {
+    const segVoice = resolveEffectiveSegmentVoice(meta, scene, seg.speakerId);
+    const segOverrides = { ...scene, speakerId: seg.speakerId };
     let segPcmBytes: Uint8Array | null = null;
+    let segSampleRate = 48000;
     let segDurationMs = 0;
     let segWordTimings: TTSWordTiming[] = [];
     let segAlignmentSource: AlignmentSource = "tts-native";
 
     if (!config.ttsUseSessionId) {
-      const segHash = await computeSegmentHash(meta, seg.text, hashCfg, scene);
+      const segHash = await computeSegmentHash(meta, seg.text, hashCfg, segOverrides);
       const segHex = segHash.replace(/^sha256:/, "");
       const segCacheAbs = path.join(workspace.ttsCacheDir, `${segHex}.wav`);
       const cachedSeg = cacheRepo.getTtsCache(segHash);
@@ -185,7 +200,7 @@ export async function hydrateSceneAudio(
         );
         const decoded = decodeWavToPcm16(wavBytes);
         segPcmBytes = decoded.pcmBytes;
-        sampleRate = decoded.sampleRate;
+        segSampleRate = decoded.sampleRate;
         segDurationMs = cachedSeg.duration_ms;
         segWordTimings = JSON.parse(
           cachedSeg.word_timings_json,
@@ -197,15 +212,15 @@ export async function hydrateSceneAudio(
     if (!segPcmBytes) {
       const ttsRes = await synthesizeWithRetry(ttsProvider, {
         text: seg.text,
-        voice: effectiveVoice.voice,
-        speechRate: effectiveVoice.speechRate,
+        voice: segVoice.voice,
+        speechRate: segVoice.speechRate,
         language: meta.language,
         instructions:
-          effectiveVoice.voiceInstructions.length > 0
-            ? effectiveVoice.voiceInstructions
+          segVoice.voiceInstructions.length > 0
+            ? segVoice.voiceInstructions
             : undefined,
         pronunciationDict: meta.pronunciationDict,
-        sessionId,
+        sessionId: getSessionId(seg.speakerId),
       });
 
       const resolved = await resolveWordTimingsWithFallback({
@@ -217,32 +232,32 @@ export async function hydrateSceneAudio(
       if (ttsRes.format === "wav") {
         const decoded = decodeWavToPcm16(ttsRes.audioBytes);
         segPcmBytes = decoded.pcmBytes;
-        sampleRate = decoded.sampleRate;
+        segSampleRate = decoded.sampleRate;
       } else {
         segPcmBytes = ttsRes.audioBytes;
-        sampleRate = ttsRes.sampleRate;
+        segSampleRate = ttsRes.sampleRate;
       }
 
       segDurationMs = computePcm16DurationMs(
         segPcmBytes.byteLength,
-        sampleRate,
+        segSampleRate,
         1,
       );
       segWordTimings = resolved.wordTimings;
       segAlignmentSource = resolved.alignmentSource;
 
       if (!config.ttsUseSessionId) {
-        const segHash = await computeSegmentHash(meta, seg.text, hashCfg, scene);
+        const segHash = await computeSegmentHash(meta, seg.text, hashCfg, segOverrides);
         const segHex = segHash.replace(/^sha256:/, "");
         const segCacheRel = `.ppt2vid/cache/tts/${segHex}.wav`;
         const segCacheAbs = path.join(workspace.workspaceDir, segCacheRel);
-        const segWav = encodePcm16ToWav(segPcmBytes, sampleRate, 1);
+        const segWav = encodePcm16ToWav(segPcmBytes, segSampleRate, 1);
         await workspace.atomicWriteBytes(segCacheAbs, segWav);
         const now = Date.now();
         cacheRepo.putTtsCache({
           segment_hash: segHash,
           provider: ttsProvider.name,
-          voice: effectiveVoice.voice,
+          voice: segVoice.voice,
           text: seg.text,
           file_path: segCacheRel,
           duration_ms: segDurationMs,
@@ -253,6 +268,17 @@ export async function hydrateSceneAudio(
           created_at: now,
         });
       }
+    }
+
+    if (targetSampleRate === null) {
+      targetSampleRate = segSampleRate;
+      sampleRate = segSampleRate;
+    } else if (segSampleRate !== targetSampleRate) {
+      segPcmBytes = resamplePcm16Mono(segPcmBytes, segSampleRate, targetSampleRate);
+    }
+
+    if (isMultiSpeaker) {
+      segPcmBytes = normalizePcm16Rms(segPcmBytes);
     }
 
     if (segAlignmentSource === "weighted-interpolation") {
@@ -274,6 +300,12 @@ export async function hydrateSceneAudio(
       durationMs: segDurationMs,
       pauseAfterMs: seg.pauseAfterMs,
       wordTimings: toTimelineWordTimings(segWordTimings),
+      ...(seg.speakerId
+        ? {
+            speakerId: seg.speakerId,
+            speakerName: meta.voices?.[seg.speakerId]?.name ?? seg.speakerId,
+          }
+        : {}),
     });
   }
 

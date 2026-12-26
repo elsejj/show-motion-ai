@@ -373,4 +373,42 @@ describe("estimateSegmentTiming calibration", () => {
     const hydratedTable = mockHydrate({ ...deck, scenes: [tableScene] });
     expect(hydratedTable.scenes[0]!.cues[0]?.sfx).toBe("impact");
   });
+
+  test("multi-speaker narration propagates speakerId/speakerName to captions, SRT, and isolates hashes", async () => {
+    const deck = createSampleDeckDraftIR({
+      title: "Podcast Sync",
+      voices: {
+        host: { voice: "voice_a", name: "主理人", speechRate: 0.9 },
+        guest: { voice: "voice_b", name: "搭档", speechRate: 1.2 },
+      },
+    });
+    const dialogueScene = createDefaultScene("statement", "s_podcast");
+    dialogueScene.narration =
+      "[say:host]我们先看核心结论。[say:guest]背后原因究竟是什么？";
+
+    const hydrated = mockHydrate({ ...deck, scenes: [dialogueScene] });
+    const caps = hydrated.scenes[0]!.audio.captions;
+    expect(caps.some((c) => c.speakerId === "host" && c.speakerName === "主理人")).toBe(true);
+    expect(caps.some((c) => c.speakerId === "guest" && c.speakerName === "搭档")).toBe(true);
+
+    const { generateSRT } = await import("../../src/shared/narration/srt");
+    const srt = generateSRT(hydrated);
+    expect(srt).toContain("主理人：");
+    expect(srt).toContain("搭档：");
+
+    // Changing speaker voice invalidates dialogue audioHash & contentHash, NOT single-speaker scene
+    const singleScene = deck.scenes[0]!;
+    const hSingleBefore = computeSceneContentHashSync(deck.meta, singleScene);
+    const hPodBefore = await computeAudioHash(deck.meta, dialogueScene.narration);
+
+    const changedMeta = {
+      ...deck.meta,
+      voices: {
+        ...deck.meta.voices,
+        guest: { voice: "voice_b_new", name: "搭档", speechRate: 1.2 },
+      },
+    };
+    expect(computeSceneContentHashSync(changedMeta, singleScene)).toBe(hSingleBefore);
+    expect(await computeAudioHash(changedMeta, dialogueScene.narration)).not.toBe(hPodBefore);
+  });
 });

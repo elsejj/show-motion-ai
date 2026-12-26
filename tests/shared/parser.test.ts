@@ -84,6 +84,33 @@ describe("parseNarration", () => {
       { raw: "[pause:4500ms]", ms: 4500 },
     ]);
   });
+
+  test("parses [say:speakerId] dialogue turns with automatic speaker turn pause", () => {
+    const parsed = parseNarration(
+      "[say:host]欢迎收听本期复盘。[say:guest]今天核心矛盾是什么？[pause:400ms][say:host]看资金流就明白。",
+    );
+    expect(parsed.unknownTags).toEqual([]);
+    expect(parsed.speakersUsed).toEqual(["host", "guest"]);
+    expect(parsed.segments).toHaveLength(3);
+    expect(parsed.segments[0]).toMatchObject({
+      index: 0,
+      speakerId: "host",
+      text: "欢迎收听本期复盘。",
+      pauseAfterMs: 180,
+    });
+    expect(parsed.segments[1]).toMatchObject({
+      index: 1,
+      speakerId: "guest",
+      text: "今天核心矛盾是什么？",
+      pauseAfterMs: 400,
+    });
+    expect(parsed.segments[2]).toMatchObject({
+      index: 2,
+      speakerId: "host",
+      text: "看资金流就明白。",
+      pauseAfterMs: 0,
+    });
+  });
 });
 
 describe("generateSRT", () => {

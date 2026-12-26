@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { estimateDeckMetrics, type DeckEstimate } from "../hydration/estimate";
-import { draftIRSchema, draftSceneSchema } from "../ir/schemas";
-import type { DraftIR, DraftScene } from "../ir/types";
+import { draftIRSchema, draftSceneSchema, ID_PATTERN } from "../ir/schemas";
+import type { DraftIR, DraftScene, ProjectMeta } from "../ir/types";
 import { parseNarration } from "../narration/parser";
 import {
   runSceneRules,
@@ -35,7 +35,11 @@ function formatZodIssues(
   });
 }
 
-export function validateScene(scene: unknown, index?: number): ValidationResult {
+export function validateScene(
+  scene: unknown,
+  index?: number,
+  meta?: ProjectMeta,
+): ValidationResult {
   const parsed = draftSceneSchema.safeParse(scene);
   if (!parsed.success) {
     const candidateId =
@@ -48,7 +52,7 @@ export function validateScene(scene: unknown, index?: number): ValidationResult 
     };
   }
 
-  const issues = runSceneRules(parsed.data, index);
+  const issues = runSceneRules(parsed.data, index, meta);
   return {
     valid: issues.length === 0,
     issues,
@@ -65,6 +69,18 @@ export function validateDraftIR(draftIR: unknown): ValidationResult {
   }
 
   const issues: ValidationIssue[] = [];
+  if (parsed.data.meta.voices) {
+    for (const speakerId of Object.keys(parsed.data.meta.voices)) {
+      if (!ID_PATTERN.test(speakerId)) {
+        issues.push({
+          code: "E_SCHEMA",
+          fieldPath: `meta.voices.${speakerId}`,
+          message: `Speaker ID "${speakerId}" must match ${ID_PATTERN}`,
+          currentValue: speakerId,
+        });
+      }
+    }
+  }
   const seenSceneIds = new Set<string>();
 
   parsed.data.scenes.forEach((scene, index) => {
@@ -81,7 +97,7 @@ export function validateDraftIR(draftIR: unknown): ValidationResult {
       seenSceneIds.add(scene.id);
     }
 
-    issues.push(...runSceneRules(scene, index));
+    issues.push(...runSceneRules(scene, index, parsed.data.meta));
   });
 
   return {
@@ -167,6 +183,7 @@ export function collectDeckWarnings(
   draftIR.scenes.forEach((scene, index) => {
     const est = estimate.scenes[index];
     const prefix = `scenes[${index}]`;
+    const parsed = parseNarration(scene.narration);
     if (est) {
       if (scene.type !== "cover") {
         contentSceneDurations.push({
@@ -199,9 +216,13 @@ export function collectDeckWarnings(
         });
       } else if (
         est.durationSec >
-        (scene.type === "media" || scene.type === "chart" || scene.type === "table"
-          ? 48
-          : 32)
+        (parsed.speakersUsed.length >= 2
+          ? 60
+          : scene.type === "media" ||
+              scene.type === "chart" ||
+              scene.type === "table"
+            ? 48
+            : 32)
       ) {
         warnings.push({
           code: "W_PACING_IMBALANCE",
@@ -214,7 +235,6 @@ export function collectDeckWarnings(
       }
     }
 
-    const parsed = parseNarration(scene.narration);
     const claimed = extractClaimedCount(parsed.cleanText);
     const slotCount = getSceneSlotCount(scene);
     if (claimed !== null && slotCount !== null && claimed !== slotCount) {

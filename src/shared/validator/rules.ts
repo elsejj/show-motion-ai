@@ -1,5 +1,5 @@
 import { normalizeRelativeAssetPath } from "../ir/asset-path";
-import type { DraftScene, EmphasisMark, SceneType } from "../ir/types";
+import type { DraftScene, EmphasisMark, ProjectMeta, SceneType } from "../ir/types";
 import { parseNarration } from "../narration/parser";
 
 export const DEEP_DIVE_NARRATION_SCENE_TYPES = new Set<SceneType>([
@@ -8,7 +8,11 @@ export const DEEP_DIVE_NARRATION_SCENE_TYPES = new Set<SceneType>([
   "table",
 ]);
 
-export function getMaxNarrationWeightedLength(sceneType: SceneType): number {
+export function getMaxNarrationWeightedLength(
+  sceneType: SceneType,
+  isMultiSpeaker = false,
+): number {
+  if (isMultiSpeaker) return 300;
   return DEEP_DIVE_NARRATION_SCENE_TYPES.has(sceneType) ? 240 : 160;
 }
 
@@ -268,7 +272,11 @@ function checkMaxWeighted(
   }
 }
 
-export function runSceneRules(scene: DraftScene, sceneIndex?: number): ValidationIssue[] {
+export function runSceneRules(
+  scene: DraftScene,
+  sceneIndex?: number,
+  meta?: ProjectMeta,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const prefix = sceneIndex !== undefined ? `scenes[${sceneIndex}]` : "scene";
   const sceneId = scene.id;
@@ -311,7 +319,23 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
   }
 
   const narrationLen = weightedLength(parsed.cleanText);
-  const maxNarrationLen = getMaxNarrationWeightedLength(scene.type);
+  const isMultiSpeaker = parsed.speakersUsed.length >= 2;
+  const maxNarrationLen = getMaxNarrationWeightedLength(scene.type, isMultiSpeaker);
+  if (parsed.speakersUsed.length > 0 && meta) {
+    const voices = meta.voices;
+    for (const speakerId of parsed.speakersUsed) {
+      if (!voices || !Object.prototype.hasOwnProperty.call(voices, speakerId)) {
+        issues.push({
+          code: "E_REF_INTEGRITY",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.narration`,
+          message: `[say:${speakerId}] references unknown speaker ID "${speakerId}" not defined in meta.voices`,
+          currentValue: `[say:${speakerId}]`,
+        });
+      }
+    }
+  }
   const hasExplicitTiming =
     (scene.minDurationMs !== undefined && scene.minDurationMs >= 500) ||
     (scene.holdAfterMs !== undefined && scene.holdAfterMs > 0) ||

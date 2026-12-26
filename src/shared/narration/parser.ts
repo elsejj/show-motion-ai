@@ -8,11 +8,14 @@ export interface NarrationCueAnchor {
   localCharOffset: number;
 }
 
+export const DEFAULT_SPEAKER_TURN_PAUSE_MS = 180;
+
 export interface SpeechSegment {
   index: number;
   text: string;
   pauseAfterMs: number;
   globalStartCharOffset: number;
+  speakerId?: string;
 }
 
 export interface InvalidPauseTag {
@@ -28,9 +31,11 @@ export interface ParsedNarration {
   totalPauseMs: number;
   unknownTags: string[];
   invalidPauses: InvalidPauseTag[];
+  speakersUsed: string[];
 }
 
 const CUE_TAG_RE = /^\[(show|mark):([a-zA-Z][a-zA-Z0-9_-]{0,31})\]$/;
+const SAY_TAG_RE = /^\[say:([a-zA-Z][a-zA-Z0-9_-]{0,31})\]$/;
 const PAUSE_TAG_RE = /^\[pause:(\d+)ms\]$/;
 const BRACKET_TOKEN_RE = /\[[^\]]*\]/g;
 const ASCII_WORD_CHAR_RE = /[A-Za-z0-9]/;
@@ -65,6 +70,8 @@ export function parseNarration(narration: string): ParsedNarration {
 
   let leadingPauseMs = 0;
   let currentText = "";
+  let currentSpeakerId: string | undefined;
+  const speakersUsedSet = new Set<string>();
   let pendingSpaceAfterTag = false;
   let lastSegmentIndexWithPause = -1;
 
@@ -120,6 +127,7 @@ export function parseNarration(narration: string): ParsedNarration {
         text: trimmed,
         pauseAfterMs: 0,
         globalStartCharOffset: 0,
+        ...(currentSpeakerId ? { speakerId: currentSpeakerId } : {}),
       });
       lastSegmentIndexWithPause = idx;
     }
@@ -152,23 +160,47 @@ export function parseNarration(narration: string): ParsedNarration {
         unknownTags.push(token);
       }
     } else {
-      const pauseMatch = PAUSE_TAG_RE.exec(token);
-      if (pauseMatch) {
-        const ms = Number.parseInt(pauseMatch[1]!, 10);
-        if (!Number.isFinite(ms) || ms < 100 || ms > 3000) {
-          invalidPauses.push({ raw: token, ms });
-        }
-        const safeMs = Number.isFinite(ms) && ms > 0 ? ms : 0;
-        if (currentText.trim().length > 0) {
-          flushSegment();
-        }
-        if (segments.length === 0) {
-          leadingPauseMs += safeMs;
-        } else if (lastSegmentIndexWithPause >= 0 && segments[lastSegmentIndexWithPause]) {
-          segments[lastSegmentIndexWithPause]!.pauseAfterMs += safeMs;
+      const sayMatch = SAY_TAG_RE.exec(token);
+      if (sayMatch) {
+        const nextSpeakerId = sayMatch[1]!;
+        if (ID_PATTERN.test(nextSpeakerId)) {
+          speakersUsedSet.add(nextSpeakerId);
+          const switchedSpeaker = nextSpeakerId !== currentSpeakerId;
+          if (currentText.trim().length > 0) {
+            flushSegment();
+            if (
+              switchedSpeaker &&
+              lastSegmentIndexWithPause >= 0 &&
+              segments[lastSegmentIndexWithPause] &&
+              segments[lastSegmentIndexWithPause]!.pauseAfterMs === 0
+            ) {
+              segments[lastSegmentIndexWithPause]!.pauseAfterMs =
+                DEFAULT_SPEAKER_TURN_PAUSE_MS;
+            }
+          }
+          currentSpeakerId = nextSpeakerId;
+        } else {
+          unknownTags.push(token);
         }
       } else {
-        unknownTags.push(token);
+        const pauseMatch = PAUSE_TAG_RE.exec(token);
+        if (pauseMatch) {
+          const ms = Number.parseInt(pauseMatch[1]!, 10);
+          if (!Number.isFinite(ms) || ms < 100 || ms > 3000) {
+            invalidPauses.push({ raw: token, ms });
+          }
+          const safeMs = Number.isFinite(ms) && ms > 0 ? ms : 0;
+          if (currentText.trim().length > 0) {
+            flushSegment();
+          }
+          if (segments.length === 0) {
+            leadingPauseMs += safeMs;
+          } else if (lastSegmentIndexWithPause >= 0 && segments[lastSegmentIndexWithPause]) {
+            segments[lastSegmentIndexWithPause]!.pauseAfterMs += safeMs;
+          }
+        } else {
+          unknownTags.push(token);
+        }
       }
     }
 
@@ -248,5 +280,6 @@ export function parseNarration(narration: string): ParsedNarration {
     totalPauseMs,
     unknownTags,
     invalidPauses,
+    speakersUsed: Array.from(speakersUsedSet),
   };
 }

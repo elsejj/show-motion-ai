@@ -164,6 +164,84 @@ export async function resolveBgmFilePath(
   return null;
 }
 
+export interface BgmTimelineSegment {
+  track: string | null;
+  startSec: number;
+  endSec: number;
+  volumeDb: number;
+}
+
+function normalizeBgmTrackName(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === "none") return null;
+  return trimmed;
+}
+
+function clampBgmVolumeDb(raw: number | undefined): number {
+  const val = raw ?? -18;
+  return Number.isFinite(val) ? Math.max(-36, Math.min(-6, val)) : -18;
+}
+
+export function planBgmSegments(
+  finalIR: FinalIR,
+  totalDurationSec?: number,
+): BgmTimelineSegment[] {
+  const fps = Math.max(1, finalIR.meta.fps || 30);
+  const derivedTotal =
+    totalDurationSec ?? finalIR.meta.totalDurationInFrames / fps;
+  const safeTotal = Math.max(0.1, derivedTotal);
+
+  if (finalIR.scenes.length === 0) {
+    const track = normalizeBgmTrackName(finalIR.meta.bgmTrack);
+    return [
+      {
+        track,
+        startSec: 0,
+        endSec: safeTotal,
+        volumeDb: clampBgmVolumeDb(finalIR.meta.bgmVolumeDb),
+      },
+    ];
+  }
+
+  let currentTrack = normalizeBgmTrackName(finalIR.meta.bgmTrack);
+  let currentVolDb = clampBgmVolumeDb(finalIR.meta.bgmVolumeDb);
+  const segments: BgmTimelineSegment[] = [];
+
+  for (let i = 0; i < finalIR.scenes.length; i++) {
+    const scene = finalIR.scenes[i]!;
+    if (scene.bgmTrack !== undefined) {
+      currentTrack = normalizeBgmTrackName(scene.bgmTrack);
+    }
+    if (scene.bgmVolumeDb !== undefined) {
+      currentVolDb = clampBgmVolumeDb(scene.bgmVolumeDb);
+    }
+
+    const startSec = i === 0 ? 0 : Math.max(0, scene.startFrame / fps);
+    const endSec =
+      i === finalIR.scenes.length - 1
+        ? safeTotal
+        : Math.min(safeTotal, (scene.startFrame + scene.durationInFrames) / fps);
+
+    const prev = segments.at(-1);
+    if (prev && prev.track === currentTrack && prev.volumeDb === currentVolDb) {
+      prev.endSec = Math.max(prev.endSec, endSec);
+    } else if (endSec > startSec) {
+      if (prev && prev.endSec > startSec) {
+        prev.endSec = startSec;
+      }
+      segments.push({
+        track: currentTrack,
+        startSec,
+        endSec,
+        volumeDb: currentVolDb,
+      });
+    }
+  }
+
+  return segments;
+}
+
 export interface PostProcessInput {
   finalIR: FinalIR;
   rawMp4Path: string;
@@ -212,62 +290,207 @@ export async function postProcessVideo(
         finalIR.meta.totalDurationInFrames / Math.max(1, finalIR.meta.fps),
     );
 
-    const bgmPath = await resolveBgmFilePath(
-      finalIR.meta.bgmTrack,
-      workspace,
-      assetsBgmDir,
-    );
+    const plannedSegments = planBgmSegments(finalIR, durationSec);
+    const resolvedPathCache = new Map<string, string | null>();
+    const activeSegments: Array<{
+      bgmPath: string;
+      startSec: number;
+      endSec: number;
+      volumeDb: number;
+    }> = [];
 
+    for (const seg of plannedSegments) {
+      if (!seg.track || seg.endSec - seg.startSec < 0.05) continue;
+      let resolved = resolvedPathCache.get(seg.track);
+      if (resolved === undefined) {
+        resolved = await resolveBgmFilePath(seg.track, workspace, assetsBgmDir);
+        resolvedPathCache.set(seg.track, resolved);
+      }
+      if (resolved) {
+        activeSegments.push({
+          bgmPath: resolved,
+          startSec: seg.startSec,
+          endSec: seg.endSec,
+          volumeDb: seg.volumeDb,
+        });
+      }
+    }
+
+    let usedBgm = false;
     let ffmpegArgs: string[];
-    if (bgmPath && hasAudio) {
-      const bgmVolDb = Math.max(
-        -36,
-        Math.min(-6, finalIR.meta.bgmVolumeDb ?? -18),
-      );
-      const fadeIn = Math.min(1.0, durationSec / 3);
-      const fadeOut = Math.min(2.0, durationSec / 2);
-      const fadeOutStart = Math.max(0, durationSec - fadeOut);
 
+    if (activeSegments.length > 0 && hasAudio) {
+      usedBgm = true;
       const voiceInputIdx = rawAudioPath ? 1 : 0;
-      const bgmInputIdx = rawAudioPath ? 2 : 1;
+      const firstBgmInputIdx = rawAudioPath ? 2 : 1;
 
-      const filterComplex = [
-        `[${voiceInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice_sc][voice_mix]`,
-        `[${bgmInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS,volume=${bgmVolDb}dB,afade=t=in:st=0:d=${fadeIn.toFixed(3)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}[bgm_pre]`,
-        "[bgm_pre][voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=450[bgm_ducked]",
-        "[voice_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
-      ].join(";");
+      const singleFullTrack =
+        activeSegments.length === 1 &&
+        activeSegments[0]!.startSec <= 0.05 &&
+        activeSegments[0]!.endSec >= durationSec - 0.15;
 
-      ffmpegArgs = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        rawMp4Path,
-        ...(rawAudioPath ? ["-i", rawAudioPath] : []),
-        "-stream_loop",
-        "-1",
-        "-i",
-        bgmPath,
-        "-filter_complex",
-        filterComplex,
-        "-map",
-        "0:v",
-        "-map",
-        "[aout]",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-ar",
-        "48000",
-        "-ac",
-        "2",
-        "-movflags",
-        "+faststart",
-        tmpFinalMp4,
-      ];
+      if (singleFullTrack) {
+        const only = activeSegments[0]!;
+        const bgmVolDb = only.volumeDb;
+        const fadeIn = Math.min(1.0, durationSec / 3);
+        const fadeOut = Math.min(2.0, durationSec / 2);
+        const fadeOutStart = Math.max(0, durationSec - fadeOut);
+
+        const filterComplex = [
+          `[${voiceInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice_sc][voice_mix]`,
+          `[${firstBgmInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS,volume=${bgmVolDb}dB,afade=t=in:st=0:d=${fadeIn.toFixed(3)},afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}[bgm_pre]`,
+          "[bgm_pre][voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=450[bgm_ducked]",
+          "[voice_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
+        ].join(";");
+
+        ffmpegArgs = [
+          "ffmpeg",
+          "-y",
+          "-i",
+          rawMp4Path,
+          ...(rawAudioPath ? ["-i", rawAudioPath] : []),
+          "-stream_loop",
+          "-1",
+          "-i",
+          only.bgmPath,
+          "-filter_complex",
+          filterComplex,
+          "-map",
+          "0:v",
+          "-map",
+          "[aout]",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          tmpFinalMp4,
+        ];
+      } else {
+        // Multi-segment or partial BGM with smooth crossfades and exact timeline alignment
+        const uniquePaths: string[] = [];
+        const pathToInputIdx = new Map<string, number>();
+        const inputUseCounts = new Map<number, number>();
+        const segInputIdx: number[] = [];
+
+        for (const seg of activeSegments) {
+          let inIdx = pathToInputIdx.get(seg.bgmPath);
+          if (inIdx === undefined) {
+            inIdx = firstBgmInputIdx + uniquePaths.length;
+            uniquePaths.push(seg.bgmPath);
+            pathToInputIdx.set(seg.bgmPath, inIdx);
+          }
+          segInputIdx.push(inIdx);
+          inputUseCounts.set(inIdx, (inputUseCounts.get(inIdx) ?? 0) + 1);
+        }
+
+        const filterParts: string[] = [
+          `[${voiceInputIdx}:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[voice_sc][voice_mix]`,
+        ];
+
+        const inputSplitCounters = new Map<number, number>();
+        for (const [inIdx, count] of inputUseCounts.entries()) {
+          if (count > 1) {
+            const splitLabels = Array.from(
+              { length: count },
+              (_, k) => `[bin${inIdx}_${k}]`,
+            ).join("");
+            filterParts.push(`[${inIdx}:a]asplit=${count}${splitLabels}`);
+            inputSplitCounters.set(inIdx, 0);
+          }
+        }
+
+        const segLabels: string[] = [];
+        for (let k = 0; k < activeSegments.length; k++) {
+          const seg = activeSegments[k]!;
+          const inIdx = segInputIdx[k]!;
+          const totalUses = inputUseCounts.get(inIdx) ?? 1;
+          let srcLabel: string;
+          if (totalUses > 1) {
+            const useIdx = inputSplitCounters.get(inIdx) ?? 0;
+            inputSplitCounters.set(inIdx, useIdx + 1);
+            srcLabel = `[bin${inIdx}_${useIdx}]`;
+          } else {
+            srcLabel = `[${inIdx}:a]`;
+          }
+
+          const prev = k > 0 ? activeSegments[k - 1] : undefined;
+          const next = k < activeSegments.length - 1 ? activeSegments[k + 1] : undefined;
+          const overlapIn = prev && Math.abs(prev.endSec - seg.startSec) < 0.05 ? 0.6 : 0;
+          const overlapOut = next && Math.abs(next.startSec - seg.endSec) < 0.05 ? 0.6 : 0;
+
+          const extStart = Math.max(0, seg.startSec - overlapIn);
+          const extEnd = Math.min(durationSec, seg.endSec + overlapOut);
+          const segDur = Math.max(0.1, extEnd - extStart);
+          const fadeIn = Math.min(1.2, segDur / 3);
+          const fadeOut = Math.min(1.5, segDur / 3);
+          const fadeOutStart = Math.max(0, segDur - fadeOut);
+          const delayMs = Math.round(extStart * 1000);
+          const outLabel = `[bseg${k}]`;
+          segLabels.push(outLabel);
+
+          const chain = [
+            `${srcLabel}aformat=sample_rates=48000:channel_layouts=stereo`,
+            `atrim=0:${segDur.toFixed(3)}`,
+            "asetpts=PTS-STARTPTS",
+            `volume=${seg.volumeDb}dB`,
+            `afade=t=in:st=0:d=${fadeIn.toFixed(3)}`,
+            `afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOut.toFixed(3)}`,
+            ...(delayMs > 0 ? [`adelay=${delayMs}|${delayMs}`] : []),
+          ].join(",");
+          filterParts.push(`${chain}${outLabel}`);
+        }
+
+        if (segLabels.length === 1) {
+          filterParts.push(
+            `${segLabels[0]}atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS[bgm_pre]`,
+          );
+        } else {
+          filterParts.push(
+            `${segLabels.join("")}amix=inputs=${segLabels.length}:duration=longest:dropout_transition=0:normalize=0,atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS[bgm_pre]`,
+          );
+        }
+
+        filterParts.push(
+          "[bgm_pre][voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=80:release=450[bgm_ducked]",
+          "[voice_mix][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
+        );
+
+        ffmpegArgs = [
+          "ffmpeg",
+          "-y",
+          "-i",
+          rawMp4Path,
+          ...(rawAudioPath ? ["-i", rawAudioPath] : []),
+          ...uniquePaths.flatMap((p) => ["-stream_loop", "-1", "-i", p]),
+          "-filter_complex",
+          filterParts.join(";"),
+          "-map",
+          "0:v",
+          "-map",
+          "[aout]",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          tmpFinalMp4,
+        ];
+      }
     } else if (hasAudio) {
       if (rawAudioPath) {
         ffmpegArgs = [
@@ -357,7 +580,7 @@ export async function postProcessVideo(
     return {
       outputMp4Path,
       outputSrtPath,
-      usedBgm: Boolean(bgmPath && hasAudio),
+      usedBgm,
     };
   } finally {
     await rm(tmpFinalMp4, { force: true }).catch(() => undefined);
