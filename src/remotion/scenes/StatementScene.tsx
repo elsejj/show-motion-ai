@@ -1,4 +1,5 @@
 import React from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type { BrandKitConfig, StatementContent, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics, resolveResponsive } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
@@ -18,6 +19,7 @@ export interface StatementSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 const GradientAccentText: React.FC<{
@@ -60,38 +62,41 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const { isPortrait, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.StatementScene;
+  const isDivider = content.variant === "section-divider";
 
-  const topChromeLeft = (
-    <div style={{ display: "flex", alignItems: "center", gap: s(st.topChrome.gap) }}>
-      <span
-        style={{
-          fontFamily: theme.fontMono,
-          fontSize: s(st.topChrome.sectionLabelFontSize),
-          letterSpacing: st.topChrome.sectionLabelLetterSpacing,
-          color: theme.accentPrimaryLight,
-          textTransform: "uppercase",
-        }}
-      >
-        {content.sectionLabel ?? "CORE PRINCIPLE"}
-      </span>
-      {!isPortrait && (
-        <>
-          <span style={{ color: theme.borderSubtle }}>/</span>
-          <span
-            style={{
-              fontFamily: theme.fontMono,
-              fontSize: s(st.topChrome.templateTagFontSize),
-              color: theme.textMuted,
-            }}
-          >
-          </span>
-        </>
-      )}
-    </div>
-  );
+  const topChromeLeft =
+    isDivider && !content.sectionLabel ? undefined : (
+      <div style={{ display: "flex", alignItems: "center", gap: s(st.topChrome.gap) }}>
+        <span
+          style={{
+            fontFamily: theme.fontMono,
+            fontSize: s(st.topChrome.sectionLabelFontSize),
+            letterSpacing: st.topChrome.sectionLabelLetterSpacing,
+            color: theme.accentPrimaryLight,
+            textTransform: "uppercase",
+          }}
+        >
+          {content.sectionLabel ?? "CORE PRINCIPLE"}
+        </span>
+        {!isPortrait && !isDivider && (
+          <>
+            <span style={{ color: theme.borderSubtle }}>/</span>
+            <span
+              style={{
+                fontFamily: theme.fontMono,
+                fontSize: s(st.topChrome.templateTagFontSize),
+                color: theme.textMuted,
+              }}
+            >
+            </span>
+          </>
+        )}
+      </div>
+    );
 
   const stmt = content.statement;
   const hasInlineMark = Boolean(stmt.emphasis?.targetText && stmt.text.includes(stmt.emphasis.targetText));
@@ -113,6 +118,7 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
       glowVariant="statement"
       topChromeLeft={topChromeLeft}
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <div
         style={{
@@ -124,44 +130,105 @@ export const StatementScene: React.FC<StatementSceneProps> = ({
           textAlign: "center",
           maxWidth: resolveResponsive(st.contentMaxWidth, isPortrait),
           margin: "0 auto",
+          width: isDivider ? "100%" : undefined,
         }}
       >
-        {/* Eyebrow Pill with Mint Green Dot */}
-        {content.eyebrow && (
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: s(st.eyebrow.gap),
-              padding: `${s(st.eyebrow.paddingY)}px ${s(st.eyebrow.paddingX)}px`,
-              borderRadius: 999,
-              backgroundColor: theme.bgSurface,
-              border: `1px solid ${theme.borderStrong}`,
-              marginBottom: s(st.eyebrow.marginBottom),
-            }}
-          >
-            <span
+        {/* Eyebrow Pill with flanking divider lines in section-divider mode */}
+        {content.eyebrow &&
+          (isDivider ? (
+            <div
               style={{
-                width: s(st.eyebrow.dotSize),
-                height: s(st.eyebrow.dotSize),
-                borderRadius: "50%",
-                backgroundColor: theme.accentPositive,
-              }}
-            />
-            <span
-              style={{
-                fontFamily: theme.fontMono,
-                fontSize: s(st.eyebrow.fontSize),
-                letterSpacing: st.eyebrow.letterSpacing,
-                textTransform: "uppercase",
-                color: theme.accentPrimaryLight,
-                fontWeight: st.eyebrow.fontWeight,
+                display: "flex",
+                alignItems: "center",
+                gap: s(18),
+                width: "100%",
+                maxWidth: isPortrait ? "92%" : "72%",
+                marginBottom: Math.round(s(st.eyebrow.marginBottom) * 1.15),
               }}
             >
-              {content.eyebrow}
-            </span>
-          </div>
-        )}
+              <div
+                style={{
+                  flex: 1,
+                  height: 1,
+                  background: `linear-gradient(90deg, transparent, ${theme.borderStrong})`,
+                }}
+              />
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: s(st.eyebrow.gap),
+                  padding: `${s(st.eyebrow.paddingY)}px ${s(st.eyebrow.paddingX)}px`,
+                  borderRadius: 999,
+                  backgroundColor: theme.bgElevated,
+                  border: `1px solid ${theme.borderStrong}`,
+                  flexShrink: 0,
+                }}
+              >
+                <span
+                  style={{
+                    width: s(st.eyebrow.dotSize),
+                    height: s(st.eyebrow.dotSize),
+                    borderRadius: "50%",
+                    backgroundColor: theme.accentPrimary,
+                  }}
+                />
+                <span
+                  style={{
+                    fontFamily: theme.fontMono,
+                    fontSize: s(st.eyebrow.fontSize),
+                    letterSpacing: st.eyebrow.letterSpacing,
+                    textTransform: "uppercase",
+                    color: theme.accentPrimaryLight,
+                    fontWeight: st.eyebrow.fontWeight,
+                  }}
+                >
+                  {content.eyebrow}
+                </span>
+              </div>
+              <div
+                style={{
+                  flex: 1,
+                  height: 1,
+                  background: `linear-gradient(90deg, ${theme.borderStrong}, transparent)`,
+                }}
+              />
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: s(st.eyebrow.gap),
+                padding: `${s(st.eyebrow.paddingY)}px ${s(st.eyebrow.paddingX)}px`,
+                borderRadius: 999,
+                backgroundColor: theme.bgSurface,
+                border: `1px solid ${theme.borderStrong}`,
+                marginBottom: s(st.eyebrow.marginBottom),
+              }}
+            >
+              <span
+                style={{
+                  width: s(st.eyebrow.dotSize),
+                  height: s(st.eyebrow.dotSize),
+                  borderRadius: "50%",
+                  backgroundColor: theme.accentPositive,
+                }}
+              />
+              <span
+                style={{
+                  fontFamily: theme.fontMono,
+                  fontSize: s(st.eyebrow.fontSize),
+                  letterSpacing: st.eyebrow.letterSpacing,
+                  textTransform: "uppercase",
+                  color: theme.accentPrimaryLight,
+                  fontWeight: st.eyebrow.fontWeight,
+                }}
+              >
+                {content.eyebrow}
+              </span>
+            </div>
+          ))}
 
         {/* Spotlight Statement Quote */}
         <RevealSlot

@@ -190,6 +190,11 @@ export function collectSceneTargets(scene: DraftScene, prefix: string): SceneTar
         const hostText = [item.label, item.annotation].filter(Boolean).join(" ");
         addMark(item.emphasis, hostText, itemPath);
       });
+      scene.content.events?.forEach((ev, idx) => {
+        const evPath = `${prefix}.content.events[${idx}].id`;
+        markIds.add(ev.id);
+        declaredIds.push({ id: ev.id, fieldPath: evPath });
+      });
       scene.content.insights?.forEach((ins, idx) => {
         const insPath = `${prefix}.content.insights[${idx}]`;
         addShow(ins.id, `${insPath}.id`);
@@ -267,6 +272,18 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
   const issues: ValidationIssue[] = [];
   const prefix = sceneIndex !== undefined ? `scenes[${sceneIndex}]` : "scene";
   const sceneId = scene.id;
+
+  // 0. Chapter label budget
+  checkMaxWeighted(
+    issues,
+    "E_OVERFLOW_TITLE",
+    sceneIndex,
+    sceneId,
+    `${prefix}.chapter`,
+    scene.chapter,
+    14,
+    "Scene chapter",
+  );
 
   // 1. Narration syntax & pace
   const parsed = parseNarration(scene.narration);
@@ -1149,6 +1166,26 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         24,
         "Media captionTag",
       );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.secondaryCaption`,
+        scene.content.secondaryCaption,
+        28,
+        "Media secondaryCaption",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
+        `${prefix}.content.secondaryCaptionTag`,
+        scene.content.secondaryCaptionTag,
+        24,
+        "Media secondaryCaptionTag",
+      );
       if (scene.content.points.length > 6) {
         issues.push({
           code: "E_OVERFLOW_SLOTS",
@@ -1218,8 +1255,21 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       break;
     }
     case "chart": {
-      const { chartType, scaleType, referenceLine, series, data, insights } =
-        scene.content;
+      const {
+        chartType,
+        scaleType,
+        secondaryScaleType,
+        referenceLine,
+        series,
+        data,
+        events,
+        insights,
+      } = scene.content;
+      const getSeriesAxis = (sIdx: number): "left" | "right" =>
+        chartType === "combo"
+          ? (series[sIdx]?.yAxis ?? (sIdx === 0 ? "left" : "right"))
+          : "left";
+
       checkMaxWeighted(
         issues,
         "E_OVERFLOW_TITLE",
@@ -1265,6 +1315,16 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         "E_OVERFLOW_SLOTS",
         sceneIndex,
         sceneId,
+        `${prefix}.content.secondaryUnit`,
+        scene.content.secondaryUnit,
+        8,
+        "Chart secondaryUnit",
+      );
+      checkMaxWeighted(
+        issues,
+        "E_OVERFLOW_SLOTS",
+        sceneIndex,
+        sceneId,
         `${prefix}.content.sourceNote`,
         scene.content.sourceNote,
         24,
@@ -1279,6 +1339,28 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
             sceneId,
             fieldPath: `${prefix}.content.series`,
             message: `Chart type "${chartType}" requires exactly 1 series (got ${series.length})`,
+            currentValue: series.length,
+          });
+        }
+      } else if (chartType === "diverging-bar") {
+        if (series.length < 1 || series.length > 2) {
+          issues.push({
+            code: "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.series`,
+            message: `Chart type "diverging-bar" series count (${series.length}) must be between 1 and 2`,
+            currentValue: series.length,
+          });
+        }
+      } else if (chartType === "combo") {
+        if (series.length < 2 || series.length > 3) {
+          issues.push({
+            code: "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.series`,
+            message: `Chart type "combo" series count (${series.length}) must be between 2 and 3`,
             currentValue: series.length,
           });
         }
@@ -1307,7 +1389,14 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       });
 
       const minData = chartType === "funnel" ? 3 : 2;
-      const maxData = chartType === "pie" || chartType === "funnel" ? 6 : 8;
+      const maxData =
+        chartType === "pie" || chartType === "funnel"
+          ? 6
+          : chartType === "bar" || chartType === "diverging-bar"
+            ? 15
+            : chartType === "combo"
+              ? 24
+              : 250;
       if (data.length < minData || data.length > maxData) {
         issues.push({
           code: "E_OVERFLOW_SLOTS",
@@ -1355,6 +1444,8 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         }
 
         item.values.forEach((val, vIdx) => {
+          const axis = getSeriesAxis(vIdx);
+          const axisScale = axis === "right" ? secondaryScaleType : scaleType;
           if (typeof val !== "number" || !Number.isFinite(val)) {
             issues.push({
               code: "E_SCHEMA",
@@ -1373,13 +1464,13 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
               message: `Chart type "${chartType}" requires non-negative values (got ${val})`,
               currentValue: val,
             });
-          } else if (scaleType === "log" && val <= 0) {
+          } else if (axisScale === "log" && val <= 0) {
             issues.push({
               code: "E_SCHEMA",
               sceneIndex,
               sceneId,
               fieldPath: `${dp}.values[${vIdx}]`,
-              message: `Logarithmic chart scale requires positive values > 0 (got ${val})`,
+              message: `Logarithmic chart scale (${axis} axis) requires positive values > 0 (got ${val})`,
               currentValue: val,
             });
           }
@@ -1389,35 +1480,68 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
         });
       });
 
-      if (scaleType === "log" && chartType !== "bar" && chartType !== "line") {
+      if (
+        scaleType === "log" &&
+        chartType !== "bar" &&
+        chartType !== "line" &&
+        chartType !== "combo"
+      ) {
         issues.push({
           code: "E_SCHEMA",
           sceneIndex,
           sceneId,
           fieldPath: `${prefix}.content.scaleType`,
-          message: `Chart scaleType "log" is only supported for "bar" and "line" charts`,
+          message: `Chart scaleType "log" is only supported for "bar", "line", and "combo" charts`,
           currentValue: scaleType,
         });
       }
 
+      if (secondaryScaleType === "log" && chartType !== "combo") {
+        issues.push({
+          code: "E_SCHEMA",
+          sceneIndex,
+          sceneId,
+          fieldPath: `${prefix}.content.secondaryScaleType`,
+          message: `Chart secondaryScaleType "log" is only supported for "combo" charts`,
+          currentValue: secondaryScaleType,
+        });
+      }
+
       if (referenceLine) {
-        if (chartType !== "bar" && chartType !== "line") {
+        if (
+          chartType !== "bar" &&
+          chartType !== "line" &&
+          chartType !== "diverging-bar" &&
+          chartType !== "combo"
+        ) {
           issues.push({
             code: "E_SCHEMA",
             sceneIndex,
             sceneId,
             fieldPath: `${prefix}.content.referenceLine`,
-            message: `Chart referenceLine is only supported for "bar" and "line" charts`,
+            message: `Chart referenceLine is only supported for "bar", "line", "diverging-bar", and "combo" charts`,
             currentValue: referenceLine,
           });
         }
-        if (scaleType === "log" && referenceLine.value <= 0) {
+        if (referenceLine.yAxis === "right" && chartType !== "combo") {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.referenceLine.yAxis`,
+            message: `Chart referenceLine yAxis "right" is only supported for "combo" charts`,
+            currentValue: referenceLine.yAxis,
+          });
+        }
+        const refScale =
+          referenceLine.yAxis === "right" ? secondaryScaleType : scaleType;
+        if (refScale === "log" && referenceLine.value <= 0) {
           issues.push({
             code: "E_SCHEMA",
             sceneIndex,
             sceneId,
             fieldPath: `${prefix}.content.referenceLine.value`,
-            message: `Chart referenceLine value must be > 0 when scaleType is "log"`,
+            message: `Chart referenceLine value must be > 0 when target axis scaleType is "log"`,
             currentValue: referenceLine.value,
           });
         }
@@ -1434,16 +1558,73 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       }
 
       if (scene.content.colorBySign === true) {
-        if (chartType !== "bar" || series.length !== 1) {
+        const validColorBySign =
+          (chartType === "bar" && series.length === 1) ||
+          chartType === "diverging-bar";
+        if (!validColorBySign) {
           issues.push({
             code: "E_SCHEMA",
             sceneIndex,
             sceneId,
             fieldPath: `${prefix}.content.colorBySign`,
-            message: `Chart colorBySign is only supported for single-series "bar" charts`,
+            message: `Chart colorBySign is only supported for single-series "bar" and "diverging-bar" charts`,
             currentValue: scene.content.colorBySign,
           });
         }
+      }
+
+      if (events && events.length > 0) {
+        if (
+          chartType !== "bar" &&
+          chartType !== "line" &&
+          chartType !== "combo"
+        ) {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.events`,
+            message: `Chart events are only supported for "bar", "line", and "combo" charts`,
+            currentValue: events.length,
+          });
+        }
+        if (events.length > 8) {
+          issues.push({
+            code: "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.events`,
+            message: `Chart events count (${events.length}) exceeds maximum 8`,
+            currentValue: events.length,
+          });
+        }
+        events.forEach((ev, idx) => {
+          const ep = `${prefix}.content.events[${idx}]`;
+          if (
+            !Number.isInteger(ev.index) ||
+            ev.index < 0 ||
+            ev.index >= data.length
+          ) {
+            issues.push({
+              code: "E_SCHEMA",
+              sceneIndex,
+              sceneId,
+              fieldPath: `${ep}.index`,
+              message: `Chart event "${ev.id}" index (${ev.index}) must be an integer within [0, ${Math.max(0, data.length - 1)}]`,
+              currentValue: ev.index,
+            });
+          }
+          checkMaxWeighted(
+            issues,
+            "E_OVERFLOW_SLOTS",
+            sceneIndex,
+            sceneId,
+            `${ep}.label`,
+            ev.label,
+            16,
+            `Chart event ${idx + 1} label`,
+          );
+        });
       }
 
       if (chartType === "pie" && data.length >= 2 && pieTotal <= 0) {
@@ -2009,6 +2190,41 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       fieldPath: `${prefix}.content.assetId`,
       message: `Media scene references missing assetId "${scene.content.assetId}" in scene.assets`,
       currentValue: scene.content.assetId,
+    });
+  }
+
+  if (scene.type === "media" && scene.content.layout === "dual-media") {
+    if (!scene.content.secondaryAssetId) {
+      issues.push({
+        code: "E_ASSET_REF",
+        sceneIndex,
+        sceneId,
+        fieldPath: `${prefix}.content.secondaryAssetId`,
+        message: `Media scene with layout "dual-media" requires secondaryAssetId`,
+        currentValue: scene.content.secondaryAssetId,
+      });
+    } else if (!assetIds.has(scene.content.secondaryAssetId)) {
+      issues.push({
+        code: "E_ASSET_REF",
+        sceneIndex,
+        sceneId,
+        fieldPath: `${prefix}.content.secondaryAssetId`,
+        message: `Media scene references missing secondaryAssetId "${scene.content.secondaryAssetId}" in scene.assets`,
+        currentValue: scene.content.secondaryAssetId,
+      });
+    }
+  } else if (
+    scene.type === "media" &&
+    scene.content.secondaryAssetId &&
+    !assetIds.has(scene.content.secondaryAssetId)
+  ) {
+    issues.push({
+      code: "E_ASSET_REF",
+      sceneIndex,
+      sceneId,
+      fieldPath: `${prefix}.content.secondaryAssetId`,
+      message: `Media scene references missing secondaryAssetId "${scene.content.secondaryAssetId}" in scene.assets`,
+      currentValue: scene.content.secondaryAssetId,
     });
   }
 

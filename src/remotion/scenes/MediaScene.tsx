@@ -10,6 +10,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type {
   AssetRequest,
   BrandKitConfig,
@@ -44,6 +45,7 @@ export interface MediaSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 const POINT_BADGE_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -594,6 +596,7 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.MediaScene;
@@ -602,7 +605,16 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
 
   const assetReq = assets?.find((a) => a.id === content.assetId);
   const resolved = resolvedAssets[content.assetId];
-  const isHero = isPortrait || content.layout === "hero-media";
+  const isDualMedia = content.layout === "dual-media";
+  const isHero = isPortrait || content.layout === "hero-media" || isDualMedia;
+  const secondaryAssetReq =
+    isDualMedia && content.secondaryAssetId
+      ? assets?.find((a) => a.id === content.secondaryAssetId)
+      : undefined;
+  const secondaryResolved =
+    isDualMedia && content.secondaryAssetId
+      ? resolvedAssets[content.secondaryAssetId]
+      : undefined;
 
   const visualNode = (
     <AssetVisualFrame
@@ -619,7 +631,9 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
     />
   );
 
-  const useHeroGrid = isHero && !isPortrait && content.points.length >= 4;
+  const useHeroGrid =
+    (isHero && !isPortrait && content.points.length >= 4) ||
+    (isDualMedia && !isPortrait && content.points.length >= 2);
   const isDensePoints = content.points.length >= 5;
   const effectiveListGap = isDensePoints
     ? Math.round(s(ptTheme.listGap) * 0.6)
@@ -804,8 +818,65 @@ export const MediaScene: React.FC<MediaSceneProps> = ({
       footerTag=""
       glowVariant="media"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
-      {isHero ? (
+      {isDualMedia ? (
+        <>
+          <SceneHeader
+            title={
+              content.titleAccent
+                ? `${content.title}${content.titleAccent}`
+                : content.title
+            }
+            subtitle={content.subtitle}
+            theme={theme}
+            scale={scale}
+            isPortrait={isPortrait}
+          />
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              gap: s(content.points.length > 0 ? 16 : 0),
+              minHeight: 0,
+            }}
+          >
+            <div
+              data-dual-media="true"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                display: "grid",
+                gridTemplateColumns: isPortrait
+                  ? "minmax(0, 1fr)"
+                  : "repeat(2, minmax(0, 1fr))",
+                gridTemplateRows: isPortrait
+                  ? "repeat(2, minmax(0, 1fr))"
+                  : "minmax(0, 1fr)",
+                gap: s(isPortrait ? 14 : 20),
+              }}
+            >
+              {visualNode}
+              <AssetVisualFrame
+                assetReq={secondaryAssetReq}
+                resolved={secondaryResolved}
+                points={[]}
+                cues={cues}
+                caption={content.secondaryCaption}
+                captionTag={content.secondaryCaptionTag}
+                theme={theme}
+                scale={scale}
+                isPortrait={isPortrait}
+                isHero={true}
+              />
+            </div>
+            {content.points.length > 0 && (
+              <div style={{ flexShrink: 0 }}>{pointsNode}</div>
+            )}
+          </div>
+        </>
+      ) : isHero ? (
         <>
           <SceneHeader
             title={

@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type {
   BrandKitConfig,
@@ -24,6 +25,7 @@ export interface TableSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 function getShowCueFrame(cues: VisualCue[], targetId: string): number | null {
@@ -128,6 +130,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -266,6 +269,7 @@ export const TableScene: React.FC<TableSceneProps> = ({
       bgPattern="grid"
       glowVariant="table"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <SceneHeader
         title={content.title}

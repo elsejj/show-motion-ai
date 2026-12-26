@@ -1,4 +1,5 @@
 import React from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type {
   BrandKitConfig,
   CardsContent,
@@ -23,6 +24,7 @@ export interface CardsSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 function resolveToneColors(tone: CardWallTone | undefined, theme: ThemeTokens) {
@@ -65,6 +67,7 @@ export const CardsScene: React.FC<CardsSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.CardsScene;
@@ -93,6 +96,7 @@ export const CardsScene: React.FC<CardsSceneProps> = ({
       bgPattern="dots"
       glowVariant="cards"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <div
         style={{

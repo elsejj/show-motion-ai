@@ -16,6 +16,8 @@ import {
   continueRender,
   delayRender,
 } from "remotion";
+import type { ChapterTrackState } from "../shared/hydration/chapters";
+import { buildChapterTrackState } from "../shared/hydration/chapters";
 import type {
   BrandKitConfig,
   FinalIR,
@@ -90,6 +92,7 @@ export const SceneRenderer: React.FC<{
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }> = ({
   scene,
   theme,
@@ -100,12 +103,14 @@ export const SceneRenderer: React.FC<{
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const chromeProps = {
     sceneIndex,
     totalScenes,
     deckTitle,
     brandKit,
+    chapterTrack,
   };
 
   switch (scene.type) {
@@ -416,6 +421,11 @@ export const DeckComposition: React.FC<DeckCompositionProps> = ({
                   totalScenes={totalScenesOverride ?? ir.scenes.length}
                   deckTitle={ir.meta.title}
                   brandKit={ir.meta.brandKit}
+                  chapterTrack={buildChapterTrackState(
+                    ir.scenes,
+                    index,
+                    ir.meta.showChapterBar,
+                  )}
                 />
                 {scene.audio.url && (
                   <Sequence

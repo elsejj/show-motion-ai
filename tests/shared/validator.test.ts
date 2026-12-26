@@ -1151,4 +1151,137 @@ describe("validator gate error rules", () => {
     });
     expect(analyzeDraftIR(cnDeck).valid).toBe(true);
   });
+
+  test("Wave 2: chart caps, events, diverging-bar, combo, dual-media, chapter, and section-divider", () => {
+    // 1. 12-month bar chart valid, 16-month bar rejected
+    const bar12 = createDefaultScene("chart", "s_bar12");
+    if (bar12.type === "chart") {
+      bar12.content.chartType = "bar";
+      bar12.content.series = [{ id: "ser_vol", name: "成交额", tone: "primary" }];
+      bar12.content.colorBySign = true;
+      bar12.content.data = Array.from({ length: 12 }, (_, i) => ({
+        id: `m_${i + 1}`,
+        label: `${i + 1}月`,
+        values: [i % 2 === 0 ? 12 + i : -5 - i],
+      }));
+      bar12.content.events = [
+        { id: "ev_peak", index: 5, label: "5.14 摸顶", tone: "negative", sfx: "impact" },
+      ];
+      bar12.narration = "观察全年12个月波动，[show:ser_vol]在五月出现[mark:ev_peak]阶段高点。";
+    }
+    expect(validateScene(bar12)).toEqual({ valid: true, issues: [] });
+
+    const bar16 = structuredClone(bar12);
+    if (bar16.type === "chart") {
+      bar16.content.data = Array.from({ length: 16 }, (_, i) => ({
+        id: `m_${i + 1}`,
+        label: `${i + 1}月`,
+        values: [10],
+      }));
+    }
+    expect(
+      validateScene(bar16).issues.some((i) => i.fieldPath.endsWith(".data")),
+    ).toBe(true);
+
+    // 2. 250-point line chart with events and drawDurationMs valid; out-of-range event index rejected
+    const line250 = createDefaultScene("chart", "s_line250");
+    if (line250.type === "chart") {
+      line250.content.chartType = "line";
+      line250.content.drawDurationMs = 2400;
+      line250.content.series = [{ id: "ser_idx", name: "上证指数", tone: "primary" }];
+      line250.content.data = Array.from({ length: 250 }, (_, i) => ({
+        id: `d_${i}`,
+        label: `D${i + 1}`,
+        values: [3000 + Math.sin(i / 10) * 200],
+      }));
+      line250.content.events = [
+        { id: "ev_rev", index: 220, label: "11.27 反转", tone: "positive" },
+      ];
+      line250.narration = "看全年250个交易日走势，[show:ser_idx]并在[mark:ev_rev]完成情绪反转。";
+    }
+    expect(validateScene(line250)).toEqual({ valid: true, issues: [] });
+
+    const badEv = structuredClone(line250);
+    if (badEv.type === "chart") {
+      badEv.content.events = [{ id: "ev_oob", index: 250, label: "越界" }];
+      badEv.narration = "看全年走势，[show:ser_idx]并在[mark:ev_oob]越界测试。";
+    }
+    expect(
+      validateScene(badEv).issues.some((i) => i.fieldPath.includes("events[0].index")),
+    ).toBe(true);
+
+    // 3. diverging-bar (1..2 series, <= 15 items)
+    const divBar = createDefaultScene("chart", "s_divbar");
+    if (divBar.type === "chart") {
+      divBar.content.chartType = "diverging-bar";
+      divBar.content.series = [
+        { id: "ser_h1", name: "上半年", tone: "positive" },
+        { id: "ser_h2", name: "下半年", tone: "negative" },
+      ];
+      divBar.content.data = [
+        { id: "r1", label: "红利低波", values: [14.1, 6.2] },
+        { id: "r2", label: "创业板指", values: [-8.5, -30.8] },
+        { id: "r3", label: "中证2000", values: [18.4, -22.1] },
+      ];
+      divBar.narration = "上半年和下半年风格剧烈翻转，[show:ser_h1]红利稳健而[show:ser_h2]成长承压。";
+    }
+    expect(validateScene(divBar)).toEqual({ valid: true, issues: [] });
+
+    // 4. combo dual-axis chart (2..3 series, <= 24 items, secondaryScaleType log validation)
+    const combo = createDefaultScene("chart", "s_combo");
+    if (combo.type === "chart") {
+      combo.content.chartType = "combo";
+      combo.content.unit = "亿";
+      combo.content.secondaryUnit = "点";
+      combo.content.series = [
+        { id: "ser_amt", name: "成交额", renderAs: "bar", yAxis: "left", tone: "primary" },
+        { id: "ser_sh", name: "上证指数", renderAs: "line", yAxis: "right", tone: "secondary" },
+      ];
+      combo.content.referenceLine = { value: 3200, label: "均线", tone: "positive", yAxis: "right" };
+      combo.content.data = Array.from({ length: 12 }, (_, i) => ({
+        id: `c_${i}`,
+        label: `${i + 1}月`,
+        values: [8000 + i * 300, 3000 + i * 35],
+      }));
+      combo.narration = "成交额柱体叠加[show:ser_amt]上证指数折线，[show:ser_sh]量价背离一目了然。";
+    }
+    expect(validateScene(combo)).toEqual({ valid: true, issues: [] });
+
+    // 5. media dual-media requires secondaryAssetId declared in scene.assets
+    const dualMedia = createDefaultScene("media", "s_dual");
+    if (dualMedia.type === "media") {
+      dualMedia.content.layout = "dual-media";
+      dualMedia.content.secondaryAssetId = "sec_img";
+      dualMedia.content.secondaryCaption = "SH588000 尾盘砸盘";
+      dualMedia.assets = [
+        { id: dualMedia.content.assetId, kind: "local-upload", path: "assets/left.png", prompt: "" },
+        { id: "sec_img", kind: "local-upload", path: "assets/right.png", prompt: "" },
+      ];
+      dualMedia.content.points = [];
+      dualMedia.narration = "对比左右双盘口走势，可以看到尾盘资金出现显著分化。";
+    }
+    expect(validateScene(dualMedia)).toEqual({ valid: true, issues: [] });
+
+    const badDual = structuredClone(dualMedia);
+    if (badDual.type === "media") {
+      badDual.assets = badDual.assets?.slice(0, 1);
+    }
+    expect(
+      validateScene(badDual).issues.some((i) => i.code === "E_ASSET_REF"),
+    ).toBe(true);
+
+    // 6. statement section-divider + chapter label budget
+    const divider = createDefaultScene("statement", "s_div_card");
+    if (divider.type === "statement") {
+      divider.chapter = "01 宏观背景";
+      divider.content.variant = "section-divider";
+    }
+    expect(validateScene(divider)).toEqual({ valid: true, issues: [] });
+
+    const badChapter = structuredClone(divider);
+    badChapter.chapter = "这是一个明显超过十四个字限制的超长章节标题名称";
+    expect(
+      validateScene(badChapter).issues.some((i) => i.fieldPath.endsWith(".chapter")),
+    ).toBe(true);
+  });
 });

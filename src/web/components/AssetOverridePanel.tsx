@@ -29,6 +29,8 @@ import { useWorkbenchStore } from "../store/workbench-store";
 
 export interface AssetOverridePanelProps {
   scene: MediaDraftScene | CoverDraftScene;
+  assetIdOverride?: string;
+  panelTitle?: string;
 }
 
 interface UploadedPreviewState {
@@ -77,6 +79,8 @@ function normalizeDragBox(
 
 export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
   scene,
+  assetIdOverride,
+  panelTitle,
 }) => {
   const {
     activeProject,
@@ -93,8 +97,8 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [uploadedPreview, setUploadedPreview] =
     useState<UploadedPreviewState | null>(null);
-  const scenePoints = scene.type === "media" ? scene.content.points : [];
-  const targetAssetId = scene.content.assetId ?? "cover_hero";
+  const scenePoints = scene.type === "media" && !assetIdOverride ? scene.content.points : [];
+  const targetAssetId = assetIdOverride ?? scene.content.assetId ?? "cover_hero";
   const [selectedPointId, setSelectedPointId] = useState<string | null>(
     scenePoints[0]?.id ?? null,
   );
@@ -158,7 +162,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
   const patchAsset = (patch: Partial<AssetRequest>) => {
     updateScene(scene.id, (prev) => {
       if (prev.type !== "media" && prev.type !== "cover") return prev;
-      const assetKey = prev.content.assetId ?? targetAssetId;
+      const assetKey = assetIdOverride ?? prev.content.assetId ?? targetAssetId;
       const list = prev.assets ? [...prev.assets] : [];
       const idx = list.findIndex((a) => a.id === assetKey);
       const nextAsset = { ...asset, id: assetKey, ...patch };
@@ -269,7 +273,7 @@ export const AssetOverridePanel: React.FC<AssetOverridePanelProps> = ({
           ) : (
             <ImageIcon className="h-3.5 w-3.5 text-sky-400" />
           )}
-          <span>视觉资产管理 ({asset.id})</span>
+          <span>{panelTitle ? `${panelTitle} (${asset.id})` : `视觉资产管理 (${asset.id})`}</span>
         </div>
         <Button
           type="button"

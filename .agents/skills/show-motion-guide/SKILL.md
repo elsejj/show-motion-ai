@@ -54,6 +54,7 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 | `sfxEnabled` | `boolean` | No | Enable/disable UI reveal & transition SFX (default `true`) |
 | `sfxVolumeDb` | number `-36..-6` | No | SFX gain in dB (default `-20`) |
 | `burnCaptions` | `boolean` | Yes | `false` for soft `.srt` only, `true` to burn hard subtitles |
+| `showChapterBar` | `boolean` | No | Global top chapter progress bar (`undefined` = auto when `>= 2` chapters exist) |
 | `targetTotalDurationSec` | number `5..3600` | No | Optional total duration budget in seconds for pre-hydration pacing warnings |
 | `brandKit` | `BrandKitConfig` | No | Custom palette (`primaryColor`, `secondaryColor`, `canvasColor`), `financeColorScheme` (`"intl"` \| `"cn"` for A-share red-up/green-down), `logoUrl`/`logoPath`/`logoUploadId`, `logoPosition`, `logoOpacity`, `hideLogoOnCover`, `imageStylePrefix`, `fontPreset` |
 
@@ -88,6 +89,7 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
 
 Every scene shares common top-level fields:
 - `id`: unique scene ID (`ID_PATTERN`)
+- `chapter?`: optional chapter label (`<= 14` weighted) grouped into the global top chapter progress bar
 - `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart" | "table" | "cards" | "timeline"`
 - `transition`: `"none" | "fade" | "slide-left" | "slide-up" | "wipe" | "iris" | "clock-wipe"`
 - `narration`: string obeying section 4
@@ -106,7 +108,7 @@ Every scene shares common top-level fields:
 1. **`cover`**
    - `title` (<= 20), `titleAccent?` (<= 18, gradient second line), `subtitle?` (<= 40), `eyebrow?` (<= 16), `badge?` (<= 20, top pill), `author?`, `event?` (<= 24), `date?` (<= 16), `highlights?` (`0..2` items: `{ label (<= 14), value (<= 14) }`), `badgeId?` (showable ID), `assetId?` (optional visual asset ID in `scene.assets[]`), `heroLayout?` (`"rings" | "split-media" | "bg-scrim"`)
 2. **`statement`**
-   - `sectionLabel?` (<= 20, top chrome label), `eyebrow?` (<= 18), `statement`: `{ id, text (<= 45), accentText? (<= 24, gradient substring), emphasis? }`, `detail?` (<= 55), `attribution?` (<= 30)
+   - `sectionLabel?` (<= 20, top chrome label), `eyebrow?` (<= 18), `variant?`: `"default" | "section-divider"` (lightweight chapter divider card), `statement`: `{ id, text (<= 45), accentText? (<= 24, gradient substring), emphasis? }`, `detail?` (<= 55), `attribution?` (<= 30)
 3. **`steps`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `summary?`: `{ label (<= 14), value (<= 18) }`, `layout?`: `"vertical" | "horizontal"` (up to 5 horizontal cards when `"horizontal"` is set; default auto-switches to vertical at 5)
    - `steps` (**1..5** items): `{ id, label?, tag? (<= 12), title (<= 16), description? (<= 32), metricLabel? (<= 14), metricValue? (<= 14), highlighted?, emphasis? }`
@@ -124,15 +126,16 @@ Every scene shares common top-level fields:
    - `cards` (**2..4** items): `[{ id, eyebrow? (<= 18), label (<= 14), value (<= 12), unit? (<= 8), delta?, trend?: "up" | "down" | "flat", accent?: "primary" | "secondary" | "positive" | "negative", highlighted?, animateValue?: boolean (default true count-up), caption? (<= 24), emphasis? }]`
    - `contextItems?` (**0..4** items): `[{ label (<= 14), value (<= 24) }]`
 7. **`media`**
-   - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24)
+   - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media" | "dual-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24), `secondaryAssetId?` (required for `"dual-media"`), `secondaryCaption?` (<= 28), `secondaryCaptionTag?` (<= 24)
    - `points` (**0..6** items): `[{ id, badge? (<= 4), title? (<= 18), text (<= 26), emphasis?, regionZoom? }]`
    - `scene.assets[]`: `[{ id, kind: "ai-image" | "mermaid" | "local-upload", prompt, aspectRatio?: "16:9" | "4:3" | "1:1" | "9:16", fit?: "cover" | "contain", uploadId?, path?, fallbackText? }]`
      - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`). For 16:9 `media` panels, prefer `flowchart LR` over tall `flowchart TD` and keep Chinese node labels concise (`<= 6–8` chars) to avoid awkward line-wrapping.
      - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal). Set `fit: "contain"` for diagrams/screenshots so edges are never cropped.
 8. **`chart`**
-   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `scaleType?`: `"linear" | "log"` (`bar`/`line` only; requires all values `> 0`), `valueFormat?`: `"auto" | "raw" | "compact" | "percent" | "wan" | "yi"`, `referenceLine?`: `{ value: number, label? (<= 18), tone?: "primary" | "secondary" | "positive" | "negative" }`, `colorBySign?: boolean` (single-series `bar` only; colors bars positive/negative using `brandKit.financeColorScheme`), `unit?` (<= 8), `sourceNote?` (<= 24)
-   - `series` (**1..3** for `bar`/`line`, **1** for `pie`/`funnel`): `[{ id, name (<= 14), tone?: "primary" | "secondary" | "positive" | "negative" }]`
-   - `data` (**2..8** for `bar`/`line`, **2..6** for `pie`, **3..6** for `funnel`): `[{ id, label (<= 12), values: number[] (length === series.length), annotation? (<= 14), highlighted?, emphasis? }]`
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel" | "diverging-bar" | "combo"`, `scaleType?`: `"linear" | "log"` (`bar`/`line`/`combo` left axis; requires `> 0`), `secondaryScaleType?`: `"linear" | "log"` (`combo` right axis), `valueFormat?`: `"auto" | "raw" | "compact" | "percent" | "wan" | "yi"`, `secondaryValueFormat?` (`combo` right axis), `referenceLine?`: `{ value: number, label? (<= 18), tone?: "primary" | "secondary" | "positive" | "negative", yAxis?: "left" | "right" }`, `colorBySign?: boolean` (single-series `bar` and `diverging-bar`), `drawDurationMs?`: integer `300..30000` (controls progressive line drawing speed), `unit?` (<= 8), `secondaryUnit?` (<= 8, `combo`), `sourceNote?` (<= 24)
+   - `series` (**1..3** for `bar`/`line`, **1..2** for `diverging-bar`, **2..3** for `combo`, **1** for `pie`/`funnel`): `[{ id, name (<= 14), tone?: "primary" | "secondary" | "positive" | "negative", renderAs?: "bar" | "line" (combo), yAxis?: "left" | "right" (combo) }]`
+   - `data` (**2..15** for `bar`/`diverging-bar`, **2..24** for `combo`, **2..250** for `line`, **2..6** for `pie`, **3..6** for `funnel`): `[{ id, label (<= 12), values: number[] (length === series.length), annotation? (<= 14), highlighted?, emphasis? }]`
+   - `events?` (**0..8**, for `bar`/`line`/`combo`): `[{ id, index (0..data.length-1), label (<= 16), tone?: "primary" | "secondary" | "positive" | "negative", sfx? }]` (mark-only IDs triggerable via `[mark:eventId]`)
    - `insights?` (**0..2**): `[{ id, label (<= 14), value (<= 16), emphasis? }]`
 9. **`table`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `highlightFirstColumn?` (`boolean`, default `true`), `sourceNote?` (<= 24)

@@ -255,6 +255,7 @@ function buildAssetPayload(
 export function extractPureDraftScene(scene: DraftScene): DraftScene {
   const base = {
     id: scene.id,
+    ...(scene.chapter !== undefined ? { chapter: scene.chapter } : {}),
     transition: scene.transition,
     narration: scene.narration,
     ...(scene.voice !== undefined ? { voice: scene.voice } : {}),

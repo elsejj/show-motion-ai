@@ -6,6 +6,7 @@ import type {
   CardsContent,
   ChartContent,
   ChartDataItem,
+  ChartEvent,
   ChartInsight,
   ChartReferenceLine,
   ChartSeries,
@@ -164,6 +165,7 @@ export const projectMetaSchema: z.ZodType<ProjectMeta> = z.strictObject({
   sfxEnabled: z.boolean().optional(),
   sfxVolumeDb: z.number().min(-36).max(-6).optional(),
   burnCaptions: z.boolean(),
+  showChapterBar: z.boolean().optional(),
   targetTotalDurationSec: z.number().min(5).max(3600).optional(),
   brandKit: brandKitSchema.optional(),
 });
@@ -201,6 +203,7 @@ export const coverContentSchema: z.ZodType<CoverContent> = z.strictObject({
 export const statementContentSchema: z.ZodType<StatementContent> = z.strictObject({
   sectionLabel: z.string().min(1).optional(),
   eyebrow: z.string().optional(),
+  variant: z.enum(["default", "section-divider"]).optional(),
   statement: z.strictObject({
     id: idSchema,
     text: z.string().min(1),
@@ -344,10 +347,13 @@ export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
   title: z.string().min(1),
   titleAccent: z.string().min(1).optional(),
   subtitle: z.string().min(1).optional(),
-  layout: z.enum(["split-left-text", "split-right-text", "hero-media"]),
+  layout: z.enum(["split-left-text", "split-right-text", "hero-media", "dual-media"]),
   assetId: idSchema,
   caption: z.string().optional(),
   captionTag: z.string().min(1).optional(),
+  secondaryAssetId: idSchema.optional(),
+  secondaryCaption: z.string().optional(),
+  secondaryCaptionTag: z.string().min(1).optional(),
   points: z
     .array(
       z.strictObject({
@@ -362,7 +368,18 @@ export const mediaContentSchema: z.ZodType<MediaContent> = z.strictObject({
     .max(6),
 });
 
-export const chartTypeSchema = z.enum(["bar", "line", "pie", "funnel"]);
+export const chartTypeSchema = z.enum([
+  "bar",
+  "line",
+  "pie",
+  "funnel",
+  "diverging-bar",
+  "combo",
+]);
+
+export const chartAxisSideSchema = z.enum(["left", "right"]);
+
+export const chartSeriesRenderAsSchema = z.enum(["bar", "line"]);
 
 export const chartScaleTypeSchema = z.enum(["linear", "log"]);
 
@@ -386,6 +403,15 @@ export const chartReferenceLineSchema: z.ZodType<ChartReferenceLine> = z.strictO
   value: z.number().finite(),
   label: z.string().min(1).optional(),
   tone: chartReferenceLineToneSchema.optional(),
+  yAxis: chartAxisSideSchema.optional(),
+});
+
+export const chartEventSchema: z.ZodType<ChartEvent> = z.strictObject({
+  id: idSchema,
+  index: z.number().int().min(0),
+  label: z.string().min(1),
+  tone: chartReferenceLineToneSchema.optional(),
+  sfx: sfxCueKindSchema.optional(),
 });
 
 export const chartSeriesToneSchema = z.enum([
@@ -399,6 +425,8 @@ export const chartSeriesSchema: z.ZodType<ChartSeries> = z.strictObject({
   id: idSchema,
   name: z.string().min(1),
   tone: chartSeriesToneSchema.optional(),
+  renderAs: chartSeriesRenderAsSchema.optional(),
+  yAxis: chartAxisSideSchema.optional(),
 });
 
 export const chartDataItemSchema: z.ZodType<ChartDataItem> = z.strictObject({
@@ -424,12 +452,17 @@ export const chartContentSchema: z.ZodType<ChartContent> = z.strictObject({
   chartType: chartTypeSchema,
   scaleType: chartScaleTypeSchema.optional(),
   valueFormat: chartValueFormatSchema.optional(),
+  secondaryScaleType: chartScaleTypeSchema.optional(),
+  secondaryValueFormat: chartValueFormatSchema.optional(),
   referenceLine: chartReferenceLineSchema.optional(),
   colorBySign: z.boolean().optional(),
+  drawDurationMs: z.number().int().min(300).max(30000).optional(),
   unit: z.string().min(1).optional(),
+  secondaryUnit: z.string().min(1).optional(),
   sourceNote: z.string().min(1).optional(),
   series: z.array(chartSeriesSchema).min(1).max(3),
-  data: z.array(chartDataItemSchema).min(2).max(8),
+  data: z.array(chartDataItemSchema).min(2).max(250),
+  events: z.array(chartEventSchema).max(8).optional(),
   insights: z.array(chartInsightSchema).max(2).optional(),
 });
 
@@ -560,6 +593,7 @@ export const assetRequestSchema: z.ZodType<AssetRequest> = z.strictObject({
 
 const draftSceneBaseShape = {
   id: idSchema,
+  chapter: z.string().min(1).optional(),
   transition: transitionTypeSchema,
   assets: z.array(assetRequestSchema).optional(),
   narration: z.string(),
@@ -770,6 +804,7 @@ export const finalMetaSchema = z.strictObject({
   sfxEnabled: z.boolean().optional(),
   sfxVolumeDb: z.number().min(-36).max(-6).optional(),
   burnCaptions: z.boolean(),
+  showChapterBar: z.boolean().optional(),
   targetTotalDurationSec: z.number().min(5).max(3600).optional(),
   brandKit: brandKitSchema.optional(),
   totalDurationInFrames: z.number().int().min(1),

@@ -1,4 +1,5 @@
 import React from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import { Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import type { BrandKitConfig, MetricCard, MetricsContent, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
@@ -19,6 +20,7 @@ export interface MetricsSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 export interface ParsedCountUpValue {
@@ -133,6 +135,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -165,6 +168,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
       glowVariant="metrics"
       hideFooter={hasContextStrip}
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <SceneHeader
         title={content.title}

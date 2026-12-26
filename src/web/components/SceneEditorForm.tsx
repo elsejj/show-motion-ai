@@ -1,8 +1,10 @@
 import { AlertCircle, Plus, Trash2, Wand2 } from "lucide-react";
 import React, { useMemo, useRef, useState } from "react";
 import type {
+  ChartAxisSide,
   ChartReferenceLineTone,
   ChartScaleType,
+  ChartSeriesRenderAs,
   ChartSeriesTone,
   ChartType,
   ChartValueFormat,
@@ -307,6 +309,27 @@ export const SceneEditorForm: React.FC = () => {
             </select>
           </div>
           <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <Label htmlFor={`chapter-${scene.id}`} className="text-xs">
+                章节标签 (chapter)
+              </Label>
+              <WeightedBadge value={scene.chapter} max={14} />
+            </div>
+            <Input
+              id={`chapter-${scene.id}`}
+              value={scene.chapter ?? ""}
+              aria-invalid={weightedLength(scene.chapter ?? "") > 14}
+              onChange={(e) =>
+                updateScene(scene.id, (prev) => ({
+                  ...prev,
+                  chapter: e.target.value.trim() ? e.target.value : undefined,
+                }))
+              }
+              placeholder="如 01 开场（可选）"
+              className="h-8 text-xs"
+            />
+          </div>
+          <div className="col-span-2 space-y-1">
             <div className="flex items-center justify-between">
               <Label htmlFor={`targetdur-${scene.id}`} className="text-xs">
                 目标时长 (ms)
@@ -822,6 +845,35 @@ export const SceneEditorForm: React.FC = () => {
                 />
               </div>
               <div className="space-y-1">
+                <Label htmlFor="stmt-variant" className="text-xs">
+                  版式变体 (variant)
+                </Label>
+                <select
+                  id="stmt-variant"
+                  value={scene.content.variant ?? "default"}
+                  onChange={(e) =>
+                    updateScene(scene.id, (p) =>
+                      p.type === "statement"
+                        ? {
+                            ...p,
+                            content: {
+                              ...p.content,
+                              variant:
+                                e.target.value === "section-divider"
+                                  ? "section-divider"
+                                  : undefined,
+                            },
+                          }
+                        : p,
+                    )
+                  }
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="default">default 标准金句</option>
+                  <option value="section-divider">section-divider 章节转场卡</option>
+                </select>
+              </div>
+              <div className="col-span-2 space-y-1">
                 <div className="flex justify-between">
                   <Label htmlFor="stmt-eyebrow" className="text-xs">
                     居中胶囊 (eyebrow)
@@ -2699,27 +2751,55 @@ export const SceneEditorForm: React.FC = () => {
                 <select
                   id="media-layout"
                   value={scene.content.layout}
-                  onChange={(e) =>
-                    updateScene(scene.id, (p) =>
-                      p.type === "media"
-                        ? {
-                            ...p,
-                            content: {
-                              ...p.content,
-                              layout: e.target.value as
-                                | "split-left-text"
-                                | "split-right-text"
-                                | "hero-media",
-                            },
-                          }
-                        : p,
-                    )
-                  }
+                  onChange={(e) => {
+                    const nextLayout = e.target.value as
+                      | "split-left-text"
+                      | "split-right-text"
+                      | "hero-media"
+                      | "dual-media";
+                    updateScene(scene.id, (p) => {
+                      if (p.type !== "media") return p;
+                      if (nextLayout === "dual-media") {
+                        const secId =
+                          p.content.secondaryAssetId ?? "media_secondary";
+                        const hasSec = (p.assets ?? []).some(
+                          (a) => a.id === secId,
+                        );
+                        return {
+                          ...p,
+                          assets: hasSec
+                            ? p.assets
+                            : [
+                                ...(p.assets ?? []),
+                                {
+                                  id: secId,
+                                  kind: "ai-image" as const,
+                                  prompt: "Comparison secondary visual illustration",
+                                  aspectRatio: "16:9" as const,
+                                },
+                              ],
+                          content: {
+                            ...p.content,
+                            layout: nextLayout,
+                            secondaryAssetId: secId,
+                          },
+                        };
+                      }
+                      return {
+                        ...p,
+                        content: {
+                          ...p.content,
+                          layout: nextLayout,
+                        },
+                      };
+                    });
+                  }}
                   className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
                 >
                   <option value="split-left-text">左文右图</option>
                   <option value="split-right-text">左图右文</option>
                   <option value="hero-media">大图置顶</option>
+                  <option value="dual-media">双图并排对比</option>
                 </select>
               </div>
             </div>
@@ -2925,7 +3005,89 @@ export const SceneEditorForm: React.FC = () => {
               ))}
             </div>
 
-            <AssetOverridePanel scene={scene} />
+            <AssetOverridePanel
+              scene={scene}
+              panelTitle={
+                scene.content.layout === "dual-media"
+                  ? "主图资产 (左/上)"
+                  : undefined
+              }
+            />
+
+            {scene.content.layout === "dual-media" &&
+              scene.content.secondaryAssetId && (
+                <div className="space-y-2 rounded-md border border-border/70 bg-background/30 p-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <div className="flex justify-between">
+                        <Label htmlFor="media-sec-caption" className="text-xs">
+                          副图图注 (secondaryCaption)
+                        </Label>
+                        <WeightedBadge
+                          value={scene.content.secondaryCaption}
+                          max={28}
+                        />
+                      </div>
+                      <Input
+                        id="media-sec-caption"
+                        value={scene.content.secondaryCaption ?? ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) =>
+                            p.type === "media"
+                              ? {
+                                  ...p,
+                                  content: {
+                                    ...p.content,
+                                    secondaryCaption:
+                                      e.target.value || undefined,
+                                  },
+                                }
+                              : p,
+                          )
+                        }
+                        placeholder="右侧/下方图片说明"
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex justify-between">
+                        <Label htmlFor="media-sec-tag" className="text-xs">
+                          副图角标 (secondaryCaptionTag)
+                        </Label>
+                        <WeightedBadge
+                          value={scene.content.secondaryCaptionTag}
+                          max={24}
+                        />
+                      </div>
+                      <Input
+                        id="media-sec-tag"
+                        value={scene.content.secondaryCaptionTag ?? ""}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) =>
+                            p.type === "media"
+                              ? {
+                                  ...p,
+                                  content: {
+                                    ...p.content,
+                                    secondaryCaptionTag:
+                                      e.target.value || undefined,
+                                  },
+                                }
+                              : p,
+                          )
+                        }
+                        placeholder="右侧对比标签(可选)"
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                  <AssetOverridePanel
+                    scene={scene}
+                    assetIdOverride={scene.content.secondaryAssetId}
+                    panelTitle="副图资产 (右/下)"
+                  />
+                </div>
+              )}
           </div>
         )}
 
@@ -3025,9 +3187,21 @@ export const SceneEditorForm: React.FC = () => {
                       if (p.type !== "chart") return p;
                       const singleSeries =
                         nextType === "pie" || nextType === "funnel";
-                      const nextSeries = singleSeries
+                      let nextSeries = singleSeries
                         ? [p.content.series[0] ?? { id: "ser_1", name: "数值", tone: "primary" as const }]
-                        : p.content.series;
+                        : [...p.content.series];
+                      if (nextType === "diverging-bar" && nextSeries.length > 2) {
+                        nextSeries = nextSeries.slice(0, 2);
+                      }
+                      if (nextType === "combo" && nextSeries.length < 2) {
+                        nextSeries.push({
+                          id: "ser_line",
+                          name: "折线指标",
+                          tone: "secondary",
+                          renderAs: "line",
+                          yAxis: "right",
+                        });
+                      }
                       let nextData = p.content.data.map((d) => ({
                         ...d,
                         values: singleSeries
@@ -3036,6 +3210,13 @@ export const SceneEditorForm: React.FC = () => {
                       }));
                       if (nextType === "pie" || nextType === "funnel") {
                         nextData = nextData.slice(0, 6);
+                      } else if (
+                        nextType === "bar" ||
+                        nextType === "diverging-bar"
+                      ) {
+                        nextData = nextData.slice(0, 15);
+                      } else if (nextType === "combo") {
+                        nextData = nextData.slice(0, 24);
                       }
                       if (nextType === "funnel") {
                         while (nextData.length < 3) {
@@ -3047,13 +3228,26 @@ export const SceneEditorForm: React.FC = () => {
                           });
                         }
                       }
+                      const keepColorBySign =
+                        (nextType === "bar" && nextSeries.length === 1) ||
+                        nextType === "diverging-bar";
+                      const keepEvents =
+                        nextType === "bar" ||
+                        nextType === "line" ||
+                        nextType === "combo";
                       return {
                         ...p,
                         content: {
                           ...p.content,
                           chartType: nextType,
-                          ...(nextType !== "bar" || nextSeries.length !== 1
-                            ? { colorBySign: undefined }
+                          ...(!keepColorBySign ? { colorBySign: undefined } : {}),
+                          ...(!keepEvents ? { events: undefined } : {}),
+                          ...(nextType !== "combo"
+                            ? {
+                                secondaryUnit: undefined,
+                                secondaryScaleType: undefined,
+                                secondaryValueFormat: undefined,
+                              }
                             : {}),
                           series: nextSeries,
                           data: nextData,
@@ -3065,6 +3259,8 @@ export const SceneEditorForm: React.FC = () => {
                 >
                   <option value="bar">bar 柱状图</option>
                   <option value="line">line 折线图</option>
+                  <option value="diverging-bar">diverging-bar 正负镜像图</option>
+                  <option value="combo">combo 双轴组合图</option>
                   <option value="pie">pie 饼环图</option>
                   <option value="funnel">funnel 漏斗图</option>
                 </select>
@@ -3126,7 +3322,9 @@ export const SceneEditorForm: React.FC = () => {
             </div>
 
             {(scene.content.chartType === "bar" ||
-              scene.content.chartType === "line") && (
+              scene.content.chartType === "line" ||
+              scene.content.chartType === "diverging-bar" ||
+              scene.content.chartType === "combo") && (
               <div className="grid grid-cols-2 gap-2 rounded-md border border-border/70 bg-background/40 p-2.5">
                 <div className="space-y-1">
                   <Label htmlFor="chart-scale" className="text-xs">
@@ -3283,30 +3481,101 @@ export const SceneEditorForm: React.FC = () => {
                     </select>
                   </div>
                 </div>
-                {scene.content.chartType === "bar" &&
-                  scene.content.series.length === 1 && (
-                    <label className="col-span-2 flex cursor-pointer items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(scene.content.colorBySign)}
-                        onChange={(e) =>
-                          updateScene(scene.id, (p) =>
-                            p.type === "chart"
-                              ? {
-                                  ...p,
-                                  content: {
-                                    ...p.content,
-                                    colorBySign: e.target.checked || undefined,
-                                  },
-                                }
-                              : p,
-                          )
-                        }
-                        className="accent-sky-400"
+                {((scene.content.chartType === "bar" &&
+                  scene.content.series.length === 1) ||
+                  scene.content.chartType === "diverging-bar") && (
+                  <label className="col-span-2 flex cursor-pointer items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(scene.content.colorBySign)}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "chart"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  colorBySign: e.target.checked || undefined,
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      className="accent-sky-400"
+                    />
+                    <span>按数值正负自动着色 (colorBySign · 跟随红涨绿跌设置)</span>
+                  </label>
+                )}
+                {(scene.content.chartType === "line" ||
+                  scene.content.chartType === "combo") && (
+                  <div className="col-span-2 grid grid-cols-2 gap-2 pt-1">
+                    <div className="space-y-1">
+                      <Label htmlFor="chart-draw-ms" className="text-[11px]">
+                        画线推进时长 ms (可选, 300..30000)
+                      </Label>
+                      <Input
+                        id="chart-draw-ms"
+                        type="number"
+                        step="100"
+                        min="300"
+                        max="30000"
+                        value={scene.content.drawDurationMs ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "chart") return p;
+                            if (!raw) {
+                              return {
+                                ...p,
+                                content: { ...p.content, drawDurationMs: undefined },
+                              };
+                            }
+                            const n = Math.round(Number(raw));
+                            if (!Number.isFinite(n)) return p;
+                            return {
+                              ...p,
+                              content: {
+                                ...p.content,
+                                drawDurationMs: Math.max(300, Math.min(30000, n)),
+                              },
+                            };
+                          });
+                        }}
+                        placeholder="自动节奏"
+                        className="h-7 font-mono text-[11px]"
                       />
-                      <span>按数值正负自动着色 (colorBySign · 跟随红涨绿跌设置)</span>
-                    </label>
-                  )}
+                    </div>
+                    {scene.content.chartType === "combo" && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between">
+                          <Label htmlFor="chart-sec-unit" className="text-[11px]">
+                            右轴单位 (secondaryUnit)
+                          </Label>
+                          <WeightedBadge value={scene.content.secondaryUnit} max={8} />
+                        </div>
+                        <Input
+                          id="chart-sec-unit"
+                          value={scene.content.secondaryUnit ?? ""}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) =>
+                              p.type === "chart"
+                                ? {
+                                    ...p,
+                                    content: {
+                                      ...p.content,
+                                      secondaryUnit: e.target.value || undefined,
+                                    },
+                                  }
+                                : p,
+                            )
+                          }
+                          placeholder="如 点 / %"
+                          className="h-7 text-[11px]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -3318,7 +3587,9 @@ export const SceneEditorForm: React.FC = () => {
                   {scene.content.chartType === "pie" ||
                   scene.content.chartType === "funnel"
                     ? 1
-                    : 3}
+                    : scene.content.chartType === "diverging-bar"
+                      ? 2
+                      : 3}
                   )
                 </span>
                 <Button
@@ -3328,6 +3599,8 @@ export const SceneEditorForm: React.FC = () => {
                   disabled={
                     scene.content.chartType === "pie" ||
                     scene.content.chartType === "funnel" ||
+                    (scene.content.chartType === "diverging-bar" &&
+                      scene.content.series.length >= 2) ||
                     scene.content.series.length >= 3
                   }
                   onClick={() =>
@@ -3438,9 +3711,188 @@ export const SceneEditorForm: React.FC = () => {
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
+                  {scene.content.chartType === "combo" && (
+                    <div className="col-span-12 flex items-center gap-1.5 pt-1">
+                      <select
+                        aria-label={`系列形态 ${sIdx + 1}`}
+                        value={ser.renderAs ?? (sIdx === 0 ? "bar" : "line")}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "chart") return p;
+                            const next = [...p.content.series];
+                            next[sIdx] = {
+                              ...ser,
+                              renderAs: e.target.value as ChartSeriesRenderAs,
+                            };
+                            return { ...p, content: { ...p.content, series: next } };
+                          })
+                        }
+                        className="h-6 rounded border border-input bg-background px-1.5 text-[10px]"
+                      >
+                        <option value="bar">柱状 bar</option>
+                        <option value="line">折线 line</option>
+                      </select>
+                      <select
+                        aria-label={`系列坐标轴 ${sIdx + 1}`}
+                        value={ser.yAxis ?? (sIdx === 0 ? "left" : "right")}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) => {
+                            if (p.type !== "chart") return p;
+                            const next = [...p.content.series];
+                            next[sIdx] = {
+                              ...ser,
+                              yAxis: e.target.value as ChartAxisSide,
+                            };
+                            return { ...p, content: { ...p.content, series: next } };
+                          })
+                        }
+                        className="h-6 rounded border border-input bg-background px-1.5 text-[10px]"
+                      >
+                        <option value="left">左轴 left</option>
+                        <option value="right">右轴 right</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
+
+            {/* Chart Events Editor (bar / line / combo) */}
+            {(scene.content.chartType === "bar" ||
+              scene.content.chartType === "line" ||
+              scene.content.chartType === "combo") && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">
+                    关键事件竖线 ({scene.content.events?.length ?? 0}/8)
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={(scene.content.events?.length ?? 0) >= 8}
+                    onClick={() =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "chart") return p;
+                        const evs = p.content.events ?? [];
+                        const n = evs.length + 1;
+                        return {
+                          ...p,
+                          content: {
+                            ...p.content,
+                            events: [
+                              ...evs,
+                              {
+                                id: `ev_${n}`,
+                                index: Math.min(
+                                  Math.max(0, p.content.data.length - 1),
+                                  Math.floor(p.content.data.length / 2),
+                                ),
+                                label: `事件 ${n}`,
+                                tone: "negative",
+                              },
+                            ],
+                          },
+                        };
+                      })
+                    }
+                    className="h-6 gap-1 px-2 text-[11px]"
+                  >
+                    <Plus className="h-3 w-3" />
+                    添加事件
+                  </Button>
+                </div>
+                {(scene.content.events ?? []).map((ev, eIdx) => (
+                  <div
+                    key={ev.id}
+                    className="grid grid-cols-12 items-center gap-1 rounded border border-border/60 p-1.5"
+                  >
+                    <span className="col-span-2 truncate font-mono text-[10px] text-amber-300">
+                      [mark:{ev.id}]
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={Math.max(0, scene.content.data.length - 1)}
+                      aria-label={`事件索引 ${eIdx + 1}`}
+                      value={ev.index}
+                      onChange={(e) => {
+                        const idxVal = Math.max(
+                          0,
+                          Math.min(
+                            Math.max(0, scene.content.data.length - 1),
+                            Math.round(Number(e.target.value) || 0),
+                          ),
+                        );
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "chart") return p;
+                          const events = [...(p.content.events ?? [])];
+                          events[eIdx] = { ...ev, index: idxVal };
+                          return { ...p, content: { ...p.content, events } };
+                        });
+                      }}
+                      className="col-span-2 h-7 font-mono text-[11px]"
+                    />
+                    <Input
+                      aria-label={`事件标签 ${eIdx + 1}`}
+                      value={ev.label}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "chart") return p;
+                          const events = [...(p.content.events ?? [])];
+                          events[eIdx] = { ...ev, label: e.target.value };
+                          return { ...p, content: { ...p.content, events } };
+                        })
+                      }
+                      placeholder="5.14 摸顶"
+                      className="col-span-4 h-7 text-[11px]"
+                    />
+                    <select
+                      aria-label={`事件色调 ${eIdx + 1}`}
+                      value={ev.tone ?? "primary"}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "chart") return p;
+                          const events = [...(p.content.events ?? [])];
+                          events[eIdx] = {
+                            ...ev,
+                            tone: e.target.value as ChartReferenceLineTone,
+                          };
+                          return { ...p, content: { ...p.content, events } };
+                        })
+                      }
+                      className="col-span-3 h-7 rounded border border-input bg-background px-1 text-[10px]"
+                    >
+                      <option value="primary">primary</option>
+                      <option value="secondary">secondary</option>
+                      <option value="positive">positive</option>
+                      <option value="negative">negative</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateScene(scene.id, (p) =>
+                          p.type === "chart"
+                            ? {
+                                ...p,
+                                content: {
+                                  ...p.content,
+                                  events: (p.content.events ?? []).filter(
+                                    (_, i) => i !== eIdx,
+                                  ),
+                                },
+                              }
+                            : p,
+                        )
+                      }
+                      className="col-span-1 text-rose-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Data Rows Editor */}
             {(() => {
@@ -3449,7 +3901,12 @@ export const SceneEditorForm: React.FC = () => {
                 scene.content.chartType === "pie" ||
                 scene.content.chartType === "funnel"
                   ? 6
-                  : 8;
+                  : scene.content.chartType === "bar" ||
+                      scene.content.chartType === "diverging-bar"
+                    ? 15
+                    : scene.content.chartType === "combo"
+                      ? 24
+                      : 250;
               return (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">

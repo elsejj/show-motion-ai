@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type { BrandKitConfig, CodeContent, CodeHighlight, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
@@ -22,6 +23,7 @@ export interface CodeSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 function isHighlightRevealed(
@@ -47,6 +49,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const frame = useCurrentFrame();
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
@@ -281,6 +284,7 @@ export const CodeScene: React.FC<CodeSceneProps> = ({
       footerTag="CODE / LINE SPOTLIGHT"
       glowVariant="code"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <SceneHeader
         title={content.title}

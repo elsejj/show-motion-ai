@@ -674,4 +674,140 @@ describe("checkOverflow=true regression baseline", () => {
     expect(badRes.layoutIssues?.length).toBeGreaterThan(0);
     expect(badRes.layoutIssues?.[0]?.kind).toBe("text-clipped");
   }, 120_000);
+
+  test("Wave 2 visual anti-overflow check (diverging-bar, combo, 60pt line+events, dual-media, chapter bar, section-divider)", async () => {
+    const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "ppt2vid-wave2-"));
+    const config = loadConfig({ WORKSPACE_DIR: tmpRoot });
+    const workspace = new WorkspaceService(config.workspaceDir);
+    await workspace.ensureInitialized();
+    const renderService = new RenderService(config, workspace);
+
+    try {
+      const divider = createDefaultScene("statement", "w2_divider");
+      if (divider.type === "statement") {
+        divider.chapter = "01 宏观总览";
+        divider.content.variant = "section-divider";
+        divider.content.eyebrow = "ACT II · CAPITAL FLOW";
+      }
+
+      const divBar = createDefaultScene("chart", "w2_divbar");
+      if (divBar.type === "chart") {
+        divBar.chapter = "02 风格翻转";
+        divBar.content.title = "上半年与下半年风格翻转";
+        divBar.content.chartType = "diverging-bar";
+        divBar.content.unit = "%";
+        divBar.content.series = [
+          { id: "s_h1", name: "上半年", tone: "positive" },
+          { id: "s_h2", name: "下半年", tone: "negative" },
+        ];
+        divBar.content.data = [
+          { id: "d1", label: "红利低波", values: [14.1, 6.2] },
+          { id: "d2", label: "沪深300", values: [4.8, -11.4] },
+          { id: "d3", label: "创业板指", values: [-8.5, -30.8] },
+          { id: "d4", label: "中证2000", values: [18.4, -22.1] },
+        ];
+        divBar.narration = "观察风格翻转，[show:s_h1]上半年与[show:s_h2]下半年分化显著。";
+      }
+
+      const combo = createDefaultScene("chart", "w2_combo");
+      if (combo.type === "chart") {
+        combo.chapter = "02 风格翻转";
+        combo.content.title = "成交额与上证指数双轴图";
+        combo.content.chartType = "combo";
+        combo.content.unit = "亿";
+        combo.content.secondaryUnit = "点";
+        combo.content.series = [
+          { id: "s_amt", name: "成交额", renderAs: "bar", yAxis: "left", tone: "primary" },
+          { id: "s_idx", name: "上证指数", renderAs: "line", yAxis: "right", tone: "secondary" },
+        ];
+        combo.content.data = Array.from({ length: 12 }, (_, i) => ({
+          id: `m_${i + 1}`,
+          label: `${i + 1}月`,
+          values: [8000 + Math.round(Math.sin(i) * 2000), 3000 + i * 35],
+        }));
+        combo.content.events = [
+          { id: "ev_top", index: 4, label: "5.14 摸顶", tone: "negative" },
+          { id: "ev_rev", index: 10, label: "11.27 反转", tone: "positive" },
+        ];
+        combo.narration = "成交额与指数叠加，[show:s_amt]观察[show:s_idx]在[mark:ev_top]和[mark:ev_rev]的共振。";
+      }
+
+      const line60 = createDefaultScene("chart", "w2_line60");
+      if (line60.type === "chart") {
+        line60.chapter = "03 趋势复盘";
+        line60.content.title = "六十日趋势与关键事件";
+        line60.content.chartType = "line";
+        line60.content.drawDurationMs = 1800;
+        line60.content.series = [{ id: "s_nav", name: "净值曲线", tone: "primary" }];
+        line60.content.data = Array.from({ length: 60 }, (_, i) => ({
+          id: `p_${i}`,
+          label: `D${i + 1}`,
+          values: [100 + Math.sin(i / 6) * 18 + i * 0.3],
+        }));
+        line60.content.events = [
+          { id: "ev_1", index: 18, label: "阶段高点", tone: "negative" },
+          { id: "ev_2", index: 48, label: "平准介入", tone: "positive" },
+        ];
+        line60.narration = "看六十日曲线推进，[show:s_nav]留意[mark:ev_1]与[mark:ev_2]两处关键拐点。";
+      }
+
+      const dualMedia = createDefaultScene("media", "w2_dual");
+      if (dualMedia.type === "media") {
+        dualMedia.chapter = "03 趋势复盘";
+        dualMedia.content.title = "尾盘双盘口对比";
+        dualMedia.content.layout = "dual-media";
+        dualMedia.content.caption = "SH510300 尾盘拉升";
+        dualMedia.content.secondaryAssetId = "sec_panel";
+        dualMedia.content.secondaryCaption = "SH588000 尾盘回落";
+        dualMedia.assets = [
+          {
+            id: dualMedia.content.assetId,
+            kind: "mermaid",
+            aspectRatio: "16:9",
+            prompt: "flowchart LR\n  A[买盘涌入] --> B[尾盘拉升]",
+          },
+          {
+            id: "sec_panel",
+            kind: "mermaid",
+            aspectRatio: "16:9",
+            prompt: "flowchart LR\n  C[获利兑现] --> D[尾盘回落]",
+          },
+        ];
+        dualMedia.content.points = [
+          { id: "dp_1", title: "大盘护盘", text: "权重资金集中流入沪深300" },
+          { id: "dp_2", title: "成长承压", text: "科创板尾盘出现明显抛压" },
+        ];
+        dualMedia.narration = "[show:dp_1]左侧大盘尾盘拉升，[show:dp_2]右侧成长同步回落。";
+      }
+
+      const wave2Scenes = [divider, divBar, combo, line60, dualMedia];
+      for (const dims of [
+        { width: 1920, height: 1080 },
+        { width: 1080, height: 1920 },
+      ]) {
+        const draft: DraftIR = {
+          schemaVersion: "1.0",
+          meta: createDefaultMeta({
+            title: "Wave 2 Verification",
+            theme: "tech-dark",
+            ...dims,
+            showChapterBar: true,
+            brandKit: { financeColorScheme: "cn" },
+          }),
+          scenes: wave2Scenes,
+        };
+        expect(validateDraftIR(draft)).toEqual({ valid: true, issues: [] });
+        const res = await renderService.renderDeckPreview({
+          finalIR: mockHydrate(draft),
+          frameMode: "end",
+          includeSheet: false,
+          checkLayoutOverflow: true,
+        });
+        expect(res.layoutIssues).toEqual([]);
+      }
+    } finally {
+      await renderService.dispose().catch(() => undefined);
+      await rm(tmpRoot, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }, 120_000);
 });

@@ -1,4 +1,5 @@
 import React from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type {
   BrandKitConfig,
   TimelineContent,
@@ -27,6 +28,7 @@ export interface TimelineSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 function resolveStatusPalette(
@@ -78,6 +80,7 @@ export const TimelineScene: React.FC<TimelineSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.TimelineScene;
@@ -101,6 +104,7 @@ export const TimelineScene: React.FC<TimelineSceneProps> = ({
       bgPattern="grid"
       glowVariant="timeline"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <div
         style={{

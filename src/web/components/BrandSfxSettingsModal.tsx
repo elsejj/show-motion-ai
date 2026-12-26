@@ -491,6 +491,34 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
               <option value="cn">A股模式 (红涨绿跌 · cn)</option>
             </select>
           </div>
+
+          <div className="space-y-1 pt-1">
+            <Label htmlFor="deck-chapter-bar" className="text-[11px]">
+              顶部章节进度条（showChapterBar）
+            </Label>
+            <select
+              id="deck-chapter-bar"
+              value={
+                meta.showChapterBar === true
+                  ? "on"
+                  : meta.showChapterBar === false
+                    ? "off"
+                    : "auto"
+              }
+              onChange={(e) => {
+                const v = e.target.value;
+                onUpdateMeta({
+                  showChapterBar:
+                    v === "on" ? true : v === "off" ? false : undefined,
+                });
+              }}
+              className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+            >
+              <option value="auto">自动（连续章节 ≥ 2 时显示）</option>
+              <option value="on">始终显示</option>
+              <option value="off">隐藏</option>
+            </select>
+          </div>
         </section>
 
         {/* Section 3: Brand Logo */}

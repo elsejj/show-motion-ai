@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Img } from "remotion";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type { BrandKitConfig, SceneType } from "../../shared/ir/types";
 import {
   createSceneMetrics,
@@ -28,6 +29,7 @@ export interface SceneContainerProps {
   topChromeLeft?: React.ReactNode;
   decorLayer?: React.ReactNode;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
   children: React.ReactNode;
 }
 
@@ -75,6 +77,7 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
   topChromeLeft,
   decorLayer,
   brandKit,
+  chapterTrack,
   children,
 }) => {
   const { isPortrait, s } = createSceneMetrics(width, height);
@@ -125,6 +128,9 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
       templateTag ||
       slideCounter ||
       ((logoPosition === "top-left" || logoPosition === "top-right") && brandLogoNode),
+  );
+  const showChapterBar = Boolean(
+    chapterTrack && chapterTrack.chapters.length > 0 && !isCover,
   );
   const showBottomChrome = !hideFooter && !burnCaptions && Boolean(deckTitle || footerTag);
 
@@ -222,6 +228,108 @@ export const SceneContainer: React.FC<SceneContainerProps> = ({
           minHeight: 0,
         }}
       >
+        {/* Global Chapter Progress Bar */}
+        {showChapterBar && chapterTrack && (
+          <div
+            data-chapter-bar="true"
+            style={{
+              marginBottom: s(isPortrait ? 12 : 14),
+              flexShrink: 0,
+            }}
+          >
+            {isPortrait ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: s(6) }}>
+                <div style={{ display: "flex", alignItems: "center", gap: s(6) }}>
+                  {chapterTrack.chapters.map((ch, idx) => {
+                    const isActive = idx === chapterTrack.activeChapterIndex;
+                    const isReached = idx <= chapterTrack.activeChapterIndex;
+                    return (
+                      <div
+                        key={`ch-${idx}-${ch.label}`}
+                        style={{
+                          flex: 1,
+                          height: s(4),
+                          borderRadius: 999,
+                          backgroundColor: isReached
+                            ? theme.accentPrimary
+                            : theme.borderSubtle,
+                          opacity: isActive ? 1 : isReached ? 0.65 : 0.45,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                {chapterTrack.activeChapterIndex >= 0 && (
+                  <div
+                    style={{
+                      fontFamily: theme.fontMono,
+                      fontSize: s(15),
+                      fontWeight: 600,
+                      color: theme.textSecondary,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {`${String(chapterTrack.activeChapterIndex + 1).padStart(2, "0")}/${String(chapterTrack.chapters.length).padStart(2, "0")} · ${chapterTrack.chapters[chapterTrack.activeChapterIndex]!.label}`}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "flex-start", gap: s(10) }}>
+                {chapterTrack.chapters.map((ch, idx) => {
+                  const isActive = idx === chapterTrack.activeChapterIndex;
+                  const isDone = idx < chapterTrack.activeChapterIndex;
+                  const isReached = idx <= chapterTrack.activeChapterIndex;
+                  return (
+                    <div
+                      key={`ch-${idx}-${ch.label}`}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: s(5),
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: s(3),
+                          borderRadius: 999,
+                          backgroundColor: isReached
+                            ? theme.accentPrimary
+                            : theme.borderSubtle,
+                          opacity: isActive ? 1 : isDone ? 0.6 : 0.45,
+                          boxShadow: isActive
+                            ? `0 0 ${s(8)}px ${theme.glowPrimary}`
+                            : undefined,
+                        }}
+                      />
+                      <div
+                        style={{
+                          fontFamily: theme.fontMono,
+                          fontSize: s(13),
+                          fontWeight: isActive ? 700 : 500,
+                          color: isActive
+                            ? theme.textHeading
+                            : isDone
+                              ? theme.textSecondary
+                              : theme.textMuted,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {ch.label}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Top Chrome Bar */}
         {showTopChrome && (
           <div

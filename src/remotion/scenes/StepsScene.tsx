@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type { BrandKitConfig, StepsContent, VisualCue } from "../../shared/ir/types";
 import {
   createSceneMetrics,
@@ -23,6 +24,7 @@ export interface StepsSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 interface StepPalette {
@@ -402,6 +404,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const frame = useCurrentFrame();
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
@@ -506,6 +509,7 @@ export const StepsScene: React.FC<StepsSceneProps> = ({
       footerTag={`STEPS / ${content.steps.length}-STAGE PIPELINE`}
       glowVariant="steps"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <SceneHeader
         title={content.title}

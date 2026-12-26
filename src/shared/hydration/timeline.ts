@@ -251,6 +251,9 @@ export function resolveMarkSfxForTarget(
       for (const item of scene.content.data) {
         if (item.emphasis?.id === targetId) return item.emphasis.sfx;
       }
+      for (const ev of scene.content.events ?? []) {
+        if (ev.id === targetId) return ev.sfx;
+      }
       for (const ins of scene.content.insights ?? []) {
         if (ins.emphasis?.id === targetId) return ins.emphasis.sfx;
       }

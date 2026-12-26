@@ -1,4 +1,5 @@
 import React from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type { BrandKitConfig, CompareColumn, CompareContent, VisualCue } from "../../shared/ir/types";
 import {
   createSceneMetrics,
@@ -22,6 +23,7 @@ export interface CompareSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 function resolveToneColor(
@@ -268,6 +270,7 @@ export const CompareScene: React.FC<CompareSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.CompareScene;
@@ -286,6 +289,7 @@ export const CompareScene: React.FC<CompareSceneProps> = ({
       footerTag=""
       glowVariant="compare"
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       <SceneHeader
         title={content.title}

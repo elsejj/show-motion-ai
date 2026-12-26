@@ -1,4 +1,5 @@
 import React from "react";
+import type { ChapterTrackState } from "../../shared/hydration/chapters";
 import type {
   AssetRequest,
   BrandKitConfig,
@@ -26,6 +27,7 @@ export interface CoverSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+  chapterTrack?: ChapterTrackState | null;
 }
 
 export const CoverScene: React.FC<CoverSceneProps> = ({
@@ -41,6 +43,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
   totalScenes,
   deckTitle,
   brandKit,
+  chapterTrack,
 }) => {
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.CoverScene;
@@ -269,6 +272,7 @@ export const CoverScene: React.FC<CoverSceneProps> = ({
       topChromeLeft={topChromeLeft}
       decorLayer={ringsDecorLayer}
       brandKit={brandKit}
+      chapterTrack={chapterTrack}
     >
       {/* Full-bleed background visual with contrast scrim when heroLayout === "bg-scrim" */}
       {useBgScrim && (

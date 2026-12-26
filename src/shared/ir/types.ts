@@ -102,6 +102,7 @@ export interface ProjectMeta {
   sfxEnabled?: boolean;
   sfxVolumeDb?: number;
   burnCaptions: boolean;
+  showChapterBar?: boolean;
   targetTotalDurationSec?: number;
   brandKit?: BrandKitConfig;
 }
@@ -138,6 +139,7 @@ export interface CoverContent {
 export interface StatementContent {
   sectionLabel?: string;
   eyebrow?: string;
+  variant?: "default" | "section-divider";
   statement: {
     id: string;
     text: string;
@@ -287,14 +289,27 @@ export interface MediaContent {
   title: string;
   titleAccent?: string;
   subtitle?: string;
-  layout: "split-left-text" | "split-right-text" | "hero-media";
+  layout: "split-left-text" | "split-right-text" | "hero-media" | "dual-media";
   assetId: string;
   caption?: string;
   captionTag?: string;
+  secondaryAssetId?: string;
+  secondaryCaption?: string;
+  secondaryCaptionTag?: string;
   points: MediaPoint[];
 }
 
-export type ChartType = "bar" | "line" | "pie" | "funnel";
+export type ChartType =
+  | "bar"
+  | "line"
+  | "pie"
+  | "funnel"
+  | "diverging-bar"
+  | "combo";
+
+export type ChartAxisSide = "left" | "right";
+
+export type ChartSeriesRenderAs = "bar" | "line";
 
 export type ChartSeriesTone = "primary" | "secondary" | "positive" | "negative";
 
@@ -302,6 +317,8 @@ export interface ChartSeries {
   id: string;
   name: string;
   tone?: ChartSeriesTone;
+  renderAs?: ChartSeriesRenderAs;
+  yAxis?: ChartAxisSide;
 }
 
 export interface ChartDataItem {
@@ -336,6 +353,15 @@ export interface ChartReferenceLine {
   value: number;
   label?: string;
   tone?: ChartReferenceLineTone;
+  yAxis?: ChartAxisSide;
+}
+
+export interface ChartEvent {
+  id: string;
+  index: number;
+  label: string;
+  tone?: ChartReferenceLineTone;
+  sfx?: SfxCueKind;
 }
 
 export interface ChartContent {
@@ -345,12 +371,17 @@ export interface ChartContent {
   chartType: ChartType;
   scaleType?: ChartScaleType;
   valueFormat?: ChartValueFormat;
+  secondaryScaleType?: ChartScaleType;
+  secondaryValueFormat?: ChartValueFormat;
   referenceLine?: ChartReferenceLine;
   colorBySign?: boolean;
+  drawDurationMs?: number;
   unit?: string;
+  secondaryUnit?: string;
   sourceNote?: string;
   series: ChartSeries[];
   data: ChartDataItem[];
+  events?: ChartEvent[];
   insights?: ChartInsight[];
 }
 
@@ -483,6 +514,7 @@ export interface AssetRequest {
 
 export interface DraftSceneBase {
   id: string;
+  chapter?: string;
   transition: TransitionType;
   assets?: AssetRequest[];
   narration: string;
