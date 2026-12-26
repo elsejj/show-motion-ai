@@ -5,6 +5,30 @@ export interface AudioHashConfig {
   ttsModelId?: string;
 }
 
+export interface SceneVoiceOverrides {
+  voice?: string;
+  speechRate?: number;
+  voiceInstructions?: string[];
+}
+
+export function resolveEffectiveSceneVoice(
+  meta: ProjectMeta,
+  scene?: SceneVoiceOverrides,
+): {
+  voice: string;
+  speechRate: number;
+  voiceInstructions: string[];
+} {
+  return {
+    voice: scene?.voice ?? meta.voice,
+    speechRate: scene?.speechRate ?? meta.speechRate ?? 1.0,
+    voiceInstructions:
+      scene?.voiceInstructions !== undefined
+        ? scene.voiceInstructions
+        : (meta.voiceInstructions ?? []),
+  };
+}
+
 export interface AssetHashConfig {
   imageProvider?: string;
   imageModel?: string;
@@ -148,14 +172,16 @@ function buildAudioPayload(
   meta: ProjectMeta,
   narration: string,
   config?: AudioHashConfig,
+  sceneOverrides?: SceneVoiceOverrides,
 ) {
+  const effective = resolveEffectiveSceneVoice(meta, sceneOverrides);
   return {
-    voice: meta.voice,
-    speechRate: meta.speechRate ?? 1.0,
+    voice: effective.voice,
+    speechRate: effective.speechRate,
     language: meta.language,
     ttsProvider: config?.ttsProvider ?? "volcengine",
     ttsModelId: config?.ttsModelId ?? "doubao-seed-tts-3.0",
-    voiceInstructions: meta.voiceInstructions ?? [],
+    voiceInstructions: effective.voiceInstructions,
     pronunciationDict: meta.pronunciationDict ?? [],
     narration,
   };
@@ -165,13 +191,15 @@ function buildSegmentPayload(
   meta: ProjectMeta,
   segmentText: string,
   config?: AudioHashConfig,
+  sceneOverrides?: SceneVoiceOverrides,
 ) {
+  const effective = resolveEffectiveSceneVoice(meta, sceneOverrides);
   return {
-    voice: meta.voice,
-    speechRate: meta.speechRate ?? 1.0,
+    voice: effective.voice,
+    speechRate: effective.speechRate,
     ttsProvider: config?.ttsProvider ?? "volcengine",
     ttsModelId: config?.ttsModelId ?? "doubao-seed-tts-3.0",
-    voiceInstructions: meta.voiceInstructions ?? [],
+    voiceInstructions: effective.voiceInstructions,
     pronunciationDict: meta.pronunciationDict ?? [],
     text: segmentText,
   };
@@ -229,6 +257,11 @@ export function extractPureDraftScene(scene: DraftScene): DraftScene {
     id: scene.id,
     transition: scene.transition,
     narration: scene.narration,
+    ...(scene.voice !== undefined ? { voice: scene.voice } : {}),
+    ...(scene.speechRate !== undefined ? { speechRate: scene.speechRate } : {}),
+    ...(scene.voiceInstructions !== undefined
+      ? { voiceInstructions: scene.voiceInstructions }
+      : {}),
     ...(scene.holdAfterMs !== undefined ? { holdAfterMs: scene.holdAfterMs } : {}),
     ...(scene.minDurationMs !== undefined ? { minDurationMs: scene.minDurationMs } : {}),
     ...(scene.assets !== undefined ? { assets: scene.assets } : {}),
@@ -267,16 +300,18 @@ export function computeAudioHashSync(
   meta: ProjectMeta,
   narration: string,
   config?: AudioHashConfig,
+  sceneOverrides?: SceneVoiceOverrides,
 ): string {
-  return `sha256:${sha256HexSync(canonicalStringify(buildAudioPayload(meta, narration, config)))}`;
+  return `sha256:${sha256HexSync(canonicalStringify(buildAudioPayload(meta, narration, config, sceneOverrides)))}`;
 }
 
 export async function computeAudioHash(
   meta: ProjectMeta,
   narration: string,
   config?: AudioHashConfig,
+  sceneOverrides?: SceneVoiceOverrides,
 ): Promise<string> {
-  const hex = await sha256Hex(canonicalStringify(buildAudioPayload(meta, narration, config)));
+  const hex = await sha256Hex(canonicalStringify(buildAudioPayload(meta, narration, config, sceneOverrides)));
   return `sha256:${hex}`;
 }
 
@@ -284,8 +319,9 @@ export async function computeSegmentHash(
   meta: ProjectMeta,
   segmentText: string,
   config?: AudioHashConfig,
+  sceneOverrides?: SceneVoiceOverrides,
 ): Promise<string> {
-  const hex = await sha256Hex(canonicalStringify(buildSegmentPayload(meta, segmentText, config)));
+  const hex = await sha256Hex(canonicalStringify(buildSegmentPayload(meta, segmentText, config, sceneOverrides)));
   return `sha256:${hex}`;
 }
 

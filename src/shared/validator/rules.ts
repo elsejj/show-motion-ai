@@ -1,6 +1,16 @@
 import { normalizeRelativeAssetPath } from "../ir/asset-path";
-import type { DraftScene, EmphasisMark } from "../ir/types";
+import type { DraftScene, EmphasisMark, SceneType } from "../ir/types";
 import { parseNarration } from "../narration/parser";
+
+export const DEEP_DIVE_NARRATION_SCENE_TYPES = new Set<SceneType>([
+  "media",
+  "chart",
+  "table",
+]);
+
+export function getMaxNarrationWeightedLength(sceneType: SceneType): number {
+  return DEEP_DIVE_NARRATION_SCENE_TYPES.has(sceneType) ? 240 : 160;
+}
 
 export type ValidationCode =
   | "E_SCHEMA"
@@ -284,13 +294,14 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
   }
 
   const narrationLen = weightedLength(parsed.cleanText);
+  const maxNarrationLen = getMaxNarrationWeightedLength(scene.type);
   const hasExplicitTiming =
     (scene.minDurationMs !== undefined && scene.minDurationMs >= 500) ||
     (scene.holdAfterMs !== undefined && scene.holdAfterMs > 0) ||
     parsed.leadingPauseMs >= 500 ||
     parsed.totalPauseMs >= 500;
   if (
-    narrationLen > 160 ||
+    narrationLen > maxNarrationLen ||
     (!hasExplicitTiming && (parsed.segments.length === 0 || narrationLen < 15))
   ) {
     issues.push({
@@ -299,8 +310,8 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
       sceneId,
       fieldPath: `${prefix}.narration`,
       message: hasExplicitTiming
-        ? `Narration clean text weighted length (${narrationLen}) exceeds maximum (160)`
-        : `Narration clean text weighted length (${narrationLen}) must be within [15, 160] (or set minDurationMs / holdAfterMs / [pause:>=500ms] for short keynote pacing)`,
+        ? `Narration clean text weighted length (${narrationLen}) exceeds maximum (${maxNarrationLen})`
+        : `Narration clean text weighted length (${narrationLen}) must be within [15, ${maxNarrationLen}] (or set minDurationMs / holdAfterMs / [pause:>=500ms] for short keynote pacing)`,
       currentValue: parsed.cleanText,
     });
   }
@@ -1420,6 +1431,19 @@ export function runSceneRules(scene: DraftScene, sceneIndex?: number): Validatio
           18,
           "Chart referenceLine label",
         );
+      }
+
+      if (scene.content.colorBySign === true) {
+        if (chartType !== "bar" || series.length !== 1) {
+          issues.push({
+            code: "E_SCHEMA",
+            sceneIndex,
+            sceneId,
+            fieldPath: `${prefix}.content.colorBySign`,
+            message: `Chart colorBySign is only supported for single-series "bar" charts`,
+            currentValue: scene.content.colorBySign,
+          });
+        }
       }
 
       if (chartType === "pie" && data.length >= 2 && pieTotal <= 0) {

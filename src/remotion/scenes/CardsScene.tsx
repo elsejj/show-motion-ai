@@ -33,6 +33,13 @@ function resolveToneColors(tone: CardWallTone | undefined, theme: ThemeTokens) {
       border: theme.accentPositive,
     };
   }
+  if (tone === "negative") {
+    return {
+      accent: theme.accentNegative,
+      bg: theme.glowNegative,
+      border: theme.accentNegative,
+    };
+  }
   if (tone === "secondary") {
     return {
       accent: theme.accentSecondaryLight,

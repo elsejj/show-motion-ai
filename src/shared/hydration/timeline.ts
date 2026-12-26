@@ -5,6 +5,7 @@ import type {
   FinalScene,
   MarkType,
   ProjectMeta,
+  SfxCueKind,
   TransitionType,
   VisualCue,
 } from "../ir/types";
@@ -207,6 +208,73 @@ export function resolveMarkStyleForTarget(
   }
 }
 
+export function resolveMarkSfxForTarget(
+  scene: DraftScene,
+  targetId: string,
+): SfxCueKind | undefined {
+  switch (scene.type) {
+    case "statement":
+      return scene.content.statement.emphasis?.id === targetId
+        ? scene.content.statement.emphasis.sfx
+        : undefined;
+    case "steps":
+      for (const s of scene.content.steps) {
+        if (s.emphasis?.id === targetId) return s.emphasis.sfx;
+      }
+      return undefined;
+    case "compare":
+      for (const col of [scene.content.slots.left, scene.content.slots.right]) {
+        for (const item of col.items) {
+          if (item.emphasis?.id === targetId) return item.emphasis.sfx;
+        }
+      }
+      return undefined;
+    case "code":
+      for (const hl of scene.content.highlights) {
+        if (hl.emphasis?.id === targetId) return hl.emphasis.sfx;
+      }
+      for (const pt of scene.content.points ?? []) {
+        if (pt.emphasis?.id === targetId) return pt.emphasis.sfx;
+      }
+      return undefined;
+    case "metrics":
+      for (const card of scene.content.cards) {
+        if (card.emphasis?.id === targetId) return card.emphasis.sfx;
+      }
+      return undefined;
+    case "media":
+      for (const pt of scene.content.points) {
+        if (pt.emphasis?.id === targetId) return pt.emphasis.sfx;
+      }
+      return undefined;
+    case "chart":
+      for (const item of scene.content.data) {
+        if (item.emphasis?.id === targetId) return item.emphasis.sfx;
+      }
+      for (const ins of scene.content.insights ?? []) {
+        if (ins.emphasis?.id === targetId) return ins.emphasis.sfx;
+      }
+      return undefined;
+    case "table":
+      for (const hl of scene.content.highlights) {
+        if (hl.id === targetId) return hl.sfx;
+      }
+      return undefined;
+    case "cards":
+      for (const card of scene.content.cards) {
+        if (card.emphasis?.id === targetId) return card.emphasis.sfx;
+      }
+      return undefined;
+    case "timeline":
+      for (const ms of scene.content.milestones) {
+        if (ms.emphasis?.id === targetId) return ms.emphasis.sfx;
+      }
+      return undefined;
+    case "cover":
+      return undefined;
+  }
+}
+
 export function mapAnchorsToVisualCues(
   parsed: ParsedNarration,
   scene: DraftScene,
@@ -237,11 +305,13 @@ export function mapAnchorsToVisualCues(
     const frame = Math.max(0, Math.min(maxFrame, rawFrame));
 
     if (anchor.action === "mark") {
+      const sfx = resolveMarkSfxForTarget(scene, anchor.targetId);
       cues.push({
         frame,
         action: "mark",
         targetId: anchor.targetId,
         style: resolveMarkStyleForTarget(scene, anchor.targetId),
+        ...(sfx ? { sfx } : {}),
       });
     } else {
       cues.push({

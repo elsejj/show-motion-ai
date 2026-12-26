@@ -11,13 +11,18 @@ import type {
   EmphasisMark,
   MarkType,
   SceneType,
+  SfxCueKind,
   TableColumnAlign,
   TableHighlightScope,
   TableHighlightTone,
   TransitionType,
 } from "../../shared/ir/types";
 import { parseNarration } from "../../shared/narration/parser";
-import { collectSceneTargets, weightedLength } from "../../shared/validator/rules";
+import {
+  collectSceneTargets,
+  getMaxNarrationWeightedLength,
+  weightedLength,
+} from "../../shared/validator/rules";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
@@ -66,7 +71,7 @@ const EmphasisEditor: React.FC<{
         </label>
       </div>
       {emphasis && (
-        <div className="mt-2 grid grid-cols-3 gap-1.5">
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
           <Input
             aria-label="Mark ID"
             value={emphasis.id}
@@ -100,6 +105,24 @@ const EmphasisEditor: React.FC<{
             placeholder="局部词组(可选)"
             className="h-7 text-[11px]"
           />
+          <select
+            aria-label="强调音效"
+            value={emphasis.sfx ?? ""}
+            onChange={(e) =>
+              onChange({
+                ...emphasis,
+                sfx: (e.target.value || undefined) as SfxCueKind | undefined,
+              })
+            }
+            className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+          >
+            <option value="">默认音效</option>
+            <option value="impact">impact 重音</option>
+            <option value="zoom">zoom 缩放音</option>
+            <option value="pop">pop 弹出音</option>
+            <option value="tick">tick 轻击音</option>
+            <option value="none">none 静音</option>
+          </select>
         </div>
       )}
     </div>
@@ -165,13 +188,14 @@ export const SceneEditorForm: React.FC = () => {
 
   const parsedNarration = parseNarration(scene.narration);
   const narrationWeightedLen = weightedLength(parsedNarration.cleanText);
+  const maxNarrationLen = getMaxNarrationWeightedLength(scene.type);
   const hasExplicitTiming =
     (scene.minDurationMs !== undefined && scene.minDurationMs >= 500) ||
     (scene.holdAfterMs !== undefined && scene.holdAfterMs > 0) ||
     parsedNarration.leadingPauseMs >= 500 ||
     parsedNarration.totalPauseMs >= 500;
   const narrationOutOfRange =
-    narrationWeightedLen > 160 ||
+    narrationWeightedLen > maxNarrationLen ||
     (!hasExplicitTiming &&
       (parsedNarration.segments.length === 0 || narrationWeightedLen < 15));
 
@@ -2299,6 +2323,25 @@ export const SceneEditorForm: React.FC = () => {
                         />
                         <span>高亮卡</span>
                       </label>
+                      <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={card.animateValue !== false}
+                          onChange={(e) =>
+                            updateScene(scene.id, (p) => {
+                              if (p.type !== "metrics") return p;
+                              const cards = [...p.content.cards];
+                              cards[idx] = {
+                                ...card,
+                                animateValue: e.target.checked ? undefined : false,
+                              };
+                              return { ...p, content: { ...p.content, cards } };
+                            })
+                          }
+                          className="accent-sky-400"
+                        />
+                        <span>数字滚动</span>
+                      </label>
                     </div>
                     <button
                       type="button"
@@ -2353,6 +2396,7 @@ export const SceneEditorForm: React.FC = () => {
                               | "primary"
                               | "secondary"
                               | "positive"
+                              | "negative"
                               | undefined,
                           };
                           return { ...p, content: { ...p.content, cards } };
@@ -2363,7 +2407,8 @@ export const SceneEditorForm: React.FC = () => {
                       <option value="">自动配色</option>
                       <option value="primary">primary 青蓝</option>
                       <option value="secondary">secondary 靛紫</option>
-                      <option value="positive">positive 薄荷绿</option>
+                      <option value="positive">positive 正向</option>
+                      <option value="negative">negative 警示/负向</option>
                     </select>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -3007,6 +3052,9 @@ export const SceneEditorForm: React.FC = () => {
                         content: {
                           ...p.content,
                           chartType: nextType,
+                          ...(nextType !== "bar" || nextSeries.length !== 1
+                            ? { colorBySign: undefined }
+                            : {}),
                           series: nextSeries,
                           data: nextData,
                         },
@@ -3235,6 +3283,30 @@ export const SceneEditorForm: React.FC = () => {
                     </select>
                   </div>
                 </div>
+                {scene.content.chartType === "bar" &&
+                  scene.content.series.length === 1 && (
+                    <label className="col-span-2 flex cursor-pointer items-center gap-1.5 pt-0.5 text-[11px] text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(scene.content.colorBySign)}
+                        onChange={(e) =>
+                          updateScene(scene.id, (p) =>
+                            p.type === "chart"
+                              ? {
+                                  ...p,
+                                  content: {
+                                    ...p.content,
+                                    colorBySign: e.target.checked || undefined,
+                                  },
+                                }
+                              : p,
+                          )
+                        }
+                        className="accent-sky-400"
+                      />
+                      <span>按数值正负自动着色 (colorBySign · 跟随红涨绿跌设置)</span>
+                    </label>
+                  )}
               </div>
             )}
 
@@ -3271,6 +3343,7 @@ export const SceneEditorForm: React.FC = () => {
                         ...p,
                         content: {
                           ...p.content,
+                          colorBySign: undefined,
                           series: [
                             ...p.content.series,
                             {
@@ -3337,6 +3410,7 @@ export const SceneEditorForm: React.FC = () => {
                     <option value="primary">primary 主色</option>
                     <option value="secondary">secondary 辅色</option>
                     <option value="positive">positive 正向</option>
+                    <option value="negative">negative 负向</option>
                   </select>
                   <button
                     type="button"
@@ -4188,6 +4262,7 @@ export const SceneEditorForm: React.FC = () => {
                       <option value="primary">primary</option>
                       <option value="secondary">secondary</option>
                       <option value="positive">positive</option>
+                      <option value="negative">negative</option>
                     </select>
                     <button
                       type="button"
@@ -4261,6 +4336,31 @@ export const SceneEditorForm: React.FC = () => {
                         ))}
                       </select>
                     )}
+                    <select
+                      aria-label={`高亮音效 ${hIdx + 1}`}
+                      value={hl.sfx ?? ""}
+                      onChange={(e) =>
+                        updateScene(scene.id, (p) => {
+                          if (p.type !== "table") return p;
+                          const highlights = [...p.content.highlights];
+                          highlights[hIdx] = {
+                            ...hl,
+                            sfx: (e.target.value || undefined) as
+                              | SfxCueKind
+                              | undefined,
+                          };
+                          return { ...p, content: { ...p.content, highlights } };
+                        })
+                      }
+                      className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+                    >
+                      <option value="">默认音效</option>
+                      <option value="impact">impact 重音</option>
+                      <option value="zoom">zoom 缩放音</option>
+                      <option value="pop">pop 弹出音</option>
+                      <option value="tick">tick 轻击音</option>
+                      <option value="none">none 静音</option>
+                    </select>
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5">
@@ -4503,6 +4603,33 @@ export const SceneEditorForm: React.FC = () => {
                     }
                     className="h-7 text-xs"
                   />
+                  <select
+                    aria-label={`卡片色调 ${cIdx + 1}`}
+                    value={card.tone ?? ""}
+                    onChange={(e) =>
+                      updateScene(scene.id, (p) => {
+                        if (p.type !== "cards") return p;
+                        const cards = [...p.content.cards];
+                        cards[cIdx] = {
+                          ...card,
+                          tone: (e.target.value || undefined) as
+                            | "primary"
+                            | "secondary"
+                            | "positive"
+                            | "negative"
+                            | undefined,
+                        };
+                        return { ...p, content: { ...p.content, cards } };
+                      })
+                    }
+                    className="h-7 w-full rounded border border-input bg-background px-1.5 text-[11px]"
+                  >
+                    <option value="">默认色调 (primary)</option>
+                    <option value="primary">primary 主色</option>
+                    <option value="secondary">secondary 辅色</option>
+                    <option value="positive">positive 正向</option>
+                    <option value="negative">negative 警示/负向</option>
+                  </select>
                 </div>
               ))}
             </div>
@@ -4686,8 +4813,65 @@ export const SceneEditorForm: React.FC = () => {
               }`}
             >
               纯文本 {narrationWeightedLen} /{" "}
-              {hasExplicitTiming ? "0..160 (已设留白/时长)" : "15..160"}
+              {hasExplicitTiming
+                ? `0..${maxNarrationLen} (已设留白/时长)`
+                : `15..${maxNarrationLen}`}
             </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 rounded border border-border/60 bg-background/30 p-2">
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor={`voice-inst-${scene.id}`} className="text-[10px] text-muted-foreground">
+                单页语气覆写 (voiceInstructions，逗号分隔)
+              </Label>
+              <Input
+                id={`voice-inst-${scene.id}`}
+                value={(scene.voiceInstructions ?? []).join(", ")}
+                onChange={(e) => {
+                  const list = e.target.value
+                    .split(/[,，\n]+/)
+                    .map((s) => s.trim())
+                    .filter((s) => s.length > 0);
+                  updateScene(scene.id, (prev) => ({
+                    ...prev,
+                    voiceInstructions: list.length > 0 ? list : undefined,
+                  }));
+                }}
+                placeholder="留空继承全局（如：悬念低沉, 语速放缓）"
+                className="h-7 text-[11px]"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`speech-rate-${scene.id}`} className="text-[10px] text-muted-foreground">
+                单页语速 (0.8–1.3)
+              </Label>
+              <Input
+                id={`speech-rate-${scene.id}`}
+                type="number"
+                step="0.05"
+                min="0.8"
+                max="1.3"
+                value={scene.speechRate ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (!raw) {
+                    updateScene(scene.id, (prev) => ({
+                      ...prev,
+                      speechRate: undefined,
+                    }));
+                    return;
+                  }
+                  const n = Number(raw);
+                  if (!Number.isFinite(n)) return;
+                  updateScene(scene.id, (prev) => ({
+                    ...prev,
+                    speechRate: Math.max(0.8, Math.min(1.3, n)),
+                  }));
+                }}
+                placeholder="继承全局"
+                className="h-7 font-mono text-[11px]"
+              />
+            </div>
           </div>
 
           <Textarea

@@ -9,7 +9,7 @@ import type {
   VisualCue,
 } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
-import type { ThemeTokens } from "../../shared/theme/tokens";
+import { parseHexColor, type ThemeTokens } from "../../shared/theme/tokens";
 import { FitText } from "../primitives/FitText";
 import { SceneContainer, SceneHeader } from "./SceneContainer";
 
@@ -31,6 +31,12 @@ function getShowCueFrame(cues: VisualCue[], targetId: string): number | null {
     .filter((cue) => cue.action === "show" && cue.targetId === targetId)
     .map((cue) => cue.frame);
   return frames.length > 0 ? Math.min(...frames) : null;
+}
+
+function hexToRgba(hex: string, alpha: number, fallback: string): string {
+  const rgb = parseHexColor(hex);
+  if (!rgb) return fallback;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
 }
 
 function resolveHighlightTone(
@@ -60,13 +66,34 @@ function resolveHighlightTone(
     return {
       accent: theme.accentPositive,
       accentText: theme.accentPositive,
-      fill: theme.isDark
-        ? "rgba(78, 230, 170, 0.15)"
-        : "rgba(16, 185, 129, 0.11)",
-      fillStrong: theme.isDark
-        ? "rgba(78, 230, 170, 0.24)"
-        : "rgba(16, 185, 129, 0.16)",
+      fill: hexToRgba(
+        theme.accentPositive,
+        theme.isDark ? 0.15 : 0.11,
+        theme.glowPositive,
+      ),
+      fillStrong: hexToRgba(
+        theme.accentPositive,
+        theme.isDark ? 0.24 : 0.16,
+        theme.glowPositive,
+      ),
       glow: theme.glowPositive,
+    };
+  }
+  if (tone === "negative") {
+    return {
+      accent: theme.accentNegative,
+      accentText: theme.accentNegative,
+      fill: hexToRgba(
+        theme.accentNegative,
+        theme.isDark ? 0.15 : 0.11,
+        theme.glowNegative,
+      ),
+      fillStrong: hexToRgba(
+        theme.accentNegative,
+        theme.isDark ? 0.24 : 0.16,
+        theme.glowNegative,
+      ),
+      glow: theme.glowNegative,
     };
   }
   return {

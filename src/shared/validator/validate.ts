@@ -197,7 +197,12 @@ export function collectDeckWarnings(
           message: `场景 "${scene.id}" 预估时长 ${est.durationSec}s 超出目标 ${(scene.targetDurationMs / 1000).toFixed(1)}s（>20%）`,
           currentValue: est.durationMs,
         });
-      } else if (est.durationSec > 32) {
+      } else if (
+        est.durationSec >
+        (scene.type === "media" || scene.type === "chart" || scene.type === "table"
+          ? 48
+          : 32)
+      ) {
         warnings.push({
           code: "W_PACING_IMBALANCE",
           sceneIndex: index,

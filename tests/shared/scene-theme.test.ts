@@ -199,4 +199,36 @@ describe("Brand Kit palette derivation in getThemeTokens", () => {
     });
     expect(modernSans.fontDisplay).toBe(THEMES["clean-light"].fontDisplay);
   });
+
+  test("defines glowNegative on all themes and supports A-share cn financeColorScheme with readable contrast", () => {
+    for (const id of Object.keys(THEMES) as Array<keyof typeof THEMES>) {
+      const base = getThemeTokens(id);
+      expect(base.glowNegative).toBeTruthy();
+
+      const intl = getThemeTokens(id, { financeColorScheme: "intl" });
+      expect(intl.accentPositive).toBe(base.accentPositive);
+      expect(intl.accentNegative).toBe(base.accentNegative);
+
+      const cn = getThemeTokens(id, { financeColorScheme: "cn" });
+      expect(cn.accentPositive).not.toBe(cn.accentNegative);
+      expect(cn.accentPositive).not.toBe(base.accentPositive);
+      expect(cn.accentNegative).not.toBe(base.accentNegative);
+      expect(cn.glowPositive).not.toBe(base.glowPositive);
+      expect(cn.glowNegative).not.toBe(base.glowNegative);
+
+      const surface = parseHexColor(cn.bgSurface)!;
+      const pos = parseHexColor(cn.accentPositive)!;
+      const neg = parseHexColor(cn.accentNegative)!;
+      // Red channel dominates positive (red-up), green channel dominates negative (green-down)
+      expect(pos.r).toBeGreaterThan(pos.g);
+      expect(neg.g).toBeGreaterThan(neg.r);
+      expect(contrastRatio(pos, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(neg, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Ensure tech-dark cn positive is a true red, not pale pink #FFB4AB
+    const darkCn = getThemeTokens("tech-dark", { financeColorScheme: "cn" });
+    expect(darkCn.accentPositive).toBe("#F87171");
+    expect(darkCn.accentNegative).toBe("#34D399");
+  });
 });

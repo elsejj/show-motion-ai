@@ -8,6 +8,7 @@ import type {
   BrandFontPreset,
   BrandKitConfig,
   BrandLogoPosition,
+  FinanceColorScheme,
   ProjectMeta,
 } from "../../shared/ir/types";
 import { getThemeTokens, parseHexColor } from "../../shared/theme/tokens";
@@ -54,6 +55,7 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
   const secondaryHexId = useId();
   const canvasHexId = useId();
   const fontPresetId = useId();
+  const financeColorSchemeId = useId();
   const stylePrefixId = useId();
   const presetSelectId = useId();
   const presetNameId = useId();
@@ -467,6 +469,26 @@ export const BrandSfxSettingsModal: React.FC<BrandSfxSettingsModalProps> = ({
               <option value="editorial-serif">
                 社论衬线 (editorial-serif · Noto Serif)
               </option>
+            </select>
+          </div>
+
+          <div className="space-y-1 pt-1">
+            <Label htmlFor={financeColorSchemeId} className="text-[11px]">
+              涨跌语义色（financeColorScheme）
+            </Label>
+            <select
+              id={financeColorSchemeId}
+              value={brandKit?.financeColorScheme ?? "intl"}
+              onChange={(e) => {
+                const val = e.target.value as FinanceColorScheme;
+                updateBrandKit({
+                  financeColorScheme: val === "intl" ? undefined : val,
+                });
+              }}
+              className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+            >
+              <option value="intl">默认国际 (绿涨红跌 · intl)</option>
+              <option value="cn">A股模式 (红涨绿跌 · cn)</option>
             </select>
           </div>
         </section>

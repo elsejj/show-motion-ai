@@ -34,6 +34,7 @@ export interface ThemeTokens {
   glowPrimary: string;
   glowSecondary: string;
   glowPositive: string;
+  glowNegative: string;
   gridColor: string;
   dotColor: string;
   codeTheme: ShikiThemeName;
@@ -114,6 +115,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     glowPrimary: "rgba(56, 189, 248, 0.14)",
     glowSecondary: "rgba(129, 140, 248, 0.12)",
     glowPositive: "rgba(78, 230, 170, 0.10)",
+    glowNegative: "rgba(255, 180, 171, 0.14)",
     gridColor: "rgba(142, 213, 255, 0.05)",
     dotColor: "rgba(142, 213, 255, 0.09)",
     codeTheme: "github-dark",
@@ -149,6 +151,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     glowPrimary: "rgba(37, 99, 235, 0.09)",
     glowSecondary: "rgba(99, 102, 241, 0.08)",
     glowPositive: "rgba(5, 150, 105, 0.08)",
+    glowNegative: "rgba(220, 38, 38, 0.09)",
     gridColor: "rgba(15, 23, 42, 0.04)",
     dotColor: "rgba(37, 99, 235, 0.09)",
     codeTheme: "github-light",
@@ -184,6 +187,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     glowPrimary: "rgba(194, 65, 12, 0.08)",
     glowSecondary: "rgba(180, 83, 9, 0.07)",
     glowPositive: "rgba(21, 128, 61, 0.07)",
+    glowNegative: "rgba(185, 28, 28, 0.09)",
     gridColor: "rgba(41, 37, 36, 0.045)",
     dotColor: "rgba(194, 65, 12, 0.09)",
     codeTheme: "vitesse-light",
@@ -311,12 +315,19 @@ export function getThemeTokens(
 
   const rawPrimary = parseHexColor(brandKit.primaryColor);
   const rawSecondary = parseHexColor(brandKit.secondaryColor);
+  const isCnFinance = brandKit.financeColorScheme === "cn";
   const hasFontOverride = Boolean(
     brandKit.fontPreset &&
       brandKit.fontPreset !== "modern-sans" &&
       brandKit.fontPreset in FONT_PRESETS,
   );
-  if (!rawPrimary && !rawSecondary && bgCanvas === base.bgCanvas && !hasFontOverride) {
+  if (
+    !rawPrimary &&
+    !rawSecondary &&
+    bgCanvas === base.bgCanvas &&
+    !hasFontOverride &&
+    !isCnFinance
+  ) {
     return base;
   }
 
@@ -388,6 +399,29 @@ export function getThemeTokens(
       ? `linear-gradient(90deg, ${accentPrimary} 0%, ${accentPrimaryLight} 55%, ${accentSecondaryLight} 100%)`
       : base.titleGradient;
 
+  const polarityOverrides = isCnFinance
+    ? base.id === "tech-dark"
+      ? {
+          accentPositive: "#F87171",
+          accentNegative: "#34D399",
+          glowPositive: "rgba(248, 113, 113, 0.14)",
+          glowNegative: "rgba(52, 211, 153, 0.12)",
+        }
+      : base.id === "editorial"
+        ? {
+            accentPositive: "#B91C1C",
+            accentNegative: "#15803D",
+            glowPositive: "rgba(185, 28, 28, 0.09)",
+            glowNegative: "rgba(21, 128, 61, 0.08)",
+          }
+        : {
+            accentPositive: "#DC2626",
+            accentNegative: "#047857",
+            glowPositive: "rgba(220, 38, 38, 0.09)",
+            glowNegative: "rgba(4, 120, 87, 0.09)",
+          }
+    : {};
+
   return {
     ...base,
     bgCanvas,
@@ -395,6 +429,7 @@ export function getThemeTokens(
     accentPrimaryLight,
     accentSecondary,
     accentSecondaryLight,
+    ...polarityOverrides,
     highlightFill,
     glowPrimary,
     glowSecondary,

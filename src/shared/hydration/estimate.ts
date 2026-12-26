@@ -133,7 +133,12 @@ export function estimateDeckMetrics(
     }
 
     const segTimings = parsed.segments.map((seg) =>
-      estimateSegmentTiming(seg.text, seg.index, seg.pauseAfterMs, speechRate),
+      estimateSegmentTiming(
+        seg.text,
+        seg.index,
+        seg.pauseAfterMs,
+        draftScene.speechRate ?? speechRate,
+      ),
     );
     const rawSpeechSum = segTimings.reduce((acc, s) => acc + s.durationMs, 0);
     const rawPauseSum = parsed.totalPauseMs;

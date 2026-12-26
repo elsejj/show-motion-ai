@@ -1,4 +1,5 @@
 import React from "react";
+import { Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import type { BrandKitConfig, MetricCard, MetricsContent, VisualCue } from "../../shared/ir/types";
 import { createSceneMetrics } from "../../shared/theme/scene-theme";
 import type { ThemeTokens } from "../../shared/theme/tokens";
@@ -18,6 +19,66 @@ export interface MetricsSceneProps {
   totalScenes?: number;
   deckTitle?: string;
   brandKit?: BrandKitConfig;
+}
+
+export interface ParsedCountUpValue {
+  prefix: string;
+  sign: string;
+  target: number;
+  decimals: number;
+  useCommas: boolean;
+  suffix: string;
+}
+
+const COUNT_UP_RE =
+  /^([~≈¥$€£><≥≤+\-−\s]*)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?([^\d]*)$/;
+
+export function parseCountUpValue(raw: string): ParsedCountUpValue | null {
+  const match = COUNT_UP_RE.exec(raw);
+  if (!match) return null;
+  const rawPrefix = match[1] ?? "";
+  const intPart = match[2] ?? "";
+  const fracPart = match[3] ?? "";
+  const suffix = match[4] ?? "";
+
+  // Reject ranges / ratios / version-like or multi-separator tokens
+  if (/^[–—\-/:]/.test(suffix.trim())) return null;
+
+  const numStr = `${intPart.replace(/,/g, "")}${fracPart ? `.${fracPart}` : ""}`;
+  const magnitude = Number(numStr);
+  if (!Number.isFinite(magnitude)) return null;
+
+  const signMatch = /([+\-−])\s*$/.exec(rawPrefix);
+  const sign = signMatch ? signMatch[1]! : "";
+  const prefix = signMatch ? rawPrefix.slice(0, signMatch.index) : rawPrefix;
+
+  return {
+    prefix,
+    sign,
+    target: magnitude,
+    decimals: fracPart.length,
+    useCommas: intPart.includes(","),
+    suffix,
+  };
+}
+
+export function formatCountUpValue(raw: string, progress: number): string {
+  if (progress >= 0.999) return raw;
+  const parsed = parseCountUpValue(raw);
+  if (!parsed) return raw;
+
+  const clamped = Math.max(0, Math.min(1, progress));
+  const current = parsed.target * clamped;
+  const fixed = current.toFixed(parsed.decimals);
+  const [intStr = "0", fracStr] = fixed.split(".");
+  const formattedInt = parsed.useCommas
+    ? intStr.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+    : intStr;
+  const numericText = fracStr !== undefined ? `${formattedInt}.${fracStr}` : formattedInt;
+  const isZeroDisplay = /^0(?:\.0+)?$/.test(numericText);
+  const effectiveSign = isZeroDisplay ? "" : parsed.sign;
+
+  return `${parsed.prefix}${effectiveSign}${numericText}${parsed.suffix}`;
 }
 
 function resolveCardAccent(
@@ -45,6 +106,14 @@ function resolveCardAccent(
       pillBorder: theme.accentPositive,
     };
   }
+  if (mode === "negative") {
+    return {
+      border: theme.accentNegative,
+      text: theme.accentNegative,
+      pillBg: theme.glowNegative,
+      pillBorder: theme.accentNegative,
+    };
+  }
   return {
     border: theme.accentPrimary,
     text: theme.accentPrimaryLight,
@@ -65,6 +134,8 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
   deckTitle,
   brandKit,
 }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
   const { isPortrait, scale, s } = createSceneMetrics(width, height);
   const st = theme.sceneTheme.MetricsScene;
   const ct = st.card;
@@ -129,6 +200,23 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
           const trendSymbol =
             card.trend === "up" ? "↑" : card.trend === "down" ? "↓" : "";
 
+          const showFrames = cues
+            .filter((cue) => cue.action === "show" && cue.targetId === card.id)
+            .map((cue) => cue.frame);
+          const triggerFrame = showFrames.length > 0 ? Math.min(...showFrames) : 0;
+          const countDuration = Math.max(1, Math.round(0.75 * fps));
+          const displayValue =
+            card.animateValue !== false
+              ? formatCountUpValue(
+                  card.value,
+                  interpolate(frame - triggerFrame, [0, countDuration], [0, 1], {
+                    extrapolateLeft: "clamp",
+                    extrapolateRight: "clamp",
+                    easing: Easing.out(Easing.cubic),
+                  }),
+                )
+              : card.value;
+
           return (
             <RevealSlot key={card.id} id={card.id} cues={cues}>
               <EmphasisWrapper
@@ -184,7 +272,11 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                         padding: `${s(ct.deltaPaddingY)}px ${s(ct.deltaPaddingX)}px`,
                         borderRadius: 999,
                         backgroundColor:
-                          card.trend === "flat" ? theme.highlightFill : theme.glowPositive,
+                          card.trend === "flat"
+                            ? theme.highlightFill
+                            : card.trend === "down"
+                              ? theme.glowNegative
+                              : theme.glowPositive,
                         border: `1px solid ${card.trend === "flat" ? theme.borderStrong : theme.borderSubtle}`,
                         color: trendColor,
                         fontFamily: theme.fontMono,
@@ -210,7 +302,7 @@ export const MetricsScene: React.FC<MetricsSceneProps> = ({
                     }}
                   >
                     <FitText
-                      text={card.value}
+                      text={displayValue}
                       baseFontSize={s(ct.valueFontSize)}
                       maxWeightedLength={ct.valueMaxWeightedLength}
                       maxLines={ct.valueMaxLines}

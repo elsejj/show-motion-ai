@@ -107,6 +107,10 @@ export const brandFontPresetSchema = z.enum([
   "editorial-serif",
 ]);
 
+export const financeColorSchemeSchema = z.enum(["intl", "cn"]);
+
+export const sfxCueKindSchema = z.enum(["pop", "tick", "zoom", "impact", "none"]);
+
 export const mediaTypeSchema = z.enum(["image", "video"]);
 
 export const videoPlaybackModeSchema = z.enum(["loop", "freeze-end"]);
@@ -132,6 +136,7 @@ export const brandKitSchema: z.ZodType<BrandKitConfig> = z.strictObject({
   hideLogoOnCover: z.boolean().optional(),
   imageStylePrefix: z.string().max(300).optional(),
   fontPreset: brandFontPresetSchema.optional(),
+  financeColorScheme: financeColorSchemeSchema.optional(),
 });
 
 export const brandKitPresetSchema: z.ZodType<BrandKitPreset> = z.strictObject({
@@ -167,6 +172,7 @@ export const emphasisMarkSchema: z.ZodType<EmphasisMark> = z.strictObject({
   id: idSchema,
   mark: markTypeSchema,
   targetText: z.string().min(1).optional(),
+  sfx: sfxCueKindSchema.optional(),
 });
 
 export const coverContentSchema: z.ZodType<CoverContent> = z.strictObject({
@@ -313,8 +319,9 @@ export const metricsContentSchema: z.ZodType<MetricsContent> = z.strictObject({
         unit: z.string().min(1).optional(),
         delta: z.string().optional(),
         trend: z.enum(["up", "down", "flat"]).optional(),
-        accent: z.enum(["primary", "secondary", "positive"]).optional(),
+        accent: z.enum(["primary", "secondary", "positive", "negative"]).optional(),
         highlighted: z.boolean().optional(),
+        animateValue: z.boolean().optional(),
         caption: z.string().optional(),
         emphasis: emphasisMarkSchema.optional(),
       }),
@@ -381,7 +388,12 @@ export const chartReferenceLineSchema: z.ZodType<ChartReferenceLine> = z.strictO
   tone: chartReferenceLineToneSchema.optional(),
 });
 
-export const chartSeriesToneSchema = z.enum(["primary", "secondary", "positive"]);
+export const chartSeriesToneSchema = z.enum([
+  "primary",
+  "secondary",
+  "positive",
+  "negative",
+]);
 
 export const chartSeriesSchema: z.ZodType<ChartSeries> = z.strictObject({
   id: idSchema,
@@ -413,6 +425,7 @@ export const chartContentSchema: z.ZodType<ChartContent> = z.strictObject({
   scaleType: chartScaleTypeSchema.optional(),
   valueFormat: chartValueFormatSchema.optional(),
   referenceLine: chartReferenceLineSchema.optional(),
+  colorBySign: z.boolean().optional(),
   unit: z.string().min(1).optional(),
   sourceNote: z.string().min(1).optional(),
   series: z.array(chartSeriesSchema).min(1).max(3),
@@ -435,7 +448,12 @@ export const tableRowSchema: z.ZodType<TableRow> = z.strictObject({
 
 export const tableHighlightScopeSchema = z.enum(["cell", "row", "column"]);
 
-export const tableHighlightToneSchema = z.enum(["primary", "secondary", "positive"]);
+export const tableHighlightToneSchema = z.enum([
+  "primary",
+  "secondary",
+  "positive",
+  "negative",
+]);
 
 export const tableHighlightSchema: z.ZodType<TableHighlight> = z.strictObject({
   id: idSchema,
@@ -446,6 +464,7 @@ export const tableHighlightSchema: z.ZodType<TableHighlight> = z.strictObject({
   tag: z.string().min(1).optional(),
   label: z.string().min(1).optional(),
   note: z.string().min(1).optional(),
+  sfx: sfxCueKindSchema.optional(),
 });
 
 export const tableContentSchema: z.ZodType<TableContent> = z.strictObject({
@@ -473,7 +492,7 @@ export const cardsContentSchema: z.ZodType<CardsContent> = z.strictObject({
         title: z.string().min(1),
         description: z.string().min(1),
         metric: z.string().min(1).optional(),
-        tone: z.enum(["primary", "secondary", "positive"]).optional(),
+        tone: z.enum(["primary", "secondary", "positive", "negative"]).optional(),
         highlighted: z.boolean().optional(),
         emphasis: emphasisMarkSchema.optional(),
       }),
@@ -544,6 +563,9 @@ const draftSceneBaseShape = {
   transition: transitionTypeSchema,
   assets: z.array(assetRequestSchema).optional(),
   narration: z.string(),
+  voice: z.string().min(1).optional(),
+  speechRate: z.number().min(0.8).max(1.3).optional(),
+  voiceInstructions: z.array(z.string().min(1)).optional(),
   holdAfterMs: z.number().int().min(0).max(15000).optional(),
   minDurationMs: z.number().int().min(500).max(30000).optional(),
   targetDurationMs: z.number().int().min(500).max(60000).optional(),
@@ -639,6 +661,7 @@ export const visualCueSchema = z.strictObject({
   action: z.enum(["show", "mark"]),
   targetId: idSchema,
   style: markTypeSchema.optional(),
+  sfx: sfxCueKindSchema.optional(),
 });
 
 export const finalSceneAudioSchema = z.strictObject({

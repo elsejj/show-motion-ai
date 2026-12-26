@@ -1028,4 +1028,127 @@ describe("validator gate error rules", () => {
     );
     expect(multiCharWarnings).toHaveLength(0);
   });
+
+  test("Wave 1: negative semantic tones, colorBySign, 240 deep-dive narration, voice overrides, and sfx cues", () => {
+    // 1. negative tone/accent across metrics, chart, table, cards + animateValue + sfx + scene voice overrides
+    const metrics = createDefaultScene("metrics", "s_metrics_neg");
+    if (metrics.type === "metrics") {
+      metrics.content.cards[0]!.accent = "negative";
+      metrics.content.cards[0]!.trend = "down";
+      metrics.content.cards[0]!.animateValue = false;
+      metrics.content.cards[0]!.emphasis = {
+        id: "metric_cache_mark",
+        mark: "zoom",
+        sfx: "impact",
+      };
+      metrics.voice = "multi_female_test";
+      metrics.speechRate = 1.05;
+      metrics.voiceInstructions = ["冷静犀利", "重点停顿"];
+    }
+    expect(validateScene(metrics)).toEqual({ valid: true, issues: [] });
+
+    const cards = createDefaultScene("cards", "s_cards_neg");
+    if (cards.type === "cards") {
+      cards.content.cards[0]!.tone = "negative";
+    }
+    expect(validateScene(cards)).toEqual({ valid: true, issues: [] });
+
+    const table = createDefaultScene("table", "s_table_neg");
+    if (table.type === "table") {
+      table.content.highlights[0]!.tone = "negative";
+      table.content.highlights[0]!.sfx = "impact";
+    }
+    expect(validateScene(table)).toEqual({ valid: true, issues: [] });
+
+    // 2. colorBySign allowed on single-series bar, rejected on line or multi-series bar
+    const chartBar = createDefaultScene("chart", "s_chart_sign");
+    if (chartBar.type === "chart") {
+      chartBar.content.chartType = "bar";
+      chartBar.content.colorBySign = true;
+      chartBar.content.series = [{ id: "ser_ret", name: "涨跌幅", tone: "negative" }];
+      chartBar.content.data = chartBar.content.data.map((d, i) => ({
+        ...d,
+        values: [i % 2 === 0 ? 14.1 : -30.8],
+      }));
+      chartBar.narration = "来看各板块涨跌幅对比，[show:ser_ret]正负收益自动按红涨绿跌着色。";
+    }
+    expect(validateScene(chartBar)).toEqual({ valid: true, issues: [] });
+
+    const chartLine = structuredClone(chartBar);
+    if (chartLine.type === "chart") {
+      chartLine.content.chartType = "line";
+    }
+    expect(
+      validateScene(chartLine).issues.some((i) => i.fieldPath.endsWith("colorBySign")),
+    ).toBe(true);
+
+    const chartMultiBar = structuredClone(chartBar);
+    if (chartMultiBar.type === "chart") {
+      chartMultiBar.content.series.push({ id: "ser_2", name: "基准", tone: "secondary" });
+      chartMultiBar.content.data = chartMultiBar.content.data.map((d) => ({
+        ...d,
+        values: [d.values[0] ?? 0, 5],
+      }));
+    }
+    expect(
+      validateScene(chartMultiBar).issues.some((i) =>
+        i.fieldPath.endsWith("colorBySign"),
+      ),
+    ).toBe(true);
+
+    // 3. Narration cap: 200 weighted chars valid for media/chart/table, invalid for cards/steps/statement
+    const longText200 = "这是一段用于深度拆解复合数据图表的旁白内容。".repeat(9); // ~198 CJK
+    const mediaLong = createDefaultScene("media", "s_media_long");
+    mediaLong.narration = longText200;
+    expect(validateScene(mediaLong).valid).toBe(true);
+
+    const chartLong = createDefaultScene("chart", "s_chart_long");
+    chartLong.narration = longText200;
+    expect(validateScene(chartLong).valid).toBe(true);
+
+    const tableLong = createDefaultScene("table", "s_table_long");
+    tableLong.narration = longText200;
+    expect(validateScene(tableLong).valid).toBe(true);
+
+    const cardsLong = createDefaultScene("cards", "s_cards_long");
+    cardsLong.narration = longText200;
+    expect(
+      validateScene(cardsLong).issues.some((i) => i.code === "E_NARRATION_PACE"),
+    ).toBe(true);
+
+    const stepsLong = createDefaultScene("steps", "s_steps_long");
+    stepsLong.narration = longText200;
+    expect(
+      validateScene(stepsLong).issues.some((i) => i.code === "E_NARRATION_PACE"),
+    ).toBe(true);
+
+    const stmtLong = createDefaultScene("statement", "s_stmt_long");
+    stmtLong.narration = longText200;
+    expect(
+      validateScene(stmtLong).issues.some((i) => i.code === "E_NARRATION_PACE"),
+    ).toBe(true);
+
+    // 4. Deep-dive pacing warning threshold is 48s instead of 32s
+    const deck = createSampleDeckDraftIR({ title: "Deep Dive Pacing" });
+    const chartScene = createDefaultScene("chart", "s_chart_40s");
+    chartScene.narration = "这是一段用于深度拆解复合数据图表的旁白内容。".repeat(8); // ~176 chars -> ~36-40s
+    deck.scenes.push(chartScene);
+    const analysis = analyzeDraftIR(deck);
+    expect(analysis.valid).toBe(true);
+    const chartDur = analysis.estimate!.scenes.find((s) => s.sceneId === "s_chart_40s")!.durationSec;
+    expect(chartDur).toBeGreaterThan(32);
+    expect(chartDur).toBeLessThan(48);
+    expect(
+      analysis.warnings.some(
+        (w) => w.code === "W_PACING_IMBALANCE" && w.sceneId === "s_chart_40s",
+      ),
+    ).toBe(false);
+
+    // 5. brandKit.financeColorScheme validation
+    const cnDeck = createSampleDeckDraftIR({
+      title: "CN Finance Deck",
+      brandKit: { financeColorScheme: "cn" },
+    });
+    expect(analyzeDraftIR(cnDeck).valid).toBe(true);
+  });
 });

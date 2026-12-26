@@ -2,6 +2,7 @@ import path from "node:path";
 import {
   computeAudioHash,
   computeSegmentHash,
+  resolveEffectiveSceneVoice,
 } from "../../shared/hydration/canonical-hash";
 import {
   computeSceneFrameMetrics,
@@ -71,12 +72,13 @@ export async function hydrateSceneAudio(
   const { config, workspace, storage, cacheRepo, ttsProvider, aligner } = deps;
   const { projectSlug, meta, scene, isLastScene } = input;
   const parsed = parseNarration(scene.narration);
+  const effectiveVoice = resolveEffectiveSceneVoice(meta, scene);
 
   const hashCfg = {
     ttsProvider: config.ttsProvider,
     ttsModelId: config.ttsModelId,
   };
-  const audioHash = await computeAudioHash(meta, scene.narration, hashCfg);
+  const audioHash = await computeAudioHash(meta, scene.narration, hashCfg, scene);
   const hashHex = audioHash.replace(/^sha256:/, "");
   const shortHex = hashHex.slice(0, 16);
 
@@ -172,7 +174,7 @@ export async function hydrateSceneAudio(
     let segAlignmentSource: AlignmentSource = "tts-native";
 
     if (!config.ttsUseSessionId) {
-      const segHash = await computeSegmentHash(meta, seg.text, hashCfg);
+      const segHash = await computeSegmentHash(meta, seg.text, hashCfg, scene);
       const segHex = segHash.replace(/^sha256:/, "");
       const segCacheAbs = path.join(workspace.ttsCacheDir, `${segHex}.wav`);
       const cachedSeg = cacheRepo.getTtsCache(segHash);
@@ -195,10 +197,13 @@ export async function hydrateSceneAudio(
     if (!segPcmBytes) {
       const ttsRes = await synthesizeWithRetry(ttsProvider, {
         text: seg.text,
-        voice: meta.voice,
-        speechRate: meta.speechRate ?? 1.0,
+        voice: effectiveVoice.voice,
+        speechRate: effectiveVoice.speechRate,
         language: meta.language,
-        instructions: meta.voiceInstructions,
+        instructions:
+          effectiveVoice.voiceInstructions.length > 0
+            ? effectiveVoice.voiceInstructions
+            : undefined,
         pronunciationDict: meta.pronunciationDict,
         sessionId,
       });
@@ -227,7 +232,7 @@ export async function hydrateSceneAudio(
       segAlignmentSource = resolved.alignmentSource;
 
       if (!config.ttsUseSessionId) {
-        const segHash = await computeSegmentHash(meta, seg.text, hashCfg);
+        const segHash = await computeSegmentHash(meta, seg.text, hashCfg, scene);
         const segHex = segHash.replace(/^sha256:/, "");
         const segCacheRel = `.ppt2vid/cache/tts/${segHex}.wav`;
         const segCacheAbs = path.join(workspace.workspaceDir, segCacheRel);
@@ -237,7 +242,7 @@ export async function hydrateSceneAudio(
         cacheRepo.putTtsCache({
           segment_hash: segHash,
           provider: ttsProvider.name,
-          voice: meta.voice,
+          voice: effectiveVoice.voice,
           text: seg.text,
           file_path: segCacheRel,
           duration_ms: segDurationMs,
@@ -298,7 +303,7 @@ export async function hydrateSceneAudio(
   cacheRepo.putTtsCache({
     segment_hash: audioHash,
     provider: ttsProvider.name,
-    voice: meta.voice,
+    voice: effectiveVoice.voice,
     text: parsed.cleanText,
     file_path: cacheRelPath,
     duration_ms: durationMs,

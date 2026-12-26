@@ -8,6 +8,7 @@ import {
   computeAssetHash,
   computeAudioHash,
   computeSceneContentHashSync,
+  computeSegmentHash,
   estimateSegmentTiming,
   mockHydrate,
   sha256Hex,
@@ -82,6 +83,31 @@ describe("canonical hash & three-layer cache isolation", () => {
     expect(await computeAssetHash(metaWithStyle, localAsset)).toBe(
       await computeAssetHash(deck.meta, localAsset),
     );
+  });
+
+  test("scene-level voice, speechRate, and voiceInstructions bust audioHash, segmentHash, and contentHash", async () => {
+    const deck = createSampleDeckDraftIR();
+    const baseScene = deck.scenes[0]!;
+    const segText = "欢迎观看本期内容";
+
+    const audioBase = await computeAudioHash(deck.meta, baseScene.narration, undefined, baseScene);
+    const segBase = await computeSegmentHash(deck.meta, segText, undefined, baseScene);
+    const contentBase = computeSceneContentHashSync(deck.meta, baseScene);
+
+    const withInstructions = { ...baseScene, voiceInstructions: ["悬念低沉", "放慢节奏"] };
+    expect(await computeAudioHash(deck.meta, withInstructions.narration, undefined, withInstructions)).not.toBe(audioBase);
+    expect(await computeSegmentHash(deck.meta, segText, undefined, withInstructions)).not.toBe(segBase);
+    expect(computeSceneContentHashSync(deck.meta, withInstructions)).not.toBe(contentBase);
+
+    const withRate = { ...baseScene, speechRate: 1.2 };
+    expect(await computeAudioHash(deck.meta, withRate.narration, undefined, withRate)).not.toBe(audioBase);
+    expect(await computeSegmentHash(deck.meta, segText, undefined, withRate)).not.toBe(segBase);
+    expect(computeSceneContentHashSync(deck.meta, withRate)).not.toBe(contentBase);
+
+    const withVoice = { ...baseScene, voice: "other_voice_id" };
+    expect(await computeAudioHash(deck.meta, withVoice.narration, undefined, withVoice)).not.toBe(audioBase);
+    expect(await computeSegmentHash(deck.meta, segText, undefined, withVoice)).not.toBe(segBase);
+    expect(computeSceneContentHashSync(deck.meta, withVoice)).not.toBe(contentBase);
   });
 });
 
@@ -314,5 +340,37 @@ describe("estimateSegmentTiming calibration", () => {
     expect(est1x.durationMs).toBeLessThan(23_500);
     expect(estFast.durationMs).toBeLessThan(est1x.durationMs);
     expect(Math.abs(estFast.durationMs / est1x.durationMs - 1 / 1.25)).toBeLessThan(0.02);
+  });
+
+  test("mockHydrate applies scene.speechRate override and propagates emphasis/table highlight sfx into VisualCue", () => {
+    const deck = createSampleDeckDraftIR();
+    const slowScene = createDefaultScene("metrics", "s_slow_sfx");
+    if (slowScene.type === "metrics") {
+      slowScene.speechRate = 0.8;
+      slowScene.content.cards[0]!.emphasis = {
+        id: "emp_impact",
+        mark: "zoom",
+        sfx: "impact",
+      };
+      slowScene.narration = "核心指标出现剧烈波动，[mark:emp_impact]跌幅超过四成。";
+    }
+    const fastScene = structuredClone(slowScene);
+    fastScene.id = "s_fast_sfx";
+    fastScene.speechRate = 1.25;
+
+    const hydratedSlow = mockHydrate({ ...deck, scenes: [slowScene] });
+    const hydratedFast = mockHydrate({ ...deck, scenes: [fastScene] });
+    expect(hydratedSlow.scenes[0]!.audio.durationMs).toBeGreaterThan(
+      hydratedFast.scenes[0]!.audio.durationMs,
+    );
+    expect(hydratedSlow.scenes[0]!.cues[0]?.sfx).toBe("impact");
+
+    const tableScene = createDefaultScene("table", "s_table_sfx");
+    if (tableScene.type === "table") {
+      tableScene.content.highlights[0]!.sfx = "impact";
+      tableScene.narration = `重点看这一行数据，[mark:${tableScene.content.highlights[0]!.id}]明显偏低。`;
+    }
+    const hydratedTable = mockHydrate({ ...deck, scenes: [tableScene] });
+    expect(hydratedTable.scenes[0]!.cues[0]?.sfx).toBe("impact");
   });
 });

@@ -53,6 +53,10 @@ export type BrandLogoPosition = "top-left" | "top-right" | "bottom-right";
 
 export type BrandFontPreset = "modern-sans" | "tech-mono" | "editorial-serif";
 
+export type FinanceColorScheme = "intl" | "cn";
+
+export type SfxCueKind = "pop" | "tick" | "zoom" | "impact" | "none";
+
 export type MediaType = "image" | "video";
 
 export type VideoPlaybackMode = "loop" | "freeze-end";
@@ -70,6 +74,7 @@ export interface BrandKitConfig {
   hideLogoOnCover?: boolean;
   imageStylePrefix?: string;
   fontPreset?: BrandFontPreset;
+  financeColorScheme?: FinanceColorScheme;
 }
 
 export interface BrandKitPreset {
@@ -105,6 +110,7 @@ export interface EmphasisMark {
   id: string;
   mark: MarkType;
   targetText?: string;
+  sfx?: SfxCueKind;
 }
 
 export interface CoverHighlightNode {
@@ -239,8 +245,9 @@ export interface MetricCard {
   unit?: string;
   delta?: string;
   trend?: "up" | "down" | "flat";
-  accent?: "primary" | "secondary" | "positive";
+  accent?: "primary" | "secondary" | "positive" | "negative";
   highlighted?: boolean;
+  animateValue?: boolean;
   caption?: string;
   emphasis?: EmphasisMark;
 }
@@ -289,7 +296,7 @@ export interface MediaContent {
 
 export type ChartType = "bar" | "line" | "pie" | "funnel";
 
-export type ChartSeriesTone = "primary" | "secondary" | "positive";
+export type ChartSeriesTone = "primary" | "secondary" | "positive" | "negative";
 
 export interface ChartSeries {
   id: string;
@@ -339,6 +346,7 @@ export interface ChartContent {
   scaleType?: ChartScaleType;
   valueFormat?: ChartValueFormat;
   referenceLine?: ChartReferenceLine;
+  colorBySign?: boolean;
   unit?: string;
   sourceNote?: string;
   series: ChartSeries[];
@@ -361,7 +369,7 @@ export interface TableRow {
 
 export type TableHighlightScope = "cell" | "row" | "column";
 
-export type TableHighlightTone = "primary" | "secondary" | "positive";
+export type TableHighlightTone = "primary" | "secondary" | "positive" | "negative";
 
 export interface TableHighlight {
   id: string;
@@ -372,6 +380,7 @@ export interface TableHighlight {
   tag?: string;
   label?: string;
   note?: string;
+  sfx?: SfxCueKind;
 }
 
 export interface TableContent {
@@ -385,7 +394,7 @@ export interface TableContent {
   sourceNote?: string;
 }
 
-export type CardWallTone = "primary" | "secondary" | "positive";
+export type CardWallTone = "primary" | "secondary" | "positive" | "negative";
 
 export interface CardWallItem {
   id: string;
@@ -477,6 +486,9 @@ export interface DraftSceneBase {
   transition: TransitionType;
   assets?: AssetRequest[];
   narration: string;
+  voice?: string;
+  speechRate?: number;
+  voiceInstructions?: string[];
   holdAfterMs?: number;
   minDurationMs?: number;
   targetDurationMs?: number;
@@ -582,6 +594,7 @@ export interface VisualCue {
   action: "show" | "mark";
   targetId: string;
   style?: MarkType;
+  sfx?: SfxCueKind;
 }
 
 export interface FinalSceneAudio {

@@ -1,17 +1,19 @@
 import React from "react";
 import { Audio, Sequence } from "remotion";
+import impactSfx from "../../../assets/sfx/impact.wav";
 import popSfx from "../../../assets/sfx/pop.wav";
 import tickSfx from "../../../assets/sfx/tick.wav";
 import whooshSfx from "../../../assets/sfx/whoosh.wav";
 import zoomSfx from "../../../assets/sfx/zoom.wav";
 import type { FinalScene } from "../../shared/ir/types";
 
-export type SfxKind = "pop" | "tick" | "zoom" | "whoosh";
+export type SfxKind = "pop" | "tick" | "zoom" | "whoosh" | "impact";
 
 export interface SfxEvent {
   frame: number;
   kind: SfxKind;
   targetId?: string;
+  gainDbOffset?: number;
 }
 
 export interface PlanSceneSfxOptions {
@@ -26,9 +28,10 @@ const SFX_ASSETS: Record<SfxKind, string> = {
   tick: tickSfx,
   zoom: zoomSfx,
   whoosh: whooshSfx,
+  impact: impactSfx,
 };
 
-// Measured WAV durations: pop=0.10s, tick=0.085s, zoom=0.18s, whoosh=0.22s.
+// Measured WAV durations: pop=0.10s, tick=0.085s, zoom=0.18s, whoosh=0.22s, impact=0.30s.
 // Add a small decode/tail buffer while staying under the 0.4s cue cooldown
 // so finished SFX <Audio> tags unmount and release shared audio slots promptly.
 const SFX_DURATION_SEC: Record<SfxKind, number> = {
@@ -36,6 +39,7 @@ const SFX_DURATION_SEC: Record<SfxKind, number> = {
   tick: 0.145,
   zoom: 0.24,
   whoosh: 0.28,
+  impact: 0.36,
 };
 
 export function getSfxDurationInFrames(
@@ -65,6 +69,18 @@ export function resolveSfxVolumeLinear(sfxVolumeDb?: number): number {
     ? Math.max(-36, Math.min(-6, raw))
     : DEFAULT_SFX_VOLUME_DB;
   return dbToLinear(clamped);
+}
+
+export function resolveSfxEventVolumeLinear(
+  sfxVolumeDb?: number,
+  gainDbOffset = 0,
+): number {
+  const raw = sfxVolumeDb ?? DEFAULT_SFX_VOLUME_DB;
+  const baseDb = Number.isFinite(raw)
+    ? Math.max(-36, Math.min(-6, raw))
+    : DEFAULT_SFX_VOLUME_DB;
+  const offset = Number.isFinite(gainDbOffset) ? gainDbOffset : 0;
+  return dbToLinear(Math.min(0, baseDb + offset));
 }
 
 export function planSceneSfxEvents(
@@ -98,25 +114,39 @@ export function planSceneSfxEvents(
   let lastCueFrame = Number.NEGATIVE_INFINITY;
 
   for (const cue of sortedCues) {
+    if (cue.sfx === "none") {
+      continue;
+    }
     const frame = Math.round(cue.frame);
     if (!Number.isFinite(frame) || frame < 0 || frame > maxFrame) {
       continue;
     }
-    if (frame - lastCueFrame < cooldownFrames) {
-      continue;
-    }
 
     const kind: SfxKind =
-      cue.action === "show"
-        ? "pop"
-        : cue.style === "zoom"
-          ? "zoom"
-          : "tick";
+      cue.sfx === "pop" ||
+      cue.sfx === "tick" ||
+      cue.sfx === "zoom" ||
+      cue.sfx === "impact"
+        ? cue.sfx
+        : cue.action === "show"
+          ? "pop"
+          : cue.style === "zoom"
+            ? "zoom"
+            : "tick";
+
+    if (kind === "impact") {
+      if (frame === lastCueFrame) {
+        continue;
+      }
+    } else if (frame - lastCueFrame < cooldownFrames) {
+      continue;
+    }
 
     events.push({
       frame,
       kind,
       targetId: cue.targetId,
+      ...(kind === "impact" ? { gainDbOffset: 4 } : {}),
     });
     lastCueFrame = frame;
   }
@@ -150,23 +180,28 @@ export const SfxTrack: React.FC<SfxTrackProps> = ({
   });
   if (events.length === 0) return null;
 
-  const volume = resolveSfxVolumeLinear(volumeDb);
+  const baseVolume = resolveSfxVolumeLinear(volumeDb);
 
   return (
     <>
-      {events.map((ev, idx) => (
-        <Sequence
-          key={`${scene.id}-sfx-${ev.kind}-${ev.frame}-${idx}`}
-          from={ev.frame}
-          durationInFrames={getSfxDurationInFrames(
-            ev.kind,
-            fps,
-            scene.durationInFrames - ev.frame,
-          )}
-        >
-          <Audio src={SFX_ASSETS[ev.kind]} volume={volume} />
-        </Sequence>
-      ))}
+      {events.map((ev, idx) => {
+        const volume = ev.gainDbOffset
+          ? resolveSfxEventVolumeLinear(volumeDb, ev.gainDbOffset)
+          : baseVolume;
+        return (
+          <Sequence
+            key={`${scene.id}-sfx-${ev.kind}-${ev.frame}-${idx}`}
+            from={ev.frame}
+            durationInFrames={getSfxDurationInFrames(
+              ev.kind,
+              fps,
+              scene.durationInFrames - ev.frame,
+            )}
+          >
+            <Audio src={SFX_ASSETS[ev.kind]} volume={volume} />
+          </Sequence>
+        );
+      })}
     </>
   );
 };

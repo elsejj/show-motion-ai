@@ -3,6 +3,7 @@ import {
   dbToLinear,
   getSfxDurationInFrames,
   planSceneSfxEvents,
+  resolveSfxEventVolumeLinear,
   resolveSfxVolumeLinear,
 } from "../../src/remotion/primitives/SfxTrack";
 
@@ -94,7 +95,7 @@ describe("SFX cue scheduler & dB volume math", () => {
   test("getSfxDurationInFrames bounds SFX sequences below cue cooldown and within remaining frames", () => {
     for (const fps of [30, 60]) {
       const cooldownFrames = Math.round(0.4 * fps);
-      for (const kind of ["pop", "tick", "zoom", "whoosh"] as const) {
+      for (const kind of ["pop", "tick", "zoom", "whoosh", "impact"] as const) {
         const dur = getSfxDurationInFrames(kind, fps);
         expect(dur).toBeGreaterThanOrEqual(1);
         expect(dur).toBeLessThan(cooldownFrames);
@@ -103,5 +104,32 @@ describe("SFX cue scheduler & dB volume math", () => {
 
     expect(getSfxDurationInFrames("whoosh", 30, 3)).toBe(3);
     expect(getSfxDurationInFrames("pop", 30, 0)).toBe(1);
+  });
+
+  test("planSceneSfxEvents supports explicit sfx overrides, impact cooldown bypass, gainDbOffset, and none suppression", () => {
+    const events = planSceneSfxEvents(
+      {
+        transition: "none",
+        durationInFrames: 180,
+        cues: [
+          { frame: 10, action: "show", targetId: "c1" },
+          { frame: 14, action: "mark", targetId: "m_none", style: "highlight", sfx: "none" },
+          { frame: 16, action: "mark", targetId: "m_impact", style: "zoom", sfx: "impact" },
+          { frame: 16, action: "mark", targetId: "m_same_frame", style: "underline", sfx: "impact" },
+          { frame: 40, action: "mark", targetId: "m_pop", style: "underline", sfx: "pop" },
+        ],
+      },
+      30,
+      { sceneIndex: 0, hasIncomingTransition: false },
+    );
+
+    expect(events).toEqual([
+      { frame: 10, kind: "pop", targetId: "c1" },
+      { frame: 16, kind: "impact", targetId: "m_impact", gainDbOffset: 4 },
+      { frame: 40, kind: "pop", targetId: "m_pop" },
+    ]);
+
+    expect(resolveSfxEventVolumeLinear(-20, 4)).toBeCloseTo(dbToLinear(-16), 6);
+    expect(resolveSfxEventVolumeLinear(-6, 10)).toBeCloseTo(dbToLinear(0), 6);
   });
 });

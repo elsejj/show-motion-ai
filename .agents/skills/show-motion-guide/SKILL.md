@@ -55,7 +55,7 @@ Every **show motion script (演动脚本)** document is a strict JSON object wit
 | `sfxVolumeDb` | number `-36..-6` | No | SFX gain in dB (default `-20`) |
 | `burnCaptions` | `boolean` | Yes | `false` for soft `.srt` only, `true` to burn hard subtitles |
 | `targetTotalDurationSec` | number `5..3600` | No | Optional total duration budget in seconds for pre-hydration pacing warnings |
-| `brandKit` | `BrandKitConfig` | No | Custom palette (`primaryColor`, `secondaryColor`, `canvasColor`), `logoUrl`/`logoPath`/`logoUploadId`, `logoPosition`, `logoOpacity`, `hideLogoOnCover`, `imageStylePrefix`, `fontPreset` |
+| `brandKit` | `BrandKitConfig` | No | Custom palette (`primaryColor`, `secondaryColor`, `canvasColor`), `financeColorScheme` (`"intl"` \| `"cn"` for A-share red-up/green-down), `logoUrl`/`logoPath`/`logoUploadId`, `logoPosition`, `logoOpacity`, `hideLogoOnCover`, `imageStylePrefix`, `fontPreset` |
 
 ## 3. Weighted Length Formula & Budgets
 
@@ -75,8 +75,8 @@ Example: `"AI 架构"` = `0.5 + 0.5 + 0.5 + 1 + 1` = `3.5` -> **`4`**.
    - `[mark:<id>]` — triggers an emphasis animation (`highlight`, `underline`, `circle`, `zoom`).
    - `[pause:<ms>ms]` — inserts silence; `<ms>` MUST be an integer in **`100..3000`**.
 2. **Spoken text pace (`E_NARRATION_PACE`)**:
-   - Default rule: after stripping all tags, clean spoken text weighted length MUST be in **`[15, 160]`**.
-   - **Keynote short-phrase / silent-hold bypass**: if the scene specifies explicit timing (`minDurationMs >= 500`, `holdAfterMs > 0`, or `[pause:>=500ms]`), short spoken lines (`< 15`, or even `0` spoken chars with cue/pause tags) are valid (max `160` still applies).
+   - Default rule: after stripping all tags, clean spoken text weighted length MUST be in **`[15, 160]`** (deep-dive `media`, `chart`, and `table` scenes allow up to **`240`**).
+   - **Keynote short-phrase / silent-hold bypass**: if the scene specifies explicit timing (`minDurationMs >= 500`, `holdAfterMs > 0`, or `[pause:>=500ms]`), short spoken lines (`< 15`, or even `0` spoken chars with cue/pause tags) are valid (max `160`, or `240` for `media`/`chart`/`table`, still applies).
 3. **Strict show vs. mark separation (`E_REF_INTEGRITY`)**:
    - `[show:<id>]` may ONLY reference **showable IDs**: `cover.content.badgeId`, `statement.content.statement.id`, `steps[].id`, `compare.slots.left.id`, `compare.slots.right.id`, `compare item.id`, `code.highlights[].id`, `code.points[].id`, `metrics.cards[].id`, `media.content.points[].id`, `chart.series[].id`, `chart.data[].id`, `chart.insights[].id`, `table.columns[].id`, `table.rows[].id`, `cards.cards[].id`, `timeline.milestones[].id`.
    - For `steps`, `cards`, `timeline`, and `metrics` scenes with `>= 3` items, omitting all `[show:...]` cues triggers `W_MISSING_REVEAL_CUES` (all cards appear on frame 0).
@@ -91,6 +91,9 @@ Every scene shares common top-level fields:
 - `type`: `"cover" | "statement" | "steps" | "compare" | "code" | "metrics" | "media" | "chart" | "table" | "cards" | "timeline"`
 - `transition`: `"none" | "fade" | "slide-left" | "slide-up" | "wipe" | "iris" | "clock-wipe"`
 - `narration`: string obeying section 4
+- `voice?`: optional per-scene TTS voice override
+- `speechRate?`: number `0.8..1.3` (optional per-scene speech rate override)
+- `voiceInstructions?`: `string[]` (optional per-scene TTS style instructions override)
 - `holdAfterMs?`: integer `0..15000` (extra silent visual hold after speech ends)
 - `minDurationMs?`: integer `500..30000` (minimum total scene duration in milliseconds)
 - `targetDurationMs?`: integer `500..60000` (soft target scene duration budget in ms)
@@ -118,7 +121,7 @@ Every scene shares common top-level fields:
    - `footerNote?`: `{ label (<= 20), value (<= 16) }`
 6. **`metrics`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42)
-   - `cards` (**2..4** items): `[{ id, eyebrow? (<= 18), label (<= 14), value (<= 12), unit? (<= 8), delta?, trend?: "up" | "down" | "flat", accent?: "primary" | "secondary" | "positive", highlighted?, caption? (<= 24), emphasis? }]`
+   - `cards` (**2..4** items): `[{ id, eyebrow? (<= 18), label (<= 14), value (<= 12), unit? (<= 8), delta?, trend?: "up" | "down" | "flat", accent?: "primary" | "secondary" | "positive" | "negative", highlighted?, animateValue?: boolean (default true count-up), caption? (<= 24), emphasis? }]`
    - `contextItems?` (**0..4** items): `[{ label (<= 14), value (<= 24) }]`
 7. **`media`**
    - `badge?` (<= 16), `title` (<= 20), `titleAccent?` (<= 16), `subtitle?` (<= 48), `layout`: `"split-left-text" | "split-right-text" | "hero-media"`, `assetId` (must match an entry in `scene.assets[]`), `caption?` (<= 28), `captionTag?` (<= 24)
@@ -127,19 +130,19 @@ Every scene shares common top-level fields:
      - For `"ai-image"` or `"mermaid"`, `prompt` MUST be non-empty (`mermaid` uses valid Mermaid syntax such as `flowchart LR\n A --> B`). For 16:9 `media` panels, prefer `flowchart LR` over tall `flowchart TD` and keep Chinese node labels concise (`<= 6–8` chars) to avoid awkward line-wrapping.
      - For `"local-upload"`, provide either `uploadId` (from `/api/projects/:id/uploads`) OR `path` (a project-relative path inside `assets/`, e.g. `"assets/diagram.png"` or `"./assets/diagram.png"`, with no `..` traversal). Set `fit: "contain"` for diagrams/screenshots so edges are never cropped.
 8. **`chart`**
-   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `scaleType?`: `"linear" | "log"` (`bar`/`line` only; requires all values `> 0`), `valueFormat?`: `"auto" | "raw" | "compact" | "percent" | "wan" | "yi"`, `referenceLine?`: `{ value: number, label? (<= 18), tone?: "primary" | "secondary" | "positive" | "negative" }`, `unit?` (<= 8), `sourceNote?` (<= 24)
-   - `series` (**1..3** for `bar`/`line`, **1** for `pie`/`funnel`): `[{ id, name (<= 14), tone?: "primary" | "secondary" | "positive" }]`
+   - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `chartType`: `"bar" | "line" | "pie" | "funnel"`, `scaleType?`: `"linear" | "log"` (`bar`/`line` only; requires all values `> 0`), `valueFormat?`: `"auto" | "raw" | "compact" | "percent" | "wan" | "yi"`, `referenceLine?`: `{ value: number, label? (<= 18), tone?: "primary" | "secondary" | "positive" | "negative" }`, `colorBySign?: boolean` (single-series `bar` only; colors bars positive/negative using `brandKit.financeColorScheme`), `unit?` (<= 8), `sourceNote?` (<= 24)
+   - `series` (**1..3** for `bar`/`line`, **1** for `pie`/`funnel`): `[{ id, name (<= 14), tone?: "primary" | "secondary" | "positive" | "negative" }]`
    - `data` (**2..8** for `bar`/`line`, **2..6** for `pie`, **3..6** for `funnel`): `[{ id, label (<= 12), values: number[] (length === series.length), annotation? (<= 14), highlighted?, emphasis? }]`
    - `insights?` (**0..2**): `[{ id, label (<= 14), value (<= 16), emphasis? }]`
 9. **`table`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `highlightFirstColumn?` (`boolean`, default `true`), `sourceNote?` (<= 24)
    - `columns` (**2..6** items): `[{ id, label (<= 14), align?: "left" | "center" | "right" }]`
    - `rows` (**2..8** items): `[{ id, cells: string[] (length === columns.length, each cell <= 18) }]`
-   - `highlights`: `[{ id, scope: "cell" | "row" | "column", rowId? (required for cell/row, omitted for column), colId? (required for cell/column, omitted for row), tone?: "primary" | "secondary" | "positive", tag? (<= 14), label? (<= 20), note? (<= 28) }]`
+   - `highlights`: `[{ id, scope: "cell" | "row" | "column", rowId? (required for cell/row, omitted for column), colId? (required for cell/column, omitted for row), tone?: "primary" | "secondary" | "positive" | "negative", tag? (<= 14), label? (<= 20), note? (<= 28), sfx?: "pop" | "tick" | "zoom" | "impact" | "none" }]`
    - Narration triggers `[show:colId]` / `[show:rowId]` to reveal columns/rows and `[mark:highlightId]` to spotlight the targeted cell, row, or column.
 10. **`cards`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `columns?`: `2 | 3`, `footerNote?`: `{ label (<= 20), value (<= 24) }`
-   - `cards` (**2..6** items): `[{ id, badge? (<= 6), tag? (<= 14), title (<= 18), description (<= 42), metric? (<= 16), tone?: "primary" | "secondary" | "positive", highlighted?, emphasis? }]`
+   - `cards` (**2..6** items): `[{ id, badge? (<= 6), tag? (<= 14), title (<= 18), description (<= 42), metric? (<= 16), tone?: "primary" | "secondary" | "positive" | "negative", highlighted?, emphasis? }]`
 11. **`timeline`**
    - `badge?` (<= 16), `title` (<= 20), `subtitle?` (<= 42), `orientation?`: `"horizontal" | "vertical"`, `summary?`: `{ label (<= 16), value (<= 18) }`
    - `milestones` (**2..6** items): `[{ id, timeLabel (<= 14), tag? (<= 14), title (<= 16), description? (<= 36), status?: "done" | "active" | "upcoming", highlighted?, emphasis? }]`

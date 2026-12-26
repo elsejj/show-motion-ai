@@ -64,6 +64,7 @@ function resolveSeriesColor(
   if (series.tone === "primary") return theme.accentPrimary;
   if (series.tone === "secondary") return theme.accentSecondary;
   if (series.tone === "positive") return theme.accentPositive;
+  if (series.tone === "negative") return theme.accentNegative;
   const fallback = [theme.accentPrimary, theme.accentSecondary, theme.accentPositive];
   return fallback[index % fallback.length]!;
 }
@@ -443,7 +444,12 @@ const BarChartSvg: React.FC<CartesianRendererProps> = ({
               const curH = fullH * prog;
               const barY = rawVal >= 0 ? zeroY - curH : zeroY;
               const bx = groupStart + sIdx * (barW + barGap);
-              const color = resolveSeriesColor(s, sIdx, theme);
+              const color =
+                content.colorBySign && content.series.length === 1
+                  ? rawVal >= 0
+                    ? theme.accentPositive
+                    : theme.accentNegative
+                  : resolveSeriesColor(s, sIdx, theme);
               const scalePop = markProgress > 0 ? 1 + 0.04 * markProgress : 1;
               const showValueLabel =
                 prog > 0.25 && (showAllBarValues || isEmphasized);
@@ -1412,6 +1418,10 @@ export const ChartScene: React.FC<ChartSceneProps> = ({
               {showLegend ? (
                 <div style={{ display: "flex", alignItems: "center", gap: s(16), flexWrap: "wrap" }}>
                   {content.series.map((ser, sIdx) => {
+                    const useSignSwatches =
+                      content.chartType === "bar" &&
+                      Boolean(content.colorBySign) &&
+                      content.series.length === 1;
                     const color = resolveSeriesColor(ser, sIdx, theme);
                     const prog = seriesProgress[sIdx] ?? 1;
                     return (
@@ -1427,15 +1437,43 @@ export const ChartScene: React.FC<ChartSceneProps> = ({
                           color: theme.textPrimary,
                         }}
                       >
-                        <span
-                          style={{
-                            width: s(11),
-                            height: s(11),
-                            borderRadius: 3,
-                            backgroundColor: color,
-                            flexShrink: 0,
-                          }}
-                        />
+                        {useSignSwatches ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 2,
+                              flexShrink: 0,
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: s(9),
+                                height: s(11),
+                                borderRadius: 2,
+                                backgroundColor: theme.accentPositive,
+                              }}
+                            />
+                            <span
+                              style={{
+                                width: s(9),
+                                height: s(11),
+                                borderRadius: 2,
+                                backgroundColor: theme.accentNegative,
+                              }}
+                            />
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              width: s(11),
+                              height: s(11),
+                              borderRadius: 3,
+                              backgroundColor: color,
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
                         <span>{ser.name}</span>
                       </div>
                     );

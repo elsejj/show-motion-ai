@@ -11,6 +11,7 @@ import {
   computeAssetHashSync,
   computeAudioHashSync,
   computeSceneContentHashSync,
+  resolveEffectiveSceneVoice,
 } from "./canonical-hash";
 import {
   computeDeckTimeline,
@@ -123,7 +124,8 @@ function mockHydrateScene(
   localPreviewMap?: LocalPreviewResolutionMap,
 ): FinalScene {
   const { meta } = draftIR;
-  const speechRate = meta.speechRate ?? 1.0;
+  const effectiveVoice = resolveEffectiveSceneVoice(meta, scene);
+  const speechRate = effectiveVoice.speechRate;
   const parsed = parseNarration(scene.narration);
 
   const segmentTimings = parsed.segments.map((seg) =>
@@ -200,7 +202,7 @@ function mockHydrateScene(
     transitionDurationFrames: metrics.transitionDurationFrames,
     resolvedAssets,
     audio: {
-      audioHash: computeAudioHashSync(meta, scene.narration),
+      audioHash: computeAudioHashSync(meta, scene.narration, undefined, scene),
       url: null,
       durationMs,
       leadInFrames: metrics.leadInFrames,
