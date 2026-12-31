@@ -229,8 +229,7 @@ describe("M2 Snapshot PPTX API (POST /api/projects/:id/export/pptx)", () => {
       artifacts: { pptx: Array<{ name: string; url: string }> };
     };
     const names = manifest.artifacts.pptx.map((f) => f.name);
-    expect(names).toContain("deck.snapshot.progressive.pptx");
-    expect(names).toContain("deck.snapshot.final.pptx");
-    expect(names).toContain("deck.native.progressive.pptx");
+    expect(names).toContain("M2-会议分享测试.pptx");
+    expect(nativeJson.pptx.file.name).toBe("M2-会议分享测试.pptx");
   }, 60_000);
 });

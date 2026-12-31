@@ -99,7 +99,7 @@ export const ExportDeckModal: React.FC<ExportDeckModalProps> = ({
     setErrorMsg(null);
     try {
       const res = await api.getProjectDigest(projectId);
-      triggerBrowserDownload(res.digest.file.url, `${projectSlug}-digest.md`);
+      triggerBrowserDownload(res.digest.file.url, res.digest.file.name);
       setStatusMsg(
         `digest.md 已准备完成（${res.digest.sceneCount} 个场景，${formatBytes(res.digest.file.sizeBytes)}）`,
       );
@@ -123,7 +123,7 @@ export const ExportDeckModal: React.FC<ExportDeckModalProps> = ({
         stepMode,
         includeReferencePngs: includeRefPngs,
       });
-      triggerBrowserDownload(res.handoff.file.url, `${projectSlug}-handoff.zip`);
+      triggerBrowserDownload(res.handoff.file.url, res.handoff.file.name);
       setStatusMsg(
         `素材包已导出：包含 ${res.handoff.includedFiles.length} 个文件（${formatBytes(res.handoff.file.sizeBytes)}）`,
       );

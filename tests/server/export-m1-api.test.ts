@@ -173,9 +173,10 @@ describe("M1 Export APIs (/digest, /export/handoff, /export)", () => {
       digest: {
         markdown: string;
         sceneCount: number;
-        file: { url: string; mimeType: string };
+        file: { name: string; url: string; mimeType: string };
       };
     };
+    expect(digestJson.digest.file.name).toBe("M1-多态交付验证.md");
     expect(digestJson.digest.sceneCount).toBe(4);
     expect(digestJson.digest.markdown).toContain("flowchart LR");
     expect(digestJson.digest.markdown).toContain("| Digest | 极速喂给 AI |");
@@ -200,11 +201,12 @@ describe("M1 Export APIs (/digest, /export/handoff, /export)", () => {
     expect(handoffRes.status).toBe(201);
     const handoffJson = (await handoffRes.json()) as {
       handoff: {
-        file: { url: string };
+        file: { name: string; url: string };
         includedFiles: string[];
         slideCount: number;
       };
     };
+    expect(handoffJson.handoff.file.name).toBe("M1-多态交付验证.zip");
     expect(handoffJson.handoff.slideCount).toBe(4);
     expect(handoffJson.handoff.includedFiles).toContain("deck.md");
     expect(handoffJson.handoff.includedFiles).toContain("digest.md");

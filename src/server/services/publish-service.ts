@@ -23,6 +23,7 @@ import {
   type SupportedImageMime,
 } from "../utils/image-probe";
 import { resolveLocalPreviewMap } from "./scene-hydrator";
+import { sanitizeOutputProjectName } from "./workspace-service";
 
 const MAX_THUMBNAIL_UPLOAD_BYTES = 10 * 1024 * 1024;
 const THUMBNAIL_EXTS = ["png", "jpg", "webp"] as const;
@@ -849,6 +850,13 @@ export async function buildProjectExportManifest(
       ctx.workspace.readSummaryRecord(project.slug),
     ]);
 
+  const draftIR = draftRead?.draftIR ?? null;
+  const safeTitle = sanitizeOutputProjectName(
+    finalIR?.meta.title || draftIR?.meta.title || project.title || project.slug,
+  );
+  const titledDigestPath = path.join(subPaths.outputDir, `${safeTitle}.md`);
+  const titledHandoffPath = path.join(subPaths.outputDir, `${safeTitle}.zip`);
+
   const [
     videoRef,
     srtRef,
@@ -857,8 +865,10 @@ export async function buildProjectExportManifest(
     draftIRRef,
     finalIRRef,
     sourceMdRef,
-    digestRef,
-    handoffRef,
+    titledDigestRef,
+    legacyDigestRef,
+    titledHandoffRef,
+    legacyHandoffRef,
   ] = await Promise.all([
     resolveExportFileRef(ctx, project.output_video_path, origin),
     resolveExportFileRef(ctx, project.output_srt_path, origin),
@@ -885,7 +895,17 @@ export async function buildProjectExportManifest(
     ),
     resolveExportFileRef(
       ctx,
+      ctx.workspace.toWorkspaceRelativePath(titledDigestPath),
+      origin,
+    ),
+    resolveExportFileRef(
+      ctx,
       ctx.workspace.toWorkspaceRelativePath(subPaths.digestMd),
+      origin,
+    ),
+    resolveExportFileRef(
+      ctx,
+      ctx.workspace.toWorkspaceRelativePath(titledHandoffPath),
       origin,
     ),
     resolveExportFileRef(
@@ -894,6 +914,8 @@ export async function buildProjectExportManifest(
       origin,
     ),
   ]);
+  const digestRef = titledDigestRef ?? legacyDigestRef;
+  const handoffRef = titledHandoffRef ?? legacyHandoffRef;
 
   const pptxRefs: ExportFileRef[] = [];
   try {
@@ -913,7 +935,6 @@ export async function buildProjectExportManifest(
     // output directory may not exist yet
   }
 
-  const draftIR = draftRead?.draftIR ?? null;
   const localPreviewMap = draftIR
     ? await resolveLocalPreviewMap(ctx, project.slug, draftIR)
     : { assets: {} };
@@ -1085,22 +1106,27 @@ export async function generateProjectDigest(
   }
 
   const markdown = buildDeckDigestMarkdown(sourceIR);
-  await ctx.workspace.atomicWriteText(subPaths.digestMd, markdown);
+  const safeTitle = sanitizeOutputProjectName(
+    sourceIR.meta.title || project.title || project.slug,
+  );
+  const filename = `${safeTitle}.md`;
+  const absPath = path.join(subPaths.outputDir, filename);
+  await ctx.workspace.atomicWriteText(absPath, markdown);
 
-  const relPath = ctx.workspace.toWorkspaceRelativePath(subPaths.digestMd);
+  const relPath = ctx.workspace.toWorkspaceRelativePath(absPath);
   const url = toEncodedMediaPath(relPath);
-  const st = await stat(subPaths.digestMd);
+  const st = await stat(absPath);
 
   return {
     markdown,
     charCount: markdown.length,
     sceneCount: sourceIR.scenes.length,
     file: {
-      name: path.basename(subPaths.digestMd),
+      name: filename,
       relPath,
       url,
       absoluteUrl: toAbsoluteUrl(url, origin),
-      mimeType: guessExportMimeType(subPaths.digestMd),
+      mimeType: guessExportMimeType(absPath),
       sizeBytes: st.size,
       mtimeMs: Math.round(st.mtimeMs),
     },

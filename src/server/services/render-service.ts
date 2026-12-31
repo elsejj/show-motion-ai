@@ -33,7 +33,10 @@ import {
   collectDegradedAssets,
   formatDegradedAssetError,
 } from "./scene-hydrator";
-import type { WorkspaceService } from "./workspace-service";
+import {
+  sanitizeOutputProjectName,
+  type WorkspaceService,
+} from "./workspace-service";
 
 async function collectDirFingerprints(
   rootDir: string,
@@ -2371,13 +2374,17 @@ export class RenderService {
     }
 
     const subPaths = this.workspace.getProjectSubPaths(input.projectSlug);
+    const safeDigestTitle = sanitizeOutputProjectName(
+      input.finalIR.meta.title || input.projectTitle || input.projectSlug,
+    );
+    const outputDigestPath = path.join(subPaths.outputDir, `${safeDigestTitle}.md`);
     const post = await postProcessVideo({
       finalIR: input.finalIR,
       rawMp4Path: raw.rawMp4Path,
       rawAudioPath: raw.rawAudioPath,
       outputMp4Path,
       outputSrtPath,
-      outputDigestPath: subPaths.digestMd,
+      outputDigestPath,
       workspace: this.workspace,
       onProgress: input.onProgress,
     });

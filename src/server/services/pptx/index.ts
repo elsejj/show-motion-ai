@@ -16,6 +16,7 @@ import {
   toEncodedMediaPath,
 } from "../publish-service";
 import { resolveLocalPreviewMap } from "../scene-hydrator";
+import { sanitizeOutputProjectName } from "../workspace-service";
 import { resolveNativePptxAssets } from "./asset-resolver";
 import { buildNativePptxBuffer } from "./native-exporter";
 import { buildSnapshotPptxBuffer } from "./snapshot-exporter";
@@ -131,15 +132,18 @@ export async function exportProjectToPptx(
     throw new PublishValidationError("draft.ir.json not found for project");
   }
 
+  const sourceIR = draftRead?.draftIR ?? finalIR!;
   const result = await exportDraftIRToPptx(ctx, {
-    ir: draftRead?.draftIR ?? finalIR!,
+    ir: sourceIR,
     cachedRealScenes: hydratedScenes,
     projectSlug: project.slug,
     options: { ...options, mode, stepMode },
   });
 
-  const splitSuffix = mode === "snapshot" && options.compatSplitSlides ? ".split" : "";
-  const filename = `deck.${mode}.${stepMode}${splitSuffix}.pptx`;
+  const safeTitle = sanitizeOutputProjectName(
+    sourceIR.meta.title || project.title || project.slug,
+  );
+  const filename = `${safeTitle}.pptx`;
   const absPath = path.join(subPaths.outputDir, filename);
   await ctx.workspace.atomicWriteBytes(absPath, result.pptxBytes);
 

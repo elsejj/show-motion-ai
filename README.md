@@ -5,6 +5,15 @@
 看看效果, [由本工具制作的本项目讲解视频](https://www.bilibili.com/video/BV12QC2zKEPS/?share_source=copy_web&vd_source=09c1091f954651a0e1bfeb0427ff4659)
 
 
+基于"单一语义源，多态交付" 的架构, 亦可生成
+
+- 原生PPTX: 可编辑, 非高保真效果
+- 图片PPTX: 不可编辑, 高保真效果, 可选择嵌入文本素材以便AI分析
+- digest.md : 可供AI阅读, 存档的的素材
+- handoff-bundle.zip: 更多的素材, 包括内容, 风格, 效果图等, 供其他工作流处理
+
+
+
 ## 注意事项
 
 本项目依赖 [Remotion](https://www.remotion.dev/) 来进行视频渲染, 请阅读其[商用协议](https://www.remotion.dev/pricing) 来了解其你是否能使用.

@@ -20,6 +20,7 @@ import {
 } from "../server/services/pptx";
 import { hydrateProject } from "../server/services/scene-hydrator";
 import { generateDraftIR } from "../server/services/script-generator";
+import { sanitizeOutputProjectName } from "../server/services/workspace-service";
 import { normalizeRelativeAssetPath } from "../shared/ir/asset-path";
 
 function printHelp(): void {
@@ -508,13 +509,14 @@ async function runExportHandoff(args: string[]): Promise<number> {
   const includeReferencePngs = Boolean(values["with-refs"]);
   const inputVal = values.input;
   const resolvedPath = path.resolve(inputVal);
-  const outPath =
-    typeof values.out === "string" && values.out
-      ? path.resolve(values.out)
-      : path.resolve("handoff-bundle.zip");
+  const explicitOut =
+    typeof values.out === "string" && values.out ? path.resolve(values.out) : null;
 
   if (await Bun.file(resolvedPath).exists()) {
     const ir = JSON.parse(await Bun.file(resolvedPath).text()) as DraftIR | FinalIR;
+    const outPath =
+      explicitOut ??
+      path.resolve(`${sanitizeOutputProjectName(ir.meta.title)}.zip`);
     const baseDir = path.dirname(resolvedPath);
     const assetEntries: Array<{
       key: string;
@@ -584,6 +586,7 @@ async function runExportHandoff(args: string[]): Promise<number> {
       stepMode,
       includeReferencePngs,
     });
+    const outPath = explicitOut ?? path.resolve(res.fileRef.name);
     await Bun.write(outPath, res.zipBytes);
     console.log(
       `Exported handoff bundle -> ${outPath} (${res.includedFiles.length} files, ${res.zipBytes.byteLength} bytes)`,
@@ -634,10 +637,8 @@ async function runExportPptx(args: string[]): Promise<number> {
 
   const inputVal = values.input;
   const resolvedPath = path.resolve(inputVal);
-  const outPath =
-    typeof values.out === "string" && values.out
-      ? path.resolve(values.out)
-      : path.resolve(`deck.${mode}.${stepMode}${compatSplitSlides ? ".split" : ""}.pptx`);
+  const explicitOut =
+    typeof values.out === "string" && values.out ? path.resolve(values.out) : null;
 
   const baseCfg = loadConfig();
   const config = {
@@ -651,6 +652,9 @@ async function runExportPptx(args: string[]): Promise<number> {
   try {
     if (await Bun.file(resolvedPath).exists()) {
       const ir = JSON.parse(await Bun.file(resolvedPath).text()) as DraftIR | FinalIR;
+      const outPath =
+        explicitOut ??
+        path.resolve(`${sanitizeOutputProjectName(ir.meta.title)}.pptx`);
       const res = await exportDraftIRToPptx(ctx, {
         ir,
         baseDir: path.dirname(resolvedPath),
@@ -689,6 +693,7 @@ async function runExportPptx(args: string[]): Promise<number> {
       includeNotes,
       width,
     });
+    const outPath = explicitOut ?? path.resolve(res.fileRef.name);
     await Bun.write(outPath, res.pptxBytes);
     console.log(
       `Exported PPTX -> ${outPath} (mode=${res.mode}, steps=${res.stepMode}, slides=${res.slideCount}, beats=${res.totalBeats}, bytes=${res.pptxBytes.byteLength})`,

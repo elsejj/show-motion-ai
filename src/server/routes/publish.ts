@@ -381,7 +381,7 @@ export async function handleGetProjectDigest(
         status: 200,
         headers: {
           "Content-Type": "text/markdown; charset=utf-8",
-          "Content-Disposition": 'inline; filename="digest.md"',
+          "Content-Disposition": `inline; filename="digest.md"; filename*=UTF-8''${encodeURIComponent(res.file.name)}`,
           "Cache-Control": "no-store",
           "X-Digest-Url": res.file.url,
         },
@@ -441,7 +441,7 @@ export async function handleExportProjectHandoff(
         headers: {
           "Content-Type": "application/zip",
           "Content-Length": String(res.zipBytes.byteLength),
-          "Content-Disposition": 'attachment; filename="handoff-bundle.zip"',
+          "Content-Disposition": `attachment; filename="handoff.zip"; filename*=UTF-8''${encodeURIComponent(res.fileRef.name)}`,
           "Cache-Control": "no-store",
           "X-Handoff-Url": res.fileRef.url,
         },
@@ -511,7 +511,7 @@ export async function handleExportProjectPptx(
           "Content-Type":
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
           "Content-Length": String(res.pptxBytes.byteLength),
-          "Content-Disposition": `attachment; filename="${res.fileRef.name}"`,
+          "Content-Disposition": `attachment; filename="deck.pptx"; filename*=UTF-8''${encodeURIComponent(res.fileRef.name)}`,
           "Cache-Control": "no-store",
           "X-Pptx-Url": res.fileRef.url,
           "X-Pptx-Slide-Count": String(res.slideCount),

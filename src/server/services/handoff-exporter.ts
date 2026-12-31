@@ -21,6 +21,7 @@ import {
 } from "./publish-service";
 import { rewriteMediaUrlsForRender } from "./render-service";
 import { resolveLocalPreviewMap } from "./scene-hydrator";
+import { sanitizeOutputProjectName } from "./workspace-service";
 
 function sanitizeZipFilenameSegment(input: string): string {
   const cleaned = input
@@ -238,20 +239,25 @@ export async function exportProjectHandoffBundle(
     referenceSlides,
   });
 
-  await ctx.workspace.atomicWriteBytes(subPaths.handoffZip, built.zipBytes);
-  const relPath = ctx.workspace.toWorkspaceRelativePath(subPaths.handoffZip);
+  const safeTitle = sanitizeOutputProjectName(
+    sourceIR.meta.title || project.title || project.slug,
+  );
+  const filename = `${safeTitle}.zip`;
+  const absPath = path.join(subPaths.outputDir, filename);
+  await ctx.workspace.atomicWriteBytes(absPath, built.zipBytes);
+  const relPath = ctx.workspace.toWorkspaceRelativePath(absPath);
   const url = toEncodedMediaPath(relPath);
   const origin = options.origin ?? "";
 
   return {
     zipBytes: built.zipBytes,
-    absPath: subPaths.handoffZip,
+    absPath,
     fileRef: {
-      name: path.basename(subPaths.handoffZip),
+      name: filename,
       relPath,
       url,
       absoluteUrl: toAbsoluteUrl(url, origin),
-      mimeType: guessExportMimeType(subPaths.handoffZip),
+      mimeType: guessExportMimeType(absPath),
       sizeBytes: built.zipBytes.byteLength,
       mtimeMs: Date.now(),
     },
