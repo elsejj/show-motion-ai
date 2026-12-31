@@ -8,6 +8,7 @@ import {
   FolderSync,
   FolderTree,
   Palette,
+  Presentation,
   Redo2,
   RefreshCw,
   RotateCcw,
@@ -30,6 +31,7 @@ import {
 } from "../lib/fs-sync";
 import { useWorkbenchStore } from "../store/workbench-store";
 import { BrandSfxSettingsModal } from "./BrandSfxSettingsModal";
+import { ExportDeckModal } from "./ExportDeckModal";
 import { NativeModal } from "./NativeModal";
 import { VoiceSelect } from "./VoiceSelect";
 
@@ -67,6 +69,7 @@ export const TopToolbar: React.FC = () => {
   const [linkedDirName, setLinkedDirName] = useState<string | null>(null);
   const [brandModalOpen, setBrandModalOpen] = useState(false);
   const [deriveModalOpen, setDeriveModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [deriveBusy, setDeriveBusy] = useState(false);
   const [teaserSec, setTeaserSec] = useState(15);
   const [teaserPortrait, setTeaserPortrait] = useState(false);
@@ -471,6 +474,18 @@ export const TopToolbar: React.FC = () => {
 
           <Button
             type="button"
+            variant="outline"
+            size="sm"
+            disabled={validationIssues.length > 0}
+            onClick={() => setExportModalOpen(true)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Presentation className="h-3.5 w-3.5 text-sky-400" />
+            <span>导出 PPTX / AI</span>
+          </Button>
+
+          <Button
+            type="button"
             size="sm"
             disabled={validationIssues.length > 0 || isJobRunning}
             onClick={() => void triggerRender()}
@@ -662,6 +677,14 @@ export const TopToolbar: React.FC = () => {
         projectId={activeProject.id}
         meta={meta}
         onUpdateMeta={updateMeta}
+      />
+
+      <ExportDeckModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        projectId={activeProject.id}
+        projectSlug={activeProject.slug}
+        projectTitle={meta.title}
       />
 
       <NativeModal

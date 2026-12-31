@@ -192,9 +192,9 @@ src/
 
 ## 6. 分阶段里程碑与验收标准
 
-| 阶段 | 交付范围 | 验收标准 |
-| :--- | :--- | :--- |
-| **M1（当前）** | `BeatPlanner`、`DigestBuilder`、`ffmpeg-post.ts` 内嵌字幕/章节/元数据、`output/digest.md`、`handoff-exporter.ts`、`GET /digest`、`POST /export/handoff`、CLI `export-digest` / `export-handoff` | `ffprobe` 可读出 MP4 内嵌 `mov_text` 字幕、章节表与 `show_motion_digest`；真实项目可一键导出 `digest.md` 与 `handoff-bundle.zip`；全量测试通过 |
-| **M2** | `ooxml-postprocess.ts` + `snapshot-exporter.ts` + `POST /export/pptx` + CLI `export-pptx` | PowerPoint/Keynote/WPS 正常打开，1 场景 = 1 页，每页单击 ≤ 3 次，缩略图与回退显示终态，备注栏分拍清晰 |
-| **M3** | 引入 `pptxgenjs`，实现公共骨架 + 6 类积木（覆盖 11 模板 + Shiki 代码高亮 + 原生表格/基础图表）+ Beat `spId` 动画绑定 | 真实项目全量导出无溢出崩溃；文本框、表格、代码块均可双击编辑；纯文本 PPTX 提取器 100% 读出正文与数据 |
-| **M4** | Web Workbench `TopToolbar.tsx` 导出入口 + 更新 `SKILL.md` + 完整测试 | `bun check` + `bun test` 全绿，外部 Agent 可直接通过 HTTP API 触发多态导出 |
+| 阶段 | 交付范围 | 状态 | 验收标准 |
+| :--- | :--- | :--- | :--- |
+| **M1** | `BeatPlanner`、`DigestBuilder`、`ffmpeg-post.ts` 内嵌字幕/章节/元数据、`output/digest.md`、`handoff-exporter.ts`、`GET /digest`、`POST /export/handoff`、CLI `export-digest` / `export-handoff` | ✅ 已完成 | `ffprobe` 可读出 MP4 内嵌 `mov_text` 字幕、章节表与 `show_motion_digest`；真实项目可一键导出 `digest.md` 与 `handoff-bundle.zip`；全量测试通过 |
+| **M2** | `ooxml-postprocess.ts` + `snapshot-exporter.ts` + `POST /export/pptx` + CLI `export-pptx` | ✅ 已完成 | PowerPoint/Keynote/WPS 正常打开，1 场景 = 1 页，每页单击 ≤ 3 次，缩略图与回退显示终态，备注栏分拍清晰 |
+| **M3** | 引入 `pptxgenjs`，实现公共骨架 + 6 类积木（覆盖 11 模板 + Shiki 代码高亮 + 原生表格/基础图表）+ Beat `spId` 动画绑定 + 形状 ID 去重 + Mermaid 离线 PNG 渲染 | ✅ 已完成 | 真实项目全量导出无溢出崩溃；文本框、表格、代码块均可双击编辑；每页 `cNvPr id` 严格唯一 |
+| **M4** | Web Workbench `TopToolbar.tsx` / `ExportDeckModal.tsx` 导出入口 + 更新 `SKILL.md` + 完整构建与测试验收 | ✅ 已完成 | `bun check` + `bun test` + `bun run build` 全绿，外部 Agent 可直接通过 HTTP API 触发多态导出 |

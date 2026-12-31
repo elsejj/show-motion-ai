@@ -1,5 +1,10 @@
 import type { LocalPreviewResolutionMap } from "../../shared/hydration/mock-hydrator";
 import type {
+  ExportFileRef,
+  PptxExportMode,
+  PptxPostOptions,
+} from "../../shared/ir/publish";
+import type {
   BrandKitConfig,
   BrandKitPreset,
   DraftIR,
@@ -424,4 +429,48 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+
+  exportProjectPptx: (projectId: string, body: PptxPostOptions = {}) =>
+    apiJson<{
+      pptx: {
+        file: ExportFileRef;
+        mode: PptxExportMode;
+        stepMode: "final" | "progressive";
+        slideCount: number;
+        totalBeats: number;
+      };
+    }>(`/api/projects/${encodeURIComponent(projectId)}/export/pptx`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  getProjectDigest: (projectId: string) =>
+    apiJson<{
+      digest: {
+        markdown: string;
+        charCount: number;
+        sceneCount: number;
+        file: ExportFileRef;
+      };
+    }>(`/api/projects/${encodeURIComponent(projectId)}/digest`),
+
+  exportProjectHandoff: (
+    projectId: string,
+    body: {
+      includeReferencePngs?: boolean;
+      stepMode?: "final" | "progressive";
+    } = {},
+  ) =>
+    apiJson<{
+      handoff: {
+        file: ExportFileRef;
+        includedFiles: string[];
+        slideCount: number;
+      };
+    }>(`/api/projects/${encodeURIComponent(projectId)}/export/handoff`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
 };
