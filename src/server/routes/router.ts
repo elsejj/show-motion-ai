@@ -45,6 +45,7 @@ import {
   handleCreateProjectThumbnail,
   handleExportProject,
   handleExportProjectHandoff,
+  handleExportProjectPptx,
   handleGetProjectDigest,
   handleGetProjectSummary,
   handleGetProjectThumbnail,
@@ -238,6 +239,17 @@ export async function handleApiRequest(
         ctx,
         decodeURIComponent(match[1]!),
         req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/export\/pptx$/.exec(pathname);
+    if (match && method === "POST") {
+      return await handleExportProjectPptx(
+        ctx,
+        decodeURIComponent(match[1]!),
+        url,
+        req,
+        server,
       );
     }
 

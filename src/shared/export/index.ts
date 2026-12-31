@@ -1,4 +1,5 @@
 export {
+  collectAllSceneShowAndMarkIds,
   planDeckBeats,
   planSceneBeats,
   type PlanSceneBeatsOptions,

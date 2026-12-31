@@ -28,6 +28,7 @@
     "clsx": "^2.1.1",
     "lucide-react": "^1",
     "mermaid": "^12.4.1",
+    "pptxgenjs": "^4.0.1",
     "react": "^19",
     "react-dom": "^19",
     "remotion": "4.0.549",

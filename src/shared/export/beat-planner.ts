@@ -59,7 +59,7 @@ function dedupe(ids: Array<string | undefined | null>): string[] {
   return out;
 }
 
-function collectAllSceneShowAndMarkIds(scene: DraftScene): {
+export function collectAllSceneShowAndMarkIds(scene: DraftScene): {
   showIds: string[];
   markIds: string[];
 } {

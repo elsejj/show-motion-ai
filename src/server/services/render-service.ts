@@ -15,7 +15,12 @@ import {
   THUMBNAIL_DIMENSIONS,
   type ThumbnailConfig,
 } from "../../shared/ir/publish";
-import type { BrandKitConfig, FinalIR } from "../../shared/ir/types";
+import {
+  collectAllSceneShowAndMarkIds,
+  type SceneBeat,
+  type SceneBeatPlan,
+} from "../../shared/export/beat-planner";
+import type { BrandKitConfig, DraftScene, FinalIR, VisualCue } from "../../shared/ir/types";
 import type { AppConfig } from "../config";
 import { serveSafeMediaRequest } from "../routes/static-media";
 import { NonRetryableError } from "../utils/errors";
@@ -820,6 +825,47 @@ async function concatVideoAndAudioShards(input: {
   }
 }
 
+export function buildSyntheticCuesForBeat(
+  scene: DraftScene,
+  beat: SceneBeat,
+  hiddenFrame: number,
+): VisualCue[] {
+  const { showIds } = collectAllSceneShowAndMarkIds(scene);
+  const shownSet = new Set(beat.cumulativeShowIds);
+  const newMarksSet = new Set(beat.markIds);
+  const cues: VisualCue[] = [];
+
+  for (const id of beat.cumulativeShowIds) {
+    cues.push({ action: "show", targetId: id, frame: 0 });
+  }
+  for (const id of showIds) {
+    if (!shownSet.has(id)) {
+      cues.push({ action: "show", targetId: id, frame: hiddenFrame });
+    }
+  }
+  for (const id of beat.cumulativeMarkIds) {
+    // Give newly triggered marks frame=2 so CodeScene/TableScene/MediaScene focus on the latest beat
+    cues.push({
+      action: "mark",
+      targetId: id,
+      frame: newMarksSet.has(id) ? 2 : 0,
+    });
+  }
+
+  return cues;
+}
+
+export interface RenderedSceneBeatStills {
+  sceneId: string;
+  sceneIndex: number;
+  beats: Array<{
+    beatIndex: number;
+    pngBytes: Uint8Array;
+    width: number;
+    height: number;
+  }>;
+}
+
 export class RenderService {
   private bundleLock: Promise<string> | null = null;
   private browserLock: Promise<HeadlessBrowser> | null = null;
@@ -1374,6 +1420,135 @@ export class RenderService {
         rows: sheetInfo.rows,
         ...(input.checkLayoutOverflow ? { layoutIssues: allLayoutIssues } : {}),
       };
+    } finally {
+      loopbackServer.stop(true);
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  async renderBeatStills(input: {
+    finalIR: FinalIR;
+    plans: SceneBeatPlan[];
+    renderWidth?: number;
+  }): Promise<RenderedSceneBeatStills[]> {
+    const { finalIR, plans } = input;
+    const requestedWidth = input.renderWidth ?? finalIR.meta.width;
+    const clampedWidth = Math.max(
+      320,
+      Math.min(finalIR.meta.width, Math.floor(requestedWidth)),
+    );
+    const scale = Math.max(
+      0.1,
+      Math.min(1, clampedWidth / Math.max(1, finalIR.meta.width)),
+    );
+    const actualW = Math.max(1, Math.round(finalIR.meta.width * scale));
+    const actualH = Math.max(1, Math.round(finalIR.meta.height * scale));
+    const fps = Math.max(1, finalIR.meta.fps || 30);
+
+    const serveUrl = await this.ensureRemotionBundle();
+    const loopbackServer = this.startLoopbackMediaServer();
+    const tmpDir = path.join(os.tmpdir(), `ppt2vid-beats-${crypto.randomUUID()}`);
+    await mkdir(tmpDir, { recursive: true });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${loopbackServer.port}`;
+      const renderFullIR = rewriteMediaUrlsForRender(finalIR, baseUrl);
+      const results: RenderedSceneBeatStills[] = [];
+
+      for (let idx = 0; idx < renderFullIR.scenes.length; idx++) {
+        const scene = renderFullIR.scenes[idx]!;
+        const plan = plans[idx];
+        const beats = plan?.beats ?? [];
+        const settleMs =
+          scene.type === "chart"
+            ? Math.max(3600, scene.content.drawDurationMs ?? 0)
+            : 1500;
+        const renderFrame = Math.ceil((settleMs / 1000) * fps) + 20;
+        const durationInFrames = renderFrame + 30;
+        const hiddenFrame = durationInFrames + 10_000;
+
+        const renderedBeats: RenderedSceneBeatStills["beats"] = [];
+        for (const beat of beats) {
+          const cues = buildSyntheticCuesForBeat(scene, beat, hiddenFrame);
+          const singleSceneIR: FinalIR = {
+            ...renderFullIR,
+            meta: {
+              ...renderFullIR.meta,
+              burnCaptions: false,
+              totalDurationInFrames: durationInFrames,
+              isMock: scene.hydrationState === "mock",
+            },
+            scenes: [
+              {
+                ...scene,
+                startFrame: 0,
+                durationInFrames,
+                transitionDurationFrames: 0,
+                cues,
+                audio: {
+                  ...scene.audio,
+                  captions: [],
+                },
+              },
+            ],
+          };
+
+          const inputProps = {
+            ir: singleSceneIR,
+            previewShowCaptions: false,
+            sceneIndexOverride: idx,
+            totalScenesOverride: renderFullIR.scenes.length,
+          };
+          const outPath = path.join(
+            tmpDir,
+            `s${String(idx).padStart(3, "0")}_b${String(beat.beatIndex).padStart(2, "0")}.png`,
+          );
+
+          const attempt = async () => {
+            const browser = await this.getOrCreateBrowser();
+            const composition = await selectComposition({
+              serveUrl,
+              id: "DeckVideo",
+              inputProps,
+              puppeteerInstance: browser,
+            });
+            await renderStill({
+              composition,
+              serveUrl,
+              output: outPath,
+              frame: renderFrame,
+              scale,
+              imageFormat: "png",
+              inputProps,
+              puppeteerInstance: browser,
+            });
+          };
+
+          try {
+            await attempt();
+          } catch (err) {
+            await this.resetBrowser();
+            await attempt().catch(() => {
+              throw err;
+            });
+          }
+
+          renderedBeats.push({
+            beatIndex: beat.beatIndex,
+            pngBytes: new Uint8Array(await Bun.file(outPath).arrayBuffer()),
+            width: actualW,
+            height: actualH,
+          });
+        }
+
+        results.push({
+          sceneId: scene.id,
+          sceneIndex: idx,
+          beats: renderedBeats,
+        });
+      }
+
+      return results;
     } finally {
       loopbackServer.stop(true);
       await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);

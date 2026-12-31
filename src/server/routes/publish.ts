@@ -1,5 +1,6 @@
 import {
   handoffPostSchema,
+  pptxPostSchema,
   summaryPatchSchema,
   summaryPostSchema,
   thumbnailPatchSchema,
@@ -7,6 +8,7 @@ import {
 } from "../../shared/ir/publish";
 import type { AppContext } from "../app-context";
 import { exportProjectHandoffBundle } from "../services/handoff-exporter";
+import { exportProjectToPptx } from "../services/pptx";
 import {
   buildProjectExportManifest,
   generateProjectDigest,
@@ -452,6 +454,80 @@ export async function handleExportProjectHandoff(
           file: res.fileRef,
           includedFiles: res.includedFiles,
           slideCount: res.slideCount,
+        },
+      },
+      { status: 201 },
+    );
+  } catch (err) {
+    return publishErrorResponse(err);
+  }
+}
+
+export async function handleExportProjectPptx(
+  ctx: AppContext,
+  idOrSlug: string,
+  url: URL,
+  req: Request,
+  server?: TimeoutCapableServer,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const bodyRes = await parseOptionalJsonBody(req);
+  if (!bodyRes.ok) return bodyRes.response;
+
+  const parsed = pptxPostSchema.safeParse(bodyRes.data);
+  if (!parsed.success) {
+    return Response.json(
+      {
+        error: "Invalid PPTX export options",
+        issues: parsed.error.issues.map((i) => ({
+          fieldPath: i.path.join(".") || "(root)",
+          message: i.message,
+        })),
+      },
+      { status: 400 },
+    );
+  }
+
+  server?.timeout(req, 300);
+
+  try {
+    const res = await exportProjectToPptx(
+      ctx,
+      project,
+      parsed.data,
+      getRequestOrigin(req),
+    );
+
+    const download = (url.searchParams.get("download") ?? "").toLowerCase();
+    const fmt = (url.searchParams.get("format") ?? "").toLowerCase();
+    if (download === "true" || download === "1" || fmt === "pptx") {
+      return new Response(new Uint8Array(res.pptxBytes), {
+        status: 200,
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "Content-Length": String(res.pptxBytes.byteLength),
+          "Content-Disposition": `attachment; filename="${res.fileRef.name}"`,
+          "Cache-Control": "no-store",
+          "X-Pptx-Url": res.fileRef.url,
+          "X-Pptx-Slide-Count": String(res.slideCount),
+          "X-Pptx-Total-Beats": String(res.totalBeats),
+        },
+      });
+    }
+
+    return Response.json(
+      {
+        pptx: {
+          file: res.fileRef,
+          mode: res.mode,
+          stepMode: res.stepMode,
+          slideCount: res.slideCount,
+          totalBeats: res.totalBeats,
         },
       },
       { status: 201 },

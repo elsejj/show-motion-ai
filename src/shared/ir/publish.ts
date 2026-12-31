@@ -187,3 +187,20 @@ export const handoffPostSchema = z
     stepMode: z.enum(["final", "progressive"]).optional(),
   })
   .strict();
+
+export type PptxExportMode = "native" | "snapshot";
+export type PptxChartMode = "auto" | "native" | "visual";
+
+export const pptxPostSchema = z
+  .object({
+    mode: z.enum(["native", "snapshot"]).optional(),
+    stepMode: z.enum(["final", "progressive"]).optional(),
+    chartMode: z.enum(["auto", "native", "visual"]).optional(),
+    includeNotes: z.boolean().optional(),
+    compatSplitSlides: z.boolean().optional(),
+    embedSearchableText: z.boolean().optional(),
+    width: z.number().int().min(640).max(1920).optional(),
+  })
+  .strict();
+
+export type PptxPostOptions = z.infer<typeof pptxPostSchema>;

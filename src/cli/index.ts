@@ -14,6 +14,10 @@ import {
   exportHandoffBundleFromIR,
   exportProjectHandoffBundle,
 } from "../server/services/handoff-exporter";
+import {
+  exportDraftIRToPptx,
+  exportProjectToPptx,
+} from "../server/services/pptx";
 import { hydrateProject } from "../server/services/scene-hydrator";
 import { generateDraftIR } from "../server/services/script-generator";
 import { normalizeRelativeAssetPath } from "../shared/ir/asset-path";
@@ -26,6 +30,7 @@ Usage:
   bun run src/cli/index.ts render --input <draft.json> [--out <final.mp4>] [--srt <final.srt>] [--workspace <dir>] [--burn-captions]
   bun run src/cli/index.ts export-digest --input <draft.json|projectId> [--out <digest.md>] [--workspace <dir>]
   bun run src/cli/index.ts export-handoff --input <draft.json|projectId> --out <handoff.zip> [--steps final|progressive] [--with-refs] [--workspace <dir>]
+  bun run src/cli/index.ts export-pptx --input <draft.json|projectId> [--mode snapshot] [--steps final|progressive] [--split] [--searchable] [--no-notes] [--width 1920] [--out deck.pptx] [--workspace <dir>]
   bun run src/cli/index.ts batch --workspace <dir> --dir <tasksDir> [--concurrency-io 3] [--no-render]
   bun run src/cli/index.ts workspace reindex [--workspace <dir>]
   bun run src/cli/index.ts cache prune --days 30 [--workspace <dir>]`);
@@ -589,6 +594,100 @@ async function runExportHandoff(args: string[]): Promise<number> {
   }
 }
 
+async function runExportPptx(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      input: { type: "string" },
+      out: { type: "string" },
+      mode: { type: "string" },
+      steps: { type: "string" },
+      split: { type: "boolean" },
+      searchable: { type: "boolean" },
+      "no-notes": { type: "boolean" },
+      width: { type: "string" },
+      workspace: { type: "string" },
+    },
+    strict: false,
+  });
+
+  if (typeof values.input !== "string" || !values.input) {
+    console.error("Missing required --input <draft.json|projectId>");
+    return 1;
+  }
+
+  const mode = values.mode === "native" ? "native" : "snapshot";
+  const stepMode: PptxStepMode =
+    values.steps === "final" ? "final" : "progressive";
+  const compatSplitSlides = Boolean(values.split);
+  const embedSearchableText = Boolean(values.searchable);
+  const includeNotes = !values["no-notes"];
+  const width =
+    typeof values.width === "string" && Number.isFinite(Number(values.width))
+      ? Math.max(640, Math.min(1920, Math.floor(Number(values.width))))
+      : undefined;
+
+  const inputVal = values.input;
+  const resolvedPath = path.resolve(inputVal);
+  const outPath =
+    typeof values.out === "string" && values.out
+      ? path.resolve(values.out)
+      : path.resolve(`deck.${mode}.${stepMode}${compatSplitSlides ? ".split" : ""}.pptx`);
+
+  const baseCfg = loadConfig();
+  const config = {
+    ...baseCfg,
+    ...(typeof values.workspace === "string" && values.workspace
+      ? { workspaceDir: path.resolve(values.workspace) }
+      : {}),
+  };
+  const ctx = new AppContext(config, { startQueue: false });
+  await ctx.init();
+  try {
+    if (await Bun.file(resolvedPath).exists()) {
+      const ir = JSON.parse(await Bun.file(resolvedPath).text()) as DraftIR | FinalIR;
+      const res = await exportDraftIRToPptx(ctx, {
+        ir,
+        options: {
+          mode,
+          stepMode,
+          compatSplitSlides,
+          embedSearchableText,
+          includeNotes,
+          width,
+        },
+      });
+      await Bun.write(outPath, res.pptxBytes);
+      console.log(
+        `Exported PPTX -> ${outPath} (mode=${res.mode}, steps=${res.stepMode}, slides=${res.slideCount}, beats=${res.totalBeats}, bytes=${res.pptxBytes.byteLength})`,
+      );
+      return 0;
+    }
+
+    const project = ctx.resolveProject(inputVal);
+    if (!project) {
+      console.error(`Input file or project not found: ${inputVal}`);
+      return 1;
+    }
+
+    const res = await exportProjectToPptx(ctx, project, {
+      mode,
+      stepMode,
+      compatSplitSlides,
+      embedSearchableText,
+      includeNotes,
+      width,
+    });
+    await Bun.write(outPath, res.pptxBytes);
+    console.log(
+      `Exported PPTX -> ${outPath} (mode=${res.mode}, steps=${res.stepMode}, slides=${res.slideCount}, beats=${res.totalBeats}, bytes=${res.pptxBytes.byteLength})`,
+    );
+    return 0;
+  } finally {
+    await ctx.dispose();
+  }
+}
+
 async function main(): Promise<void> {
   const argv = Bun.argv.slice(2);
   const cmd = argv[0];
@@ -615,6 +714,9 @@ async function main(): Promise<void> {
       break;
     case "export-handoff":
       code = await runExportHandoff(rest);
+      break;
+    case "export-pptx":
+      code = await runExportPptx(rest);
       break;
     case "batch":
       code = await runBatch(rest);
