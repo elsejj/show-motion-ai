@@ -1,12 +1,15 @@
 import {
+  handoffPostSchema,
   summaryPatchSchema,
   summaryPostSchema,
   thumbnailPatchSchema,
   thumbnailPostSchema,
 } from "../../shared/ir/publish";
 import type { AppContext } from "../app-context";
+import { exportProjectHandoffBundle } from "../services/handoff-exporter";
 import {
   buildProjectExportManifest,
+  generateProjectDigest,
   generateProjectSummary,
   generateThumbnail,
   getProjectSummary,
@@ -351,6 +354,108 @@ export async function handlePatchProjectSummary(
       getRequestOrigin(req),
     );
     return Response.json(res);
+  } catch (err) {
+    return publishErrorResponse(err);
+  }
+}
+
+export async function handleGetProjectDigest(
+  ctx: AppContext,
+  idOrSlug: string,
+  url: URL,
+  req: Request,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  try {
+    const res = await generateProjectDigest(ctx, project, getRequestOrigin(req));
+    const fmt = (url.searchParams.get("format") ?? "").toLowerCase();
+    const raw = (url.searchParams.get("raw") ?? "").toLowerCase();
+    if (fmt === "md" || fmt === "markdown" || raw === "true" || raw === "1") {
+      return new Response(res.markdown, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/markdown; charset=utf-8",
+          "Content-Disposition": 'inline; filename="digest.md"',
+          "Cache-Control": "no-store",
+          "X-Digest-Url": res.file.url,
+        },
+      });
+    }
+    return Response.json({ digest: res });
+  } catch (err) {
+    return publishErrorResponse(err);
+  }
+}
+
+export async function handleExportProjectHandoff(
+  ctx: AppContext,
+  idOrSlug: string,
+  url: URL,
+  req: Request,
+  server?: TimeoutCapableServer,
+): Promise<Response> {
+  const project = ctx.resolveProject(idOrSlug);
+  if (!project) {
+    return Response.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const bodyRes = await parseOptionalJsonBody(req);
+  if (!bodyRes.ok) return bodyRes.response;
+
+  const parsed = handoffPostSchema.safeParse(bodyRes.data);
+  if (!parsed.success) {
+    return Response.json(
+      {
+        error: "Invalid handoff export options",
+        issues: parsed.error.issues.map((i) => ({
+          fieldPath: i.path.join(".") || "(root)",
+          message: i.message,
+        })),
+      },
+      { status: 400 },
+    );
+  }
+
+  if (parsed.data.includeReferencePngs) {
+    server?.timeout(req, 180);
+  }
+
+  try {
+    const res = await exportProjectHandoffBundle(ctx, project, {
+      includeReferencePngs: parsed.data.includeReferencePngs,
+      stepMode: parsed.data.stepMode,
+      origin: getRequestOrigin(req),
+    });
+
+    const download = (url.searchParams.get("download") ?? "").toLowerCase();
+    const fmt = (url.searchParams.get("format") ?? "").toLowerCase();
+    if (download === "true" || download === "1" || fmt === "zip") {
+      return new Response(new Uint8Array(res.zipBytes), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Length": String(res.zipBytes.byteLength),
+          "Content-Disposition": 'attachment; filename="handoff-bundle.zip"',
+          "Cache-Control": "no-store",
+          "X-Handoff-Url": res.fileRef.url,
+        },
+      });
+    }
+
+    return Response.json(
+      {
+        handoff: {
+          file: res.fileRef,
+          includedFiles: res.includedFiles,
+          slideCount: res.slideCount,
+        },
+      },
+      { status: 201 },
+    );
   } catch (err) {
     return publishErrorResponse(err);
   }

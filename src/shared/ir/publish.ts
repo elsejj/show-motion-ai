@@ -98,6 +98,9 @@ export interface ProjectExportManifest {
     draftIR: ExportFileRef | null;
     finalIR: ExportFileRef | null;
     sourceMarkdown: ExportFileRef | null;
+    digest?: ExportFileRef | null;
+    handoffBundle?: ExportFileRef | null;
+    pptx?: ExportFileRef[];
   };
   assets: Array<{
     sceneId: string;
@@ -175,5 +178,12 @@ export const summaryPatchSchema = z
     tags: z.array(z.string().trim().min(1).max(24)).max(10).optional(),
     maxChars: z.number().int().min(50).max(500).optional(),
     platform: summaryPlatformSchema.optional(),
+  })
+  .strict();
+
+export const handoffPostSchema = z
+  .object({
+    includeReferencePngs: z.boolean().optional(),
+    stepMode: z.enum(["final", "progressive"]).optional(),
   })
   .strict();

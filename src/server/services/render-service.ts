@@ -2039,12 +2039,14 @@ export class RenderService {
       throw err;
     }
 
+    const subPaths = this.workspace.getProjectSubPaths(input.projectSlug);
     const post = await postProcessVideo({
       finalIR: input.finalIR,
       rawMp4Path: raw.rawMp4Path,
       rawAudioPath: raw.rawAudioPath,
       outputMp4Path,
       outputSrtPath,
+      outputDigestPath: subPaths.digestMd,
       workspace: this.workspace,
       onProgress: input.onProgress,
     });

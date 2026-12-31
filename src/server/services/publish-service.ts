@@ -1,5 +1,6 @@
-import { rm, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { buildDeckDigestMarkdown } from "../../shared/export/digest-builder";
 import { normalizeRelativeAssetPath } from "../../shared/ir/asset-path";
 import {
   THUMBNAIL_DIMENSIONS,
@@ -61,6 +62,11 @@ export function guessExportMimeType(filePath: string): string {
   if (lower.endsWith(".svg")) return "image/svg+xml";
   if (lower.endsWith(".json")) return "application/json; charset=utf-8";
   if (lower.endsWith(".md")) return "text/markdown; charset=utf-8";
+  if (lower.endsWith(".mmd")) return "text/plain; charset=utf-8";
+  if (lower.endsWith(".zip")) return "application/zip";
+  if (lower.endsWith(".pptx")) {
+    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  }
   return "application/octet-stream";
 }
 
@@ -851,6 +857,8 @@ export async function buildProjectExportManifest(
     draftIRRef,
     finalIRRef,
     sourceMdRef,
+    digestRef,
+    handoffRef,
   ] = await Promise.all([
     resolveExportFileRef(ctx, project.output_video_path, origin),
     resolveExportFileRef(ctx, project.output_srt_path, origin),
@@ -875,7 +883,35 @@ export async function buildProjectExportManifest(
       ctx.workspace.toWorkspaceRelativePath(subPaths.sourceMd),
       origin,
     ),
+    resolveExportFileRef(
+      ctx,
+      ctx.workspace.toWorkspaceRelativePath(subPaths.digestMd),
+      origin,
+    ),
+    resolveExportFileRef(
+      ctx,
+      ctx.workspace.toWorkspaceRelativePath(subPaths.handoffZip),
+      origin,
+    ),
   ]);
+
+  const pptxRefs: ExportFileRef[] = [];
+  try {
+    const outEntries = await readdir(subPaths.outputDir, { withFileTypes: true });
+    const pptxNames = outEntries
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".pptx"))
+      .map((e) => e.name)
+      .sort();
+    for (const name of pptxNames) {
+      const rel = ctx.workspace.toWorkspaceRelativePath(
+        path.join(subPaths.outputDir, name),
+      );
+      const ref = await resolveExportFileRef(ctx, rel, origin);
+      if (ref) pptxRefs.push(ref);
+    }
+  } catch {
+    // output directory may not exist yet
+  }
 
   const draftIR = draftRead?.draftIR ?? null;
   const localPreviewMap = draftIR
@@ -983,6 +1019,9 @@ export async function buildProjectExportManifest(
     draftIR: draftIRRef,
     finalIR: finalIRRef,
     sourceMarkdown: sourceMdRef,
+    digest: digestRef,
+    handoffBundle: handoffRef,
+    pptx: pptxRefs,
   };
 
   const files: ExportFileRef[] = [];
@@ -995,6 +1034,11 @@ export async function buildProjectExportManifest(
 
   addFileRef(videoRef);
   addFileRef(srtRef);
+  addFileRef(digestRef);
+  addFileRef(handoffRef);
+  for (const pptxRef of pptxRefs) {
+    addFileRef(pptxRef);
+  }
   addFileRef(thumbnailRef);
   addFileRef(summaryRef);
   addFileRef(draftIRRef);
@@ -1016,5 +1060,49 @@ export async function buildProjectExportManifest(
     artifacts,
     assets,
     files,
+  };
+}
+
+export async function generateProjectDigest(
+  ctx: AppContext,
+  project: ProjectRow,
+  origin: string,
+): Promise<{
+  markdown: string;
+  charCount: number;
+  sceneCount: number;
+  file: ExportFileRef;
+}> {
+  const subPaths = ctx.workspace.getProjectSubPaths(project.slug);
+  const [draftRead, finalIR] = await Promise.all([
+    ctx.workspace.readDraftIR(project.slug),
+    ctx.workspace.readFinalIR(project.slug),
+  ]);
+
+  const sourceIR = finalIR ?? draftRead?.draftIR;
+  if (!sourceIR) {
+    throw new PublishValidationError("draft.ir.json not found for project");
+  }
+
+  const markdown = buildDeckDigestMarkdown(sourceIR);
+  await ctx.workspace.atomicWriteText(subPaths.digestMd, markdown);
+
+  const relPath = ctx.workspace.toWorkspaceRelativePath(subPaths.digestMd);
+  const url = toEncodedMediaPath(relPath);
+  const st = await stat(subPaths.digestMd);
+
+  return {
+    markdown,
+    charCount: markdown.length,
+    sceneCount: sourceIR.scenes.length,
+    file: {
+      name: path.basename(subPaths.digestMd),
+      relPath,
+      url,
+      absoluteUrl: toAbsoluteUrl(url, origin),
+      mimeType: guessExportMimeType(subPaths.digestMd),
+      sizeBytes: st.size,
+      mtimeMs: Math.round(st.mtimeMs),
+    },
   };
 }

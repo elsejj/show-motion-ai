@@ -179,6 +179,8 @@ export class WorkspaceService {
       outputDir: path.join(dir, "output"),
       outputMp4: path.join(dir, "output", "final.mp4"),
       outputSrt: path.join(dir, "output", "final.srt"),
+      digestMd: path.join(dir, "output", "digest.md"),
+      handoffZip: path.join(dir, "output", "handoff-bundle.zip"),
       thumbnailPng: path.join(dir, "output", "thumbnail.png"),
       thumbnailJson: path.join(dir, "output", "thumbnail.json"),
       summaryJson: path.join(dir, "output", "summary.json"),

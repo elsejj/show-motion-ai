@@ -44,6 +44,8 @@ import {
   handleCreateProjectSummary,
   handleCreateProjectThumbnail,
   handleExportProject,
+  handleExportProjectHandoff,
+  handleGetProjectDigest,
   handleGetProjectSummary,
   handleGetProjectThumbnail,
   handlePatchProjectSummary,
@@ -235,6 +237,27 @@ export async function handleApiRequest(
       return await handleDeriveProject(
         ctx,
         decodeURIComponent(match[1]!),
+        req,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/export\/handoff$/.exec(pathname);
+    if (match && method === "POST") {
+      return await handleExportProjectHandoff(
+        ctx,
+        decodeURIComponent(match[1]!),
+        url,
+        req,
+        server,
+      );
+    }
+
+    match = /^\/api\/projects\/([^/]+)\/digest$/.exec(pathname);
+    if (match && method === "GET") {
+      return await handleGetProjectDigest(
+        ctx,
+        decodeURIComponent(match[1]!),
+        url,
         req,
       );
     }

@@ -1,13 +1,22 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import type { DraftIR, ProjectMeta, ThemeId } from "../shared/ir/types";
+import {
+  buildDeckDigestMarkdown,
+  type PptxStepMode,
+} from "../shared/export";
+import type { DraftIR, FinalIR, ProjectMeta, ThemeId } from "../shared/ir/types";
 import { validateDraftIR } from "../shared/validator/validate";
 import { AppContext } from "../server/app-context";
 import { loadConfig } from "../server/config";
 import { getBatchDetail, submitBatch } from "../server/services/batch-service";
+import {
+  exportHandoffBundleFromIR,
+  exportProjectHandoffBundle,
+} from "../server/services/handoff-exporter";
 import { hydrateProject } from "../server/services/scene-hydrator";
 import { generateDraftIR } from "../server/services/script-generator";
+import { normalizeRelativeAssetPath } from "../shared/ir/asset-path";
 
 function printHelp(): void {
   console.log(`show-motion-ai (演动AI) CLI
@@ -15,6 +24,8 @@ Usage:
   bun run src/cli/index.ts generate --input <outline.md> [--theme tech-dark] [--voice <id>] [--out <draft.json>] [--workspace <dir>]
   bun run src/cli/index.ts validate --input <draft.json>
   bun run src/cli/index.ts render --input <draft.json> [--out <final.mp4>] [--srt <final.srt>] [--workspace <dir>] [--burn-captions]
+  bun run src/cli/index.ts export-digest --input <draft.json|projectId> [--out <digest.md>] [--workspace <dir>]
+  bun run src/cli/index.ts export-handoff --input <draft.json|projectId> --out <handoff.zip> [--steps final|progressive] [--with-refs] [--workspace <dir>]
   bun run src/cli/index.ts batch --workspace <dir> --dir <tasksDir> [--concurrency-io 3] [--no-render]
   bun run src/cli/index.ts workspace reindex [--workspace <dir>]
   bun run src/cli/index.ts cache prune --days 30 [--workspace <dir>]`);
@@ -406,6 +417,178 @@ async function runCache(args: string[]): Promise<number> {
   }
 }
 
+async function runExportDigest(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      input: { type: "string" },
+      out: { type: "string" },
+      workspace: { type: "string" },
+    },
+    strict: false,
+  });
+
+  if (typeof values.input !== "string" || !values.input) {
+    console.error("Missing required --input <draft.json|projectId>");
+    return 1;
+  }
+
+  const inputVal = values.input;
+  const resolvedPath = path.resolve(inputVal);
+  let sourceIR: DraftIR | FinalIR | null = null;
+
+  if (await Bun.file(resolvedPath).exists()) {
+    sourceIR = JSON.parse(await Bun.file(resolvedPath).text()) as DraftIR | FinalIR;
+  } else {
+    const baseCfg = loadConfig();
+    const config = {
+      ...baseCfg,
+      ...(typeof values.workspace === "string" && values.workspace
+        ? { workspaceDir: path.resolve(values.workspace) }
+        : {}),
+    };
+    const ctx = new AppContext(config, { startQueue: false });
+    await ctx.init();
+    try {
+      const project = ctx.resolveProject(inputVal);
+      if (!project) {
+        console.error(`Input file or project not found: ${inputVal}`);
+        return 1;
+      }
+      const [draftRead, finalIR] = await Promise.all([
+        ctx.workspace.readDraftIR(project.slug),
+        ctx.workspace.readFinalIR(project.slug),
+      ]);
+      sourceIR = finalIR ?? draftRead?.draftIR ?? null;
+      if (!sourceIR) {
+        console.error(`draft.ir.json not found for project: ${project.slug}`);
+        return 1;
+      }
+    } finally {
+      await ctx.dispose();
+    }
+  }
+
+  const markdown = buildDeckDigestMarkdown(sourceIR);
+  if (typeof values.out === "string" && values.out) {
+    const outPath = path.resolve(values.out);
+    await Bun.write(outPath, markdown);
+    console.log(`Exported digest -> ${outPath} (${markdown.length} chars)`);
+  } else {
+    process.stdout.write(markdown);
+  }
+  return 0;
+}
+
+async function runExportHandoff(args: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      input: { type: "string" },
+      out: { type: "string" },
+      steps: { type: "string" },
+      "with-refs": { type: "boolean" },
+      workspace: { type: "string" },
+    },
+    strict: false,
+  });
+
+  if (typeof values.input !== "string" || !values.input) {
+    console.error("Missing required --input <draft.json|projectId>");
+    return 1;
+  }
+
+  const stepMode: PptxStepMode =
+    values.steps === "final" ? "final" : "progressive";
+  const includeReferencePngs = Boolean(values["with-refs"]);
+  const inputVal = values.input;
+  const resolvedPath = path.resolve(inputVal);
+  const outPath =
+    typeof values.out === "string" && values.out
+      ? path.resolve(values.out)
+      : path.resolve("handoff-bundle.zip");
+
+  if (await Bun.file(resolvedPath).exists()) {
+    const ir = JSON.parse(await Bun.file(resolvedPath).text()) as DraftIR | FinalIR;
+    const baseDir = path.dirname(resolvedPath);
+    const assetEntries: Array<{
+      key: string;
+      zipPath: string;
+      data: Uint8Array | string;
+    }> = [];
+    const used = new Set<string>();
+
+    for (const scene of ir.scenes) {
+      for (const asset of scene.assets ?? []) {
+        const key = `${scene.id}:${asset.id}`;
+        if (asset.kind === "mermaid") {
+          const zipPath = `assets/${asset.id}.mmd`;
+          used.add(zipPath);
+          assetEntries.push({ key, zipPath, data: asset.prompt });
+        } else if (asset.kind === "local-upload" && asset.path) {
+          const norm = normalizeRelativeAssetPath(asset.path);
+          if (!norm) continue;
+          const abs = path.resolve(baseDir, norm);
+          if (abs.startsWith(baseDir + path.sep) && (await Bun.file(abs).exists())) {
+            const ext = path.extname(abs) || ".png";
+            let zipPath = `assets/${asset.id}${ext}`;
+            let n = 2;
+            while (used.has(zipPath)) {
+              zipPath = `assets/${asset.id}_${n}${ext}`;
+              n += 1;
+            }
+            used.add(zipPath);
+            assetEntries.push({
+              key,
+              zipPath,
+              data: new Uint8Array(await Bun.file(abs).arrayBuffer()),
+            });
+          }
+        }
+      }
+    }
+
+    const built = await exportHandoffBundleFromIR({
+      ir,
+      stepMode,
+      assetEntries,
+    });
+    await Bun.write(outPath, built.zipBytes);
+    console.log(
+      `Exported handoff bundle -> ${outPath} (${built.includedFiles.length} files, ${built.zipBytes.byteLength} bytes)`,
+    );
+    return 0;
+  }
+
+  const baseCfg = loadConfig();
+  const config = {
+    ...baseCfg,
+    ...(typeof values.workspace === "string" && values.workspace
+      ? { workspaceDir: path.resolve(values.workspace) }
+      : {}),
+  };
+  const ctx = new AppContext(config, { startQueue: false });
+  await ctx.init();
+  try {
+    const project = ctx.resolveProject(inputVal);
+    if (!project) {
+      console.error(`Input file or project not found: ${inputVal}`);
+      return 1;
+    }
+    const res = await exportProjectHandoffBundle(ctx, project, {
+      stepMode,
+      includeReferencePngs,
+    });
+    await Bun.write(outPath, res.zipBytes);
+    console.log(
+      `Exported handoff bundle -> ${outPath} (${res.includedFiles.length} files, ${res.zipBytes.byteLength} bytes)`,
+    );
+    return 0;
+  } finally {
+    await ctx.dispose();
+  }
+}
+
 async function main(): Promise<void> {
   const argv = Bun.argv.slice(2);
   const cmd = argv[0];
@@ -426,6 +609,12 @@ async function main(): Promise<void> {
       break;
     case "render":
       code = await runRender(rest);
+      break;
+    case "export-digest":
+      code = await runExportDigest(rest);
+      break;
+    case "export-handoff":
+      code = await runExportHandoff(rest);
       break;
     case "batch":
       code = await runBatch(rest);
