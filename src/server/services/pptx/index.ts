@@ -16,6 +16,8 @@ import {
   toEncodedMediaPath,
 } from "../publish-service";
 import { resolveLocalPreviewMap } from "../scene-hydrator";
+import { resolveNativePptxAssets } from "./asset-resolver";
+import { buildNativePptxBuffer } from "./native-exporter";
 import { buildSnapshotPptxBuffer } from "./snapshot-exporter";
 
 export interface PptxExportResult {
@@ -26,6 +28,7 @@ export interface PptxExportResult {
   totalBeats: number;
   mode: PptxExportMode;
   stepMode: PptxStepMode;
+  warnings: string[];
 }
 
 export async function exportDraftIRToPptx(
@@ -34,17 +37,40 @@ export async function exportDraftIRToPptx(
     ir: DraftIR | FinalIR;
     cachedRealScenes?: Record<string, FinalScene>;
     projectSlug?: string;
+    baseDir?: string;
     options?: PptxPostOptions;
+    renderMermaid?: boolean;
   },
 ): Promise<PptxExportResult> {
   const options = input.options ?? {};
-  const mode: PptxExportMode = options.mode ?? "snapshot";
+  const mode: PptxExportMode = options.mode ?? "native";
   const stepMode: PptxStepMode = options.stepMode ?? "progressive";
 
   if (mode === "native") {
-    throw new PublishValidationError(
-      'PPTX mode "native" is scheduled for M3; please use mode="snapshot" for now.',
-    );
+    const plans = planDeckBeats(input.ir, stepMode);
+    const resolved = await resolveNativePptxAssets(ctx, {
+      ir: input.ir,
+      projectSlug: input.projectSlug,
+      baseDir: input.baseDir,
+      hydratedScenes: input.cachedRealScenes,
+      renderMermaid: input.renderMermaid ?? true,
+    });
+    const built = await buildNativePptxBuffer({
+      ir: input.ir,
+      plans,
+      assets: resolved.assets,
+      brandLogo: resolved.brandLogo,
+      chartMode: options.chartMode ?? "auto",
+      includeNotes: options.includeNotes,
+    });
+    return {
+      pptxBytes: built.pptxBytes,
+      slideCount: built.slideCount,
+      totalBeats: built.totalBeats,
+      mode,
+      stepMode,
+      warnings: resolved.warnings,
+    };
   }
 
   const isFinal = "totalDurationInFrames" in input.ir.meta;
@@ -81,6 +107,7 @@ export async function exportDraftIRToPptx(
     totalBeats: built.totalBeats,
     mode,
     stepMode,
+    warnings: [],
   };
 }
 
@@ -90,14 +117,8 @@ export async function exportProjectToPptx(
   options: PptxPostOptions = {},
   origin = "",
 ): Promise<PptxExportResult & { absPath: string; fileRef: ExportFileRef }> {
-  const mode: PptxExportMode = options.mode ?? "snapshot";
+  const mode: PptxExportMode = options.mode ?? "native";
   const stepMode: PptxStepMode = options.stepMode ?? "progressive";
-
-  if (mode === "native") {
-    throw new PublishValidationError(
-      'PPTX mode "native" is scheduled for M3; please use mode="snapshot" for now.',
-    );
-  }
 
   const subPaths = ctx.workspace.getProjectSubPaths(project.slug);
   const [draftRead, finalIR, hydratedScenes] = await Promise.all([
@@ -114,10 +135,10 @@ export async function exportProjectToPptx(
     ir: draftRead?.draftIR ?? finalIR!,
     cachedRealScenes: hydratedScenes,
     projectSlug: project.slug,
-    options,
+    options: { ...options, mode, stepMode },
   });
 
-  const splitSuffix = options.compatSplitSlides ? ".split" : "";
+  const splitSuffix = mode === "snapshot" && options.compatSplitSlides ? ".split" : "";
   const filename = `deck.${mode}.${stepMode}${splitSuffix}.pptx`;
   const absPath = path.join(subPaths.outputDir, filename);
   await ctx.workspace.atomicWriteBytes(absPath, result.pptxBytes);
@@ -142,6 +163,11 @@ export async function exportProjectToPptx(
 }
 
 export {
+  buildNativePptxBuffer,
+  type BuildNativePptxInput,
+  type BuildNativePptxResult,
+} from "./native-exporter";
+export {
   buildSnapshotPptxBuffer,
   computePptxSlideDimensionsIn,
   type BuildSnapshotPptxInput,
@@ -156,7 +182,21 @@ export {
   extractMatchingShapeIds,
   injectPresentationSections,
   injectSlideTransitionAndTiming,
+  normalizeSlideShapeIds,
   postProcessPptxBuffer,
   type PptxPostProcessInput,
   type SlidePostProcessSpec,
 } from "./ooxml-postprocess";
+export {
+  fitBoxRect,
+  resolveNativePptxAssets,
+  type Rect,
+  type ResolvedPptxImage,
+} from "./asset-resolver";
+export {
+  computeNativeSlideMetrics,
+  fitPptxFontSize,
+  resolvePptxFonts,
+  resolvePptxPalette,
+  toHex6,
+} from "./theme-adapter";

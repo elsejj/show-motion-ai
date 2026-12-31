@@ -200,15 +200,29 @@ describe("M2 Snapshot PPTX API (POST /api/projects/:id/export/pptx)", () => {
     );
     expect(finalPngs).toHaveLength(3);
 
-    // 3. Native mode explicitly reports M3 pending (400)
+    // 3. Native mode exports editable PPTX with native tables & text
     const nativeRes = await fetch(`${base}/api/projects/${projectId}/export/pptx`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "native" }),
+      body: JSON.stringify({ mode: "native", stepMode: "progressive" }),
     });
-    expect(nativeRes.status).toBe(400);
+    expect(nativeRes.status).toBe(201);
+    const nativeJson = (await nativeRes.json()) as {
+      pptx: { file: { name: string; url: string }; mode: string; slideCount: number };
+    };
+    expect(nativeJson.pptx.mode).toBe("native");
+    expect(nativeJson.pptx.slideCount).toBe(3);
 
-    // 4. GET /export manifest lists both generated PPTX files
+    const nativeFileRes = await fetch(`${base}${nativeJson.pptx.file.url}`);
+    expect(nativeFileRes.status).toBe(200);
+    const nativeEntries = parseZipEntries(new Uint8Array(await nativeFileRes.arrayBuffer()));
+    const nativeSlide3 = new TextDecoder().decode(
+      nativeEntries.find((e) => e.path === "ppt/slides/slide3.xml")!.bytes,
+    );
+    expect(nativeSlide3).toContain("<a:tbl>");
+    expect(nativeSlide3).toContain("同页叠层动画");
+
+    // 4. GET /export manifest lists all generated PPTX files
     const manifestRes = await fetch(`${base}/api/projects/${projectId}/export`);
     expect(manifestRes.status).toBe(200);
     const manifest = (await manifestRes.json()) as {
@@ -217,5 +231,6 @@ describe("M2 Snapshot PPTX API (POST /api/projects/:id/export/pptx)", () => {
     const names = manifest.artifacts.pptx.map((f) => f.name);
     expect(names).toContain("deck.snapshot.progressive.pptx");
     expect(names).toContain("deck.snapshot.final.pptx");
+    expect(names).toContain("deck.native.progressive.pptx");
   }, 60_000);
 });

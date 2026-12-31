@@ -30,7 +30,7 @@ Usage:
   bun run src/cli/index.ts render --input <draft.json> [--out <final.mp4>] [--srt <final.srt>] [--workspace <dir>] [--burn-captions]
   bun run src/cli/index.ts export-digest --input <draft.json|projectId> [--out <digest.md>] [--workspace <dir>]
   bun run src/cli/index.ts export-handoff --input <draft.json|projectId> --out <handoff.zip> [--steps final|progressive] [--with-refs] [--workspace <dir>]
-  bun run src/cli/index.ts export-pptx --input <draft.json|projectId> [--mode snapshot] [--steps final|progressive] [--split] [--searchable] [--no-notes] [--width 1920] [--out deck.pptx] [--workspace <dir>]
+  bun run src/cli/index.ts export-pptx --input <draft.json|projectId> [--mode native|snapshot] [--steps final|progressive] [--charts auto|native|visual] [--split] [--searchable] [--no-notes] [--width 1920] [--out deck.pptx] [--workspace <dir>]
   bun run src/cli/index.ts batch --workspace <dir> --dir <tasksDir> [--concurrency-io 3] [--no-render]
   bun run src/cli/index.ts workspace reindex [--workspace <dir>]
   bun run src/cli/index.ts cache prune --days 30 [--workspace <dir>]`);
@@ -602,6 +602,7 @@ async function runExportPptx(args: string[]): Promise<number> {
       out: { type: "string" },
       mode: { type: "string" },
       steps: { type: "string" },
+      charts: { type: "string" },
       split: { type: "boolean" },
       searchable: { type: "boolean" },
       "no-notes": { type: "boolean" },
@@ -616,9 +617,13 @@ async function runExportPptx(args: string[]): Promise<number> {
     return 1;
   }
 
-  const mode = values.mode === "native" ? "native" : "snapshot";
+  const mode = values.mode === "snapshot" ? "snapshot" : "native";
   const stepMode: PptxStepMode =
     values.steps === "final" ? "final" : "progressive";
+  const chartMode =
+    values.charts === "native" || values.charts === "visual"
+      ? values.charts
+      : "auto";
   const compatSplitSlides = Boolean(values.split);
   const embedSearchableText = Boolean(values.searchable);
   const includeNotes = !values["no-notes"];
@@ -648,9 +653,11 @@ async function runExportPptx(args: string[]): Promise<number> {
       const ir = JSON.parse(await Bun.file(resolvedPath).text()) as DraftIR | FinalIR;
       const res = await exportDraftIRToPptx(ctx, {
         ir,
+        baseDir: path.dirname(resolvedPath),
         options: {
           mode,
           stepMode,
+          chartMode,
           compatSplitSlides,
           embedSearchableText,
           includeNotes,
@@ -661,6 +668,9 @@ async function runExportPptx(args: string[]): Promise<number> {
       console.log(
         `Exported PPTX -> ${outPath} (mode=${res.mode}, steps=${res.stepMode}, slides=${res.slideCount}, beats=${res.totalBeats}, bytes=${res.pptxBytes.byteLength})`,
       );
+      if (res.warnings.length > 0) {
+        console.warn("Warnings:", res.warnings);
+      }
       return 0;
     }
 
@@ -673,6 +683,7 @@ async function runExportPptx(args: string[]): Promise<number> {
     const res = await exportProjectToPptx(ctx, project, {
       mode,
       stepMode,
+      chartMode,
       compatSplitSlides,
       embedSearchableText,
       includeNotes,
@@ -682,6 +693,9 @@ async function runExportPptx(args: string[]): Promise<number> {
     console.log(
       `Exported PPTX -> ${outPath} (mode=${res.mode}, steps=${res.stepMode}, slides=${res.slideCount}, beats=${res.totalBeats}, bytes=${res.pptxBytes.byteLength})`,
     );
+    if (res.warnings.length > 0) {
+      console.warn("Warnings:", res.warnings);
+    }
     return 0;
   } finally {
     await ctx.dispose();

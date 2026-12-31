@@ -316,6 +316,27 @@ export function injectPresentationSections(
   return cleaned;
 }
 
+export function normalizeSlideShapeIds(slideXml: string): string {
+  const spTreeStart = slideXml.indexOf("<p:spTree");
+  const spTreeEnd = slideXml.lastIndexOf("</p:spTree>");
+  if (spTreeStart < 0 || spTreeEnd < spTreeStart) return slideXml;
+
+  const before = slideXml.slice(0, spTreeStart);
+  const spTree = slideXml.slice(spTreeStart, spTreeEnd);
+  const after = slideXml.slice(spTreeEnd);
+
+  let nextId = 1;
+  const rewritten = spTree.replace(/<p:cNvPr\b[^>]*>/g, (tag) => {
+    const id = String(nextId++);
+    if (/\bid\s*=\s*"[^"]*"/.test(tag)) {
+      return tag.replace(/\bid\s*=\s*"[^"]*"/, `id="${id}"`);
+    }
+    return tag.replace(/^<p:cNvPr\b/, `<p:cNvPr id="${id}"`);
+  });
+
+  return `${before}${rewritten}${after}`;
+}
+
 export function postProcessPptxBuffer(input: PptxPostProcessInput): Uint8Array {
   const entries = parseZipEntries(input.pptxBytes);
   const encoder = new TextEncoder();
@@ -333,7 +354,7 @@ export function postProcessPptxBuffer(input: PptxPostProcessInput): Uint8Array {
   const updatedEntries = entries.map((entry) => {
     const spec = slideSpecByPath.get(entry.path);
     if (spec) {
-      const rawXml = decoder.decode(entry.bytes);
+      const rawXml = normalizeSlideShapeIds(decoder.decode(entry.bytes));
       const transitionXml = buildTransitionXml(spec.transition);
       const clickSpIdGroups = spec.clickSteps.map((step) =>
         extractMatchingShapeIds(rawXml, step.targetPrefixes),

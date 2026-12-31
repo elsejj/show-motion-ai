@@ -21,7 +21,9 @@ import {
   type SceneBeatPlan,
 } from "../../shared/export/beat-planner";
 import type { BrandKitConfig, DraftScene, FinalIR, VisualCue } from "../../shared/ir/types";
+import type { ThemeTokens } from "../../shared/theme/tokens";
 import type { AppConfig } from "../config";
+import { probeImageDimensions } from "../utils/image-probe";
 import { serveSafeMediaRequest } from "../routes/static-media";
 import { NonRetryableError } from "../utils/errors";
 import { logger } from "../utils/logger";
@@ -1423,6 +1425,160 @@ export class RenderService {
     } finally {
       loopbackServer.stop(true);
       await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private readonly mermaidPngCache = new Map<
+    string,
+    { pngBytes: Uint8Array; width: number; height: number }
+  >();
+
+  async renderMermaidPng(input: {
+    source: string;
+    theme: ThemeTokens;
+    maxWidth?: number;
+    maxHeight?: number;
+  }): Promise<{ pngBytes: Uint8Array; width: number; height: number }> {
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(`${input.theme.id}\0${input.theme.mermaidTheme}\0${input.source}`);
+    const cacheKey = hasher.digest("hex");
+    const cached = this.mermaidPngCache.get(cacheKey);
+    if (cached) return cached;
+
+    const mermaidScriptPath = resolvePackagePath(
+      "node_modules",
+      "mermaid",
+      "dist",
+      "mermaid.min.js",
+    );
+    const maxW = Math.max(400, Math.min(2400, Math.round(input.maxWidth ?? 1400)));
+    const maxH = Math.max(300, Math.min(1800, Math.round(input.maxHeight ?? 900)));
+
+    const browser = await this.getOrCreateBrowser();
+    const mmdServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) => {
+        const reqPath = new URL(req.url).pathname;
+        if (reqPath === "/mermaid.min.js") {
+          return new Response(Bun.file(mermaidScriptPath), {
+            headers: { "Content-Type": "application/javascript; charset=utf-8" },
+          });
+        }
+        return new Response(
+          `<!doctype html><html><head><meta charset="utf-8"/><style>html,body{margin:0;padding:16px;background:transparent;}#mmd-host{display:inline-block;}#mmd-host svg{display:block;max-width:none;height:auto;}</style><script src="/mermaid.min.js"></script></head><body><div id="mmd-host"></div></body></html>`,
+          { headers: { "Content-Type": "text/html; charset=utf-8" } },
+        );
+      },
+    });
+    const page = await browser.newPage({
+      context: {
+        getSourceMap: () => undefined,
+        getSourceMapLocation: () => undefined,
+      } as never,
+      logLevel: "error",
+      indent: false,
+      pageIndex: 0,
+      onBrowserLog: null,
+      onLog: () => undefined,
+    });
+    try {
+      await page.setViewport({
+        width: maxW,
+        height: maxH,
+        deviceScaleFactor: 2,
+      });
+      await page.goto({
+        url: `http://127.0.0.1:${mmdServer.port}/`,
+        timeout: 15_000,
+      });
+
+      const box = await page.evaluate(
+        async (args: {
+          source: string;
+          mermaidTheme: string;
+          themeVariables: Record<string, string>;
+        }) => {
+          const w = window as unknown as {
+            mermaid?: {
+              initialize: (cfg: Record<string, unknown>) => void;
+              render: (id: string, text: string) => Promise<{ svg: string }>;
+            };
+          };
+          if (!w.mermaid) throw new Error("mermaid failed to load");
+          w.mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "loose",
+            theme: args.mermaidTheme,
+            flowchart: {
+              htmlLabels: true,
+              wrappingWidth: 320,
+              nodeSpacing: 44,
+              rankSpacing: 52,
+            },
+            themeVariables: args.themeVariables,
+          });
+          const res = await w.mermaid.render("mmd_export", args.source);
+          const host = document.getElementById("mmd-host");
+          if (!host) throw new Error("missing mermaid host");
+          host.innerHTML = res.svg;
+          const svg = host.querySelector("svg");
+          if (!svg) throw new Error("Mermaid SVG element not found after render");
+          const rect = svg.getBoundingClientRect();
+          return {
+            x: Math.max(0, Math.floor(rect.left) - 12),
+            y: Math.max(0, Math.floor(rect.top) - 12),
+            width: Math.max(10, Math.ceil(rect.width) + 24),
+            height: Math.max(10, Math.ceil(rect.height) + 24),
+          };
+        },
+        {
+          source: input.source,
+          mermaidTheme: input.theme.mermaidTheme,
+          themeVariables: {
+            fontSize: "20px",
+            primaryColor: input.theme.bgElevated,
+            primaryTextColor: input.theme.textPrimary,
+            primaryBorderColor: input.theme.accentPrimary,
+            lineColor: input.theme.textSecondary,
+            secondaryColor: input.theme.bgSurface,
+            tertiaryColor: input.theme.bgCanvas,
+          },
+        },
+      );
+
+      const client = page._client();
+      await client.send("Emulation.setDefaultBackgroundColorOverride", {
+        color: { r: 0, g: 0, b: 0, a: 0 },
+      });
+      const shot = await client.send("Page.captureScreenshot", {
+        format: "png",
+        clip: {
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+          scale: 2,
+        },
+        captureBeyondViewport: true,
+      });
+
+      const pngBytes = new Uint8Array(Buffer.from(shot.value.data, "base64"));
+      const dims = probeImageDimensions(pngBytes, "image/png");
+      const entry = {
+        pngBytes,
+        width: dims?.width ?? box.width * 2,
+        height: dims?.height ?? box.height * 2,
+      };
+      if (this.mermaidPngCache.size >= 64) {
+        const oldest = this.mermaidPngCache.keys().next().value;
+        if (oldest !== undefined) this.mermaidPngCache.delete(oldest);
+      }
+      this.mermaidPngCache.set(cacheKey, entry);
+      return entry;
+    } finally {
+      await page.close().catch(() => undefined);
+      mmdServer.stop(true);
     }
   }
 
